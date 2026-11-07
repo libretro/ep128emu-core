@@ -58,10 +58,8 @@ namespace Ep128 {
      // ( = 108 * 4) bytes in compressed format
      uint8_t  buf_[800*4];
 
-    // 7K of useful SRAM
-    std::vector< uint8_t >  sd_ram_ext;
-    // 64K flash ROM
-    std::vector< uint8_t >  sd_rom_ext;
+    // 8M PSRAM
+    std::vector< uint8_t >  psram_ext;
    // ----------------
     void updateMouseSpeed(uint8_t binValue);
     void updateAnyGfxEnabled();

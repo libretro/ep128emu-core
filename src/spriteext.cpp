@@ -113,41 +113,44 @@ namespace Ep128 {
       model(model),
       twodfx_emu_instance(nullptr)
   {
-    for (int i = 0; i < 16; i++)
-      io_port_values[i] = 0xFF;
-
-    io_port_values[SPRITEEXT_REG_INCREMENT]      = SPRITEEXT_REG_INCREMENT_DEFAULT;
-    io_port_values[SPRITEEXT_SEC_REG_INCREMENT]  = SPRITEEXT_REG_INCREMENT_DEFAULT;
-
-    for (int i = 0; i < 256; i++)
-      namedPortValues[i] = 0x00;
-    namedPortValues[REG_SCREEN_BITMAP_BASE_ADDR] = REG_SCREEN_BITMAP_BASE_ADDR_DEFAULT;
-    namedPortValues[REG_SCREEN_SCREEN_BASE_ADDR] = REG_SCREEN_SCREEN_BASE_ADDR_DEFAULT;
-    namedPortValues[REG_SCREEN_SCREEN_COLOR_BASE_ADDR] = REG_SCREEN_SCREEN_COLOR_BASE_ADDR_DEFAULT;
-    namedPortValues[REG_SCREEN_FONT_BASE_ADDR]   = REG_SCREEN_FONT_BASE_ADDR_DEFAULT;
-    namedPortValues[REG_SCREEN_MAXY]             = REG_SCREEN_MAXY_DEFAULT;
-    namedPortValues[REG_MEMORY_P2]               = REG_MEMORY_P2_DEFAULT;
-    namedPortValues[REG_MEMORY_P3]               = REG_MEMORY_P3_DEFAULT;
-    namedPortValues[REG_MEMORY_MAP_8M_P2_LOW]    = REG_MEMORY_MAP_8M_P2_LOW_DEFAULT;
-    namedPortValues[REG_MEMORY_MAP_8M_P3_LOW]    = REG_MEMORY_MAP_8M_P3_LOW_DEFAULT;
-    namedPortValues[REG_FUNCTION_BITMAP_BASE]    = REG_FUNCTION_BITMAP_BASE_DEFAULT;
-    namedPortValues[REG_USB_MOUSE_SPEED]         = REG_USB_MOUSE_SPEED_DEFAULT;
-    namedPortValues[REG_FW_VERSION_MAJOR]        = REG_FW_VERSION_MAJOR_DEFAULT;
-    namedPortValues[REG_FW_VERSION_MINOR]        = REG_FW_VERSION_MINOR_DEFAULT;
-    namedPortValues[REG_MEMORY_PSRAM_SIZE_IN_MB] = REG_MEMORY_PSRAM_SIZE_IN_MB_DEFAULT;
-    namedPortValues[REG_DRIVE_PSRAM_VALID]       = REG_DRIVE_PSRAM_VALID_DEFAULT;
-    namedPortValues[REG_DRIVE_FLASH_VALID]       = REG_DRIVE_FLASH_VALID_DEFAULT;
-    namedPortValues[REG_DRIVE_DSK_VALID]         = REG_DRIVE_DSK_VALID_DEFAULT;
-    namedPortValues[REG_USB_INIT]                = REG_USB_INIT_DEFAULT;
-
-    updateMouseSpeed(REG_USB_MOUSE_SPEED_DEFAULT);
-    // TODO: these are probably not needed
-    sd_ram_ext.resize(0x00001C00, 0xFF);
-    sd_rom_ext.resize(0x00010000, 0xFF);
-    if (model == SPRITEEXT_TVC256)
-      TVC256::init_routines();
-    else if (model == SPRITEEXT_TWODFX)
+    if (model == SPRITEEXT_TWODFX)
+    {
       twodfx_emu_instance = twodfx_emu_create(hostVmIsTVC ? TWODFX_EMU_TVC : TWODFX_EMU_ENTERPRISE);
+    }
+    else if (model == SPRITEEXT_TVC256)
+    {
+      for (int i = 0; i < 16; i++)
+        io_port_values[i] = 0xFF;
+
+      io_port_values[SPRITEEXT_REG_INCREMENT]      = SPRITEEXT_REG_INCREMENT_DEFAULT;
+      io_port_values[SPRITEEXT_SEC_REG_INCREMENT]  = SPRITEEXT_REG_INCREMENT_DEFAULT;
+
+      for (int i = 0; i < 256; i++)
+        namedPortValues[i] = 0x00;
+      namedPortValues[REG_SCREEN_BITMAP_BASE_ADDR] = REG_SCREEN_BITMAP_BASE_ADDR_DEFAULT;
+      namedPortValues[REG_SCREEN_SCREEN_BASE_ADDR] = REG_SCREEN_SCREEN_BASE_ADDR_DEFAULT;
+      namedPortValues[REG_SCREEN_SCREEN_COLOR_BASE_ADDR] = REG_SCREEN_SCREEN_COLOR_BASE_ADDR_DEFAULT;
+      namedPortValues[REG_SCREEN_FONT_BASE_ADDR]   = REG_SCREEN_FONT_BASE_ADDR_DEFAULT;
+      namedPortValues[REG_SCREEN_MAXY]             = REG_SCREEN_MAXY_DEFAULT;
+      namedPortValues[REG_MEMORY_P2]               = REG_MEMORY_P2_DEFAULT;
+      namedPortValues[REG_MEMORY_P3]               = REG_MEMORY_P3_DEFAULT;
+      namedPortValues[REG_MEMORY_MAP_8M_P2_LOW]    = REG_MEMORY_MAP_8M_P2_LOW_DEFAULT;
+      namedPortValues[REG_MEMORY_MAP_8M_P3_LOW]    = REG_MEMORY_MAP_8M_P3_LOW_DEFAULT;
+      namedPortValues[REG_FUNCTION_BITMAP_BASE]    = REG_FUNCTION_BITMAP_BASE_DEFAULT;
+      namedPortValues[REG_USB_MOUSE_SPEED]         = REG_USB_MOUSE_SPEED_DEFAULT;
+      namedPortValues[REG_FW_VERSION_MAJOR]        = REG_FW_VERSION_MAJOR_DEFAULT;
+      namedPortValues[REG_FW_VERSION_MINOR]        = REG_FW_VERSION_MINOR_DEFAULT;
+      namedPortValues[REG_MEMORY_PSRAM_SIZE_IN_MB] = REG_MEMORY_PSRAM_SIZE_IN_MB_DEFAULT;
+      namedPortValues[REG_DRIVE_PSRAM_VALID]       = REG_DRIVE_PSRAM_VALID_DEFAULT;
+      namedPortValues[REG_DRIVE_FLASH_VALID]       = REG_DRIVE_FLASH_VALID_DEFAULT;
+      namedPortValues[REG_DRIVE_DSK_VALID]         = REG_DRIVE_DSK_VALID_DEFAULT;
+      namedPortValues[REG_USB_INIT]                = REG_USB_INIT_DEFAULT;
+
+      updateMouseSpeed(REG_USB_MOUSE_SPEED_DEFAULT);
+      TVC256::init_routines();
+      psram_ext.resize(8*1024*1024, 0xFF);
+    }
+
     this->reset(1);
   }
 
@@ -217,8 +220,6 @@ namespace Ep128 {
 
   void SpriteExt::reset(int reset_level)
   {
-    if (reset_level >= 2)
-      std::memset(&(sd_ram_ext.front()), 0xFF, sd_ram_ext.size());
 
     if (model == SPRITEEXT_TVC256)
     {
@@ -230,6 +231,9 @@ namespace Ep128 {
       namedPortValues[REG_SID_BASE + 24]    = 0;
       for (int i = REG_SPRITE_ENABLE; i <= REG_SPRITE_ENABLE + SPRITEEXT_SPRITE_MAX; i++)
         namedPortValues[i] = 0x00;
+
+      if (reset_level >= 2)
+        std::memset(&(psram_ext.front()), 0xFF, psram_ext.size());
 
       TVC256::init_routines();
       TVC256::emuMem = hostMem;
