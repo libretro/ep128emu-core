@@ -456,7 +456,7 @@ namespace TVC64 {
         if (spriteext_p3_reg <= SPRITEEXT_MEM_PAGE_MAX)
            pageTable[0] = TVC256_FASTRAM_START_SEGMENT + spriteext_p3_reg;
         else if (spriteext_p3_reg == SPRITEEXT_MEM_PAGE_PSRAM_P3)
-           pageTable[0] = TVC256_SLOWRAM_START_SEGMENT + psram_p3_reg;
+           pageTable[0] = TVC256_SLOWRAM_START_SEGMENT + 1;
         // Any other setting such as 0xFF - fall back, keep builtin U3
       }
 #endif
@@ -476,7 +476,7 @@ namespace TVC64 {
         if (spriteext_p2_reg <= SPRITEEXT_MEM_PAGE_MAX)
            pageTable[2] = TVC256_FASTRAM_START_SEGMENT + spriteext_p2_reg;
         else if (spriteext_p2_reg == SPRITEEXT_MEM_PAGE_PSRAM_P2)
-           pageTable[2] = TVC256_SLOWRAM_START_SEGMENT + psram_p2_reg;
+           pageTable[2] = TVC256_SLOWRAM_START_SEGMENT + 0;
         // Any other setting such as 0xFF - fall back, keep builtin U2
       }
 #endif
@@ -495,7 +495,7 @@ namespace TVC64 {
         if (spriteext_p3_reg <= SPRITEEXT_MEM_PAGE_MAX)
            pageTable[3] = TVC256_FASTRAM_START_SEGMENT + spriteext_p3_reg;
         else if (spriteext_p3_reg == SPRITEEXT_MEM_PAGE_PSRAM_P3)
-           pageTable[3] = TVC256_SLOWRAM_START_SEGMENT + psram_p3_reg;
+           pageTable[3] = TVC256_SLOWRAM_START_SEGMENT + 1;
         // Any other setting such as 0xFF - fall back, keep builtin U3
       }
 #endif

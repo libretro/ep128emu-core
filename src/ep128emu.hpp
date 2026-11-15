@@ -179,13 +179,14 @@ namespace Ep128Emu {
 #define REG_MEMORY_MAP_8M_P3_LOW_DEFAULT 0x0
 #define REG_MEMORY_MAP_8M_P3_HIGH 0xB5
 #define REG_MEMORY_PSRAM_SIZE_IN_MB 0xB6
-// Hardware default: 8 MB / 0x08, emulated: 2 MB / 0x02
-#define REG_MEMORY_PSRAM_SIZE_IN_MB_DEFAULT 0x02
+// Hardware default: 8 MB
+#define REG_MEMORY_PSRAM_SIZE_IN_MB_DEFAULT 0x08
 #define REG_MEMORY_ROM_PAGE 0xB7
 
 // Layout of fast and slow ram mapped to the 4MB segment space
 #define TVC256_FASTRAM_START_SEGMENT 0xE8
-#define TVC256_SLOWRAM_START_SEGMENT 0x68
+// Slow ram reduced to 2 segment and handled off the paging space
+#define TVC256_SLOWRAM_START_SEGMENT 0xE6
 #define SPRITEEXT_MEM_PAGE_MAX 0x0F
 #define SPRITEEXT_MEM_PAGE_PSRAM_P2 0x10
 #define SPRITEEXT_MEM_PAGE_PSRAM_P3 0x11
@@ -231,7 +232,7 @@ namespace Ep128Emu {
 #define REG_FW_VERSION_MAJOR 0xC3
 #define REG_FW_VERSION_MAJOR_DEFAULT 0x00
 #define REG_FW_VERSION_MINOR 0xC4
-#define REG_FW_VERSION_MINOR_DEFAULT 24
+#define REG_FW_VERSION_MINOR_DEFAULT 25
 #define REG_USB_INIT 0xD0
 #define REG_USB_INIT_DEFAULT 0x01
 #define REG_USB_MOUSE_BUTTONS 0xD1

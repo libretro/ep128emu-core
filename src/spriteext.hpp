@@ -58,8 +58,6 @@ namespace Ep128 {
      // ( = 108 * 4) bytes in compressed format
      uint8_t  buf_[800*4];
 
-    // 8M PSRAM
-    std::vector< uint8_t >  psram_ext;
    // ----------------
     void updateMouseSpeed(uint8_t binValue);
     void updateAnyGfxEnabled();
@@ -93,6 +91,8 @@ namespace Ep128 {
     // for demo recording/playback, calling with isDisabled == false
     // restores the state previously set with setEnabled()
     void temporaryDisable(bool isDisabled);
+    // 8M PSRAM
+    std::vector< uint8_t >  psram_ext;
     // 0 = soft reset
     // 1 = simulate disk change
     // 2 = clear SRAM

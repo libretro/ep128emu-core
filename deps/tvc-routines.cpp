@@ -315,8 +315,8 @@ uint8_t memory_move_short(uint8_t *buf) {
         return 2;
     }
     if (memoryBlock < 0x10) memoryBlock += TVC256_FASTRAM_START_SEGMENT;
-    else if (memoryBlock == 0x10) memoryBlock = TVC256_SLOWRAM_START_SEGMENT + emuMem->psram_p2_reg;
-    else if (memoryBlock == 0x11) memoryBlock = TVC256_SLOWRAM_START_SEGMENT + emuMem->psram_p3_reg;
+    else if (memoryBlock == 0x10) memoryBlock = TVC256_SLOWRAM_START_SEGMENT + 0;
+    else if (memoryBlock == 0x11) memoryBlock = TVC256_SLOWRAM_START_SEGMENT + 1;
     //memmove(&TVC_RAM[memoryBlock * 16384 + destination], &TVC_RAM[memoryBlock * 16384 + source], length);
     emuMem->memmoveRaw(memoryBlock * 0x4000 + destination, memoryBlock * 0x4000 + source, length);
     return 0;
@@ -383,6 +383,7 @@ uint8_t memory_move_from_slow(uint8_t *buf) {
     destination += FASTRAMBASE;
     source      += SLOWRAMBASE;
     //memcpy(&TVC_RAM[destination], &psram_array[source], length);
+    // TODO: replace with psram move
     emuMem->memmoveRaw(destination, source, length);
 
     return 0;
@@ -406,6 +407,7 @@ uint8_t memory_move_to_slow(uint8_t *buf) {
     destination += SLOWRAMBASE;
     source      += FASTRAMBASE;
     //memcpy(&TVC_RAM[destination], &psram_array[source], length);
+    // TODO: replace with psram move
     emuMem->memmoveRaw(destination, source, length);
     return 0;
 }
@@ -439,9 +441,23 @@ uint8_t copy_dir_to_psram(uint8_t *bufStart) {
     char sourceFolder[256] = "./";
     if(bufStart[0] != 0) {
         uint8_t len = bufStart[0];
+        if(len==255) {
+            return 134; // not enough room for full filenames
+        }
+
         memmove(sourceFolder, &bufStart[1], len);
-        sourceFolder[len] = 0;
+        if(sourceFolder[len-1] != '/') {
+            if(len==254) {
+                return 134; // not enough room for full filenames
+            }
+
+            sourceFolder[len] = '/';
+            sourceFolder[len+1] = 0;
+        }
     }
+
+    int sourceFolderLength = strlen(sourceFolder);
+
     *progress = 0;
 
     uint8_t screenColor = 15;
@@ -459,6 +475,9 @@ uint8_t copy_dir_to_psram(uint8_t *bufStart) {
         print_string_ascii((uint8_t *)sourceFolder);
         print_string_ascii((uint8_t *)"\r\n");
     }
+
+    if(res!=FR_OK)
+        return 133;
 
     uint64_t sizeSum = 0;
     uint8_t numOfFiles = 0;
@@ -496,6 +515,7 @@ uint8_t copy_dir_to_psram(uint8_t *bufStart) {
             print_string_ascii((uint8_t *)"Not enough PSRAM space..\r\n");
         return 131;
     }
+
     if(displayProgressEnabled)
         print_string_ascii((uint8_t *)"Formatting PSRAM... ");
 
@@ -563,10 +583,12 @@ uint8_t copy_dir_to_psram(uint8_t *bufStart) {
         prevLen = len;
         char temp[256];
         strcpy(temp, sourceFolder);
-        if(temp[strlen(temp) - 1] != '/')
-            strcat(temp, "/");
 
-        strcat(temp, routinesFileInfo.fname);
+        if(sourceFolderLength + len > 255) {
+            strncat(temp, routinesFileInfo.fname, 255 - sourceFolderLength);
+        } else {
+            strcat(temp, routinesFileInfo.fname);
+        }
 
         res = f_open(&routinesFile, temp, FA_READ);
         if(res != FR_OK) {
@@ -579,6 +601,7 @@ uint8_t copy_dir_to_psram(uint8_t *bufStart) {
         if(res<0) {
             if(displayProgressEnabled)
                 print_string_ascii((uint8_t *)" failed to create");
+            f_close(&routinesFile);
             continue;
         }
         unsigned int remainingSize = routinesFileInfo.fsize;
@@ -684,15 +707,15 @@ uint8_t memory_move_chunks_from_block(uint8_t *bufStart) {
     if((chunkSize == 0) || (increment == 0) || (count == 0)) {
         return 1;
     }
-    if((uint32_t)chunkSize + (uint32_t)increment*(count-1) + destination > 256*1024) {
+    if((uint64_t)chunkSize + (uint32_t)increment*(count-1) + destination > 256*1024) {
         return 2;
     }
     if(sourceInPSRAM) {
-        if ((source + (uint32_t)chunkSize * count) > REG_MEMORY_PSRAM_SIZE_IN_MB_DEFAULT*1024*1024) {
+        if (((uint64_t)source + (uint32_t)chunkSize * count) > REG_MEMORY_PSRAM_SIZE_IN_MB_DEFAULT*1024*1024) {
             return 3;
         }
     } else {
-        if ( (source + (uint32_t)chunkSize * count) > 256*1024) {
+        if ( ((uint64_t)source + (uint32_t)chunkSize * count) > 256*1024) {
             return 3;
         }
     }
@@ -745,13 +768,13 @@ uint8_t memory_move_chunks(uint32_t destination,
     if((chunkSize == 0) || ((incrementSource == 0) && (incrementDestination == 0)) || (count == 0)) {
         return 1;
     }
-    if(destination + chunkSize + (uint32_t)(count-1)*incrementDestination > 256*1024) {
+    if((uint64_t)destination + chunkSize + (uint32_t)(count-1)*incrementDestination > 256*1024) {
         return 2;
     }
-    if(sourceInPSRAM && ((source + chunkSize + (uint32_t)(count-1)*incrementSource) > REG_MEMORY_PSRAM_SIZE_IN_MB_DEFAULT*1024*1024)) {
+    if(sourceInPSRAM && (((uint64_t)source + chunkSize + (uint32_t)(count-1)*incrementSource) > REG_MEMORY_PSRAM_SIZE_IN_MB_DEFAULT*1024*1024)) {
         return 3;
     }
-    if(!sourceInPSRAM && ((source + chunkSize + (uint32_t)(count-1)*incrementSource) > 256*1024)) {
+    if(!sourceInPSRAM && (((uint64_t)source + chunkSize + (uint32_t)(count-1)*incrementSource) > 256*1024)) {
         return 3;
     }
 
@@ -768,7 +791,7 @@ uint8_t memory_move_chunks(uint32_t destination,
     } else {
         // source is in fast RAM
         source += FASTRAMBASE;
-        if((destination < source + chunkSize + (count - 1) * incrementDestination) && (destination > source)) {
+        if((destination < source + chunkSize + (count - 1) * incrementSource) && (destination > source)) {
             // destination is within the source blocks, copy backwards to handle overlap
             destination += (count - 1) * incrementDestination;
             source += (count - 1) * incrementSource;
@@ -1567,21 +1590,19 @@ uint8_t copy_image_block_fast(uint8_t *bufStart) {
 }
 
 uint8_t create_psram_drive(uint8_t *bufStart) {
-    uint16_t num_of_blocks = *(uint16_t *)&bufStart;
+    uint16_t num_of_blocks = *(uint16_t *)bufStart;
     int res = 0 /*psram_drive_init(num_of_blocks)*/;
     return res >= 0 ? 0 : res;
 }
 
 uint8_t get_first_usable_psram_pos(uint8_t *bufStart) {
-    uint32_t value = (*(uint32_t *)&bufStart & 0xff000000) | (free_psram_start & 0x00ffffff);
-    *(uint32_t *)&bufStart = value;
+    uint32_t value = (*(uint32_t *)bufStart & 0xff000000) | (free_psram_start & 0x00ffffff);
+    *(uint32_t *)bufStart = value;
     return 0;
 }
 
 uint8_t delete_psram_drive(__unused uint8_t *bufStart) {
     if(psram_drive_initialized) {
-        int len = 0/*psram_size() * 1024 * 1024 - free_psram_start*/;
-        memset(psram_array, 0xff, len);
         psram_drive_initialized = false;
         free_psram_start = 0;
         //TVC_ROM[0x1824] = 0;
@@ -1637,7 +1658,7 @@ uint8_t copy_sub_image(uint8_t *bufStart) {
 
     sourceAddress &= 0x007FFFFF;
 
-    uint8_t swMultiplier = ((sWidth - 1) >> 1) + 1;
+    uint16_t swMultiplier = ((sWidth - 1) >> 1) + 1;
     
     uint8_t color;
     int sy = srcY;
@@ -1962,7 +1983,7 @@ uint8_t tvcfunc_read_file_dest(uint8_t* bufferStart) {
 }
 
 /*
- * Write bytes from routing parameter area 
+ * Write bytes from mapped parameter area 
  * IN:
  *  bufferStart[0]: fileHandle (4 bytes)
  *  bufferStart[4]: numOfBytesToWrite (2 bytes)
@@ -1975,9 +1996,8 @@ uint8_t  tvcfunc_write_file(uint8_t* bufferStart) {
 /*    *(uint32_t *)&TVC_ROM[0x1900] = *(uint32_t *)&bufferStart[0];
     uint16_t length = (*(uint16_t *)&bufferStart[4]);
     *(uint16_t *)&TVC_ROM[0x1904] = length;
-    *(uint32_t *)&TVC_ROM[0x1906] = (uint32_t)&bufferStart[6];
-    if((length!=0) && (((uint32_t)length + 0x1a00) <= 0x2000)) {
-        memcpy(&bufferStart[6], &TVC_ROM[0x1a00], length);
+    if((length!=0) && (((uint32_t)length + 0x1906) <= 0x2000)) {
+        memcpy(&TVC_ROM[0x1906], &bufferStart[6], length);
     } else {
         return FR_INVALID_PARAMETER;
     }
@@ -2819,6 +2839,15 @@ int8_t evaluate_math_impl() {
                     }
                     break;
                 case DIV:
+                    if(val2->type == TYPE_FLOAT) {
+                        if(val2->value.valf == 0.0f) {
+                            return -10;
+                        }
+                    } else {
+                        if(val2->value.vali == 0) {
+                            return -10;
+                        }
+                    }
                     if((val1->type == TYPE_FLOAT) || (val2->type == TYPE_FLOAT)) {
                         float result = (val1->type == TYPE_FLOAT ? val1->value.valf  : (float)val1->value.vali) /
                                         (val2->type == TYPE_FLOAT ? val2->value.valf : (float)val2->value.vali);
@@ -2868,7 +2897,7 @@ int8_t evaluate_math_impl() {
                     }
                     break;
                 default:
-                    return -10;
+                    return -11;
             }
             opst_pos++; // push back val
         } else if(((type>=TYPE_UINT8) && (type<=TYPE_VARREF)) ||

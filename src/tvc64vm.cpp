@@ -1053,19 +1053,45 @@ namespace TVC64 {
     case 0x35:
       if (vm.spriteExtModel == SPRITEEXT_TVC256) {
         if (vm.spriteext->io_port_values[addr-0x31] == REG_MEMORY_P2)
+        {
           vm.memory.spriteext_p2_reg = value;
+        }
         else if (vm.spriteext->io_port_values[addr-0x31] == REG_MEMORY_P3)
+        {
           vm.memory.spriteext_p3_reg = value;
-        // TODO: delayed paging in case of slow ram
-        // Limitation: only 2MB available for now, so high reg is ignored
+        }
         else if (vm.spriteext->io_port_values[addr-0x31] == REG_MEMORY_MAP_8M_P2_LOW)
         {
-          vm.memory.psram_p2_reg = value & 0x7F;
+          /* copy fastram placeholder back to psram if it was used earlier */
+          if (vm.memory.spriteext_p2_reg == SPRITEEXT_MEM_PAGE_PSRAM_P2)
+          {
+            memcpy(vm.spriteext->psram_ext.data() + 0x4000 * (
+                   vm.spriteext->readNamedPortDebug(REG_MEMORY_MAP_8M_P2_LOW) +
+                   vm.spriteext->readNamedPortDebug(REG_MEMORY_MAP_8M_P2_HIGH) * 256),
+                   (uint8_t*)vm.memory.getSegmentPtr(TVC256_SLOWRAM_START_SEGMENT + 0),
+                   0x4000);
+          }
+          vm.memory.psram_p2_reg = value + vm.spriteext->readNamedPortDebug(REG_MEMORY_MAP_8M_P2_HIGH) * 256;
+          memcpy(vm.spriteext->psram_ext.data() + 0x4000 * vm.memory.psram_p2_reg,
+                 (uint8_t*)vm.memory.getSegmentPtr(TVC256_SLOWRAM_START_SEGMENT + 0),
+                 0x4000);
           vm.memory.spriteext_p2_reg = 0x10;
         }
         else if (vm.spriteext->io_port_values[addr-0x31] == REG_MEMORY_MAP_8M_P3_LOW)
         {
-          vm.memory.psram_p3_reg = value & 0x7F;
+          /* copy fastram placeholder back to psram if it was used earlier */
+          if (vm.memory.spriteext_p3_reg == SPRITEEXT_MEM_PAGE_PSRAM_P3)
+          {
+            memcpy(vm.spriteext->psram_ext.data() + 0x4000 * (
+                   vm.spriteext->readNamedPortDebug(REG_MEMORY_MAP_8M_P3_LOW) +
+                   vm.spriteext->readNamedPortDebug(REG_MEMORY_MAP_8M_P3_HIGH) * 256),
+                   (uint8_t*)vm.memory.getSegmentPtr(TVC256_SLOWRAM_START_SEGMENT + 1),
+                   0x4000);
+          }
+          vm.memory.psram_p3_reg = value + vm.spriteext->readNamedPortDebug(REG_MEMORY_MAP_8M_P3_HIGH) * 256;
+          memcpy(vm.spriteext->psram_ext.data() + 0x4000 * vm.memory.psram_p3_reg,
+                 (uint8_t*)vm.memory.getSegmentPtr(TVC256_SLOWRAM_START_SEGMENT + 1),
+                 0x4000);
           vm.memory.spriteext_p3_reg = 0x11;
         }
         else if (vm.spriteext->io_port_values[addr-0x31] == REG_MEMORY_ROM_PAGE)
