@@ -30,6 +30,7 @@ namespace Ep128 {
 
   void Ep128VM::resetMemoryConfiguration(size_t memSize)
   {
+    syncCbmMFTDisk(); // before any RAM/ROM owner mutation
     stopDemo();
     // calculate new number of RAM segments
     size_t  nSegments = (memSize + 15) >> 4;
@@ -52,6 +53,7 @@ namespace Ep128 {
 
   void Ep128VM::loadROMSegment(uint8_t n, const char *fileName, size_t offs)
   {
+    cancelHostKeyboardSequence();
     stopDemo();
     if (fileName == (char *) 0 || fileName[0] == '\0') {
       // empty file name: delete segment

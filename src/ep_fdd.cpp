@@ -405,8 +405,8 @@ namespace Ep128Emu {
       throw Exception("FDD: writable SDD flush failed; disk remains mounted");
     if (writableTRDCopy && !syncWritableTRDCopy())
       throw Exception("FDD: writable TRD copy flush failed; disk remains mounted");
-    if (!nativeSDDWritable && !writableTRDCopy)
-      (void) flushTrack();           // legacy floppy semantics
+    if (!nativeSDDWritable && !writableTRDCopy && !flushTrack())
+      throw Exception("FDD: disk write failed; disk remains mounted; retry");
     std::fclose(imageFile);
     imageFile = (std::FILE *) 0;
     nTracks = 0;
@@ -721,7 +721,7 @@ namespace Ep128Emu {
   bool FloppyDrive::updateBufferedTrack_()
   {
     bool    retval = flushTrack();
-    if (requiresDurableWrite() && !retval)
+    if (!retval)
       return false;                 // retain dirty data on I/O failure
     bufferedTrack = currentTrack;
     bufferedSide = currentSide;
@@ -757,7 +757,7 @@ namespace Ep128Emu {
           (long(currentTrack) * long(nSides) + long(currentSide));
       long    filePos = trackIndex * long(nSectorsPerTrack);
       filePos = (filePos * long(bytesPerSector)) + long(offs);
-      if (std::fseek(imageFile, filePos, SEEK_SET) < 0) {
+      if (std::fseek(imageFile, filePos, SEEK_SET) != 0) {
         errorFlag = true;
       }
       else {
@@ -909,12 +909,12 @@ namespace Ep128Emu {
       return true;
     }
     if (bufferedTrack >= nTracks || bufferedSide >= nSides ||
-        writeProtectFlag || !imageFile) {
-      clearDirtyFlag();
+        writeProtectFlag || !imageFile)
       return false;
-    }
+#ifndef WIN32
+    std::clearerr(imageFile);       // a previous failed stdio write is retryable
+#endif
     uint8_t lastSector = 0;
-    bool    errorFlag = false;
     while (true) {
       uint8_t firstSector = 0;
       for (uint8_t i = lastSector + 1; i <= nSectorsPerTrack; i++) {
@@ -930,8 +930,21 @@ namespace Ep128Emu {
         }
       }
       if (!firstSector) {
+        // Preserve the complete dirty set until every write and the regular
+        // image's durable sync succeeded. Do not add a new sync requirement
+        // to physical floppy device handles.
+#ifdef WIN32
+        const bool regularImage = imageFileName.compare(0, 4, "\\\\.\\") != 0;
+#else
+        struct stat st;
+        if (::fstat(fileno(imageFile), &st) != 0)
+          return false;
+        const bool regularImage = S_ISREG(st.st_mode);
+#endif
+        if (regularImage && !syncNativeSDDFile())
+          return false;
         clearDirtyFlag();
-        return (!errorFlag);
+        return true;
       }
       size_t  offs = size_t(firstSector - 1) * size_t(bytesPerSector);
       size_t  nBytes = size_t(lastSector + 1 - firstSector) *
@@ -940,15 +953,9 @@ namespace Ep128Emu {
           (long(bufferedTrack) * long(nSides) + long(bufferedSide))
           * (long(nSectorsPerTrack) * long(bytesPerSector))
           + long(offs);
-      if (std::fseek(imageFile, filePos, SEEK_SET) < 0) {
-        errorFlag = true;
-      }
-      else {
-        size_t  bytesWritten = std::fwrite(&(trackBuffer[offs]),
-                                           sizeof(uint8_t), nBytes, imageFile);
-        if (bytesWritten != nBytes)
-          errorFlag = true;
-      }
+      if (std::fseek(imageFile, filePos, SEEK_SET) != 0 ||
+          std::fwrite(&(trackBuffer[offs]), 1, nBytes, imageFile) != nBytes)
+        return false;
     }
     return false;       // not reached
   }
@@ -964,8 +971,10 @@ namespace Ep128Emu {
       }
       if (--ledStateCounter == ledStateCount1) {
         ledStateCounter++;
-        if (!flushTrack() && requiresDurableWrite())
-          return 0x01;                // pending data remains dirty
+        if (!flushTrack()) {
+          ledStateCounter = ledStateCount2; // bounded retry, retain dirty track
+          return 0x01;
+        }
         ledStateCounter = 0U;
         return 0x00;
       }
@@ -992,8 +1001,8 @@ namespace Ep128Emu {
       throw Exception("FDD: writable SDD flush failed during reset");
     if (writableTRDCopy && !syncWritableTRDCopy())
       throw Exception("FDD: writable TRD copy flush failed during reset");
-    if (!nativeSDDWritable && !writableTRDCopy)
-      (void) flushTrack();             // preserve legacy behavior
+    if (!nativeSDDWritable && !writableTRDCopy && !flushTrack())
+      throw Exception("FDD: disk write failed during reset; retry");
     currentTrack = 0;
     currentSide = 0;
     bufferedTrack = 0xFF;
@@ -1114,8 +1123,9 @@ namespace std {
   size_t ep_fwrite(const void *ptr, size_t size, size_t count, FILE *stream)
   {
     DWORD num = 0;
-    WriteFile(HANDLE(stream), ptr, size * count, &num, 0);
-    FlushFileBuffers(HANDLE(stream));
+    if (!WriteFile(HANDLE(stream), ptr, size * count, &num, 0))
+      return 0;
+    FlushFileBuffers(HANDLE(stream)); // historical physical device behavior
     return num;
   }
 

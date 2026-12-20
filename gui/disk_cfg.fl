@@ -24,6 +24,7 @@ class Ep128EmuGUI_DiskConfigWindow {open
       label {Disk configuration}
       callback {{
   try {
+    if (diskConfigTabs->value() == cbmDiskGroup) gui.syncCbmMftMedia();
     gui.applyEmulatorConfiguration();
   }
   catch (std::exception& e) {
@@ -660,11 +661,235 @@ class Ep128EmuGUI_DiskConfigWindow {open
             }
           }
         }
+        Fl_Group cbmDiskGroup {
+          label Commodore open
+          xywh {10 35 680 370} hide
+        } {
+          Fl_Group cbmDrive8Group {
+            label {Drive 8 (CBM8:)}
+            xywh {20 53 660 71} box THIN_UP_BOX align 5
+          } {
+            Fl_Box cbmDisk8Path {
+              xywh {35 63 460 25} box DOWN_BOX align 84 labelsize 14
+              code0 {o->color(FL_BACKGROUND2_COLOR); o->labelcolor(FL_FOREGROUND_COLOR);}
+            }
+            Fl_Button cbmDisk8Browse {
+              label {@fileopen}
+              callback {{
+  gui.menuCallback_CbmMftDisk(o, &gui, 8);
+  updateCbmMftControls();
+}}
+              xywh {505 63 25 25} selection_color 50
+            }
+            Fl_Button cbmDisk8Eject {
+              label Eject
+              callback {{
+  gui.menuCallback_CbmMftEject(o, &gui, 8);
+  updateCbmMftControls();
+}}
+              xywh {540 63 60 25} selection_color 50
+            }
+            Fl_Light_Button cbmDisk8Protect {
+              label Protect
+              callback {{
+  gui.menuCallback_CbmMftProtect(o, &gui, 8);
+  updateCbmMftControls();
+}}
+              xywh {605 63 65 25} color 50 selection_color 3
+            }
+            Fl_Light_Button cbmDisk8Active {
+              label Select
+              tooltip {Use only at an empty BASIC prompt. CBMKEEP sends native :Kn; check the Enterprise screen. Do not select inside a running application. Light shows verified EXOS default only.}
+              callback {{
+  gui.menuCallback_CbmMftActive(o, &gui, 8);
+  updateCbmMftControls();
+}}
+              xywh {35 92 100 23} selection_color 2
+            }
+            Fl_Button cbmDisk8New {
+              label {New D64...}
+              callback {{
+  gui.menuCallback_CbmMftNew(o, &gui, 8);
+  updateCbmMftControls();
+}}
+              xywh {540 92 130 23} selection_color 50
+            }
+          }
+          Fl_Group cbmDrive9Group {
+            label {Drive 9 (CBM9:)}
+            xywh {20 135 660 71} box THIN_UP_BOX align 5
+          } {
+            Fl_Box cbmDisk9Path {
+              xywh {35 145 460 25} box DOWN_BOX align 84 labelsize 14
+              code0 {o->color(FL_BACKGROUND2_COLOR); o->labelcolor(FL_FOREGROUND_COLOR);}
+            }
+            Fl_Button cbmDisk9Browse {
+              label {@fileopen}
+              callback {{
+  gui.menuCallback_CbmMftDisk(o, &gui, 9);
+  updateCbmMftControls();
+}}
+              xywh {505 145 25 25} selection_color 50
+            }
+            Fl_Button cbmDisk9Eject {
+              label Eject
+              callback {{
+  gui.menuCallback_CbmMftEject(o, &gui, 9);
+  updateCbmMftControls();
+}}
+              xywh {540 145 60 25} selection_color 50
+            }
+            Fl_Light_Button cbmDisk9Protect {
+              label Protect
+              callback {{
+  gui.menuCallback_CbmMftProtect(o, &gui, 9);
+  updateCbmMftControls();
+}}
+              xywh {605 145 65 25} color 50 selection_color 3
+            }
+            Fl_Light_Button cbmDisk9Active {
+              label Select
+              tooltip {Use only at an empty BASIC prompt. CBMKEEP sends native :Kn; check the Enterprise screen. Do not select inside a running application. Light shows verified EXOS default only.}
+              callback {{
+  gui.menuCallback_CbmMftActive(o, &gui, 9);
+  updateCbmMftControls();
+}}
+              xywh {35 174 100 23} selection_color 2
+            }
+            Fl_Button cbmDisk9New {
+              label {New D64...}
+              callback {{
+  gui.menuCallback_CbmMftNew(o, &gui, 9);
+  updateCbmMftControls();
+}}
+              xywh {540 174 130 23} selection_color 50
+            }
+          }
+          Fl_Group cbmDrive10Group {
+            label {Drive 10 (CBM10:)}
+            xywh {20 217 660 71} box THIN_UP_BOX align 5
+          } {
+            Fl_Box cbmDisk10Path {
+              xywh {35 227 460 25} box DOWN_BOX align 84 labelsize 14
+              code0 {o->color(FL_BACKGROUND2_COLOR); o->labelcolor(FL_FOREGROUND_COLOR);}
+            }
+            Fl_Button cbmDisk10Browse {
+              label {@fileopen}
+              callback {{
+  gui.menuCallback_CbmMftDisk(o, &gui, 10);
+  updateCbmMftControls();
+}}
+              xywh {505 227 25 25} selection_color 50
+            }
+            Fl_Button cbmDisk10Eject {
+              label Eject
+              callback {{
+  gui.menuCallback_CbmMftEject(o, &gui, 10);
+  updateCbmMftControls();
+}}
+              xywh {540 227 60 25} selection_color 50
+            }
+            Fl_Light_Button cbmDisk10Protect {
+              label Protect
+              callback {{
+  gui.menuCallback_CbmMftProtect(o, &gui, 10);
+  updateCbmMftControls();
+}}
+              xywh {605 227 65 25} color 50 selection_color 3
+            }
+            Fl_Light_Button cbmDisk10Active {
+              label Select
+              tooltip {Use only at an empty BASIC prompt. CBMKEEP sends native :Kn; check the Enterprise screen. Do not select inside a running application. Light shows verified EXOS default only.}
+              callback {{
+  gui.menuCallback_CbmMftActive(o, &gui, 10);
+  updateCbmMftControls();
+}}
+              xywh {35 256 100 23} selection_color 2
+            }
+            Fl_Button cbmDisk10New {
+              label {New D64...}
+              callback {{
+  gui.menuCallback_CbmMftNew(o, &gui, 10);
+  updateCbmMftControls();
+}}
+              xywh {540 256 130 23} selection_color 50
+            }
+          }
+          Fl_Group cbmDrive11Group {
+            label {Drive 11 (CBM11:)}
+            xywh {20 299 660 71} box THIN_UP_BOX align 5
+          } {
+            Fl_Box cbmDisk11Path {
+              xywh {35 309 460 25} box DOWN_BOX align 84 labelsize 14
+              code0 {o->color(FL_BACKGROUND2_COLOR); o->labelcolor(FL_FOREGROUND_COLOR);}
+            }
+            Fl_Button cbmDisk11Browse {
+              label {@fileopen}
+              callback {{
+  gui.menuCallback_CbmMftDisk(o, &gui, 11);
+  updateCbmMftControls();
+}}
+              xywh {505 309 25 25} selection_color 50
+            }
+            Fl_Button cbmDisk11Eject {
+              label Eject
+              callback {{
+  gui.menuCallback_CbmMftEject(o, &gui, 11);
+  updateCbmMftControls();
+}}
+              xywh {540 309 60 25} selection_color 50
+            }
+            Fl_Light_Button cbmDisk11Protect {
+              label Protect
+              callback {{
+  gui.menuCallback_CbmMftProtect(o, &gui, 11);
+  updateCbmMftControls();
+}}
+              xywh {605 309 65 25} color 50 selection_color 3
+            }
+            Fl_Light_Button cbmDisk11Active {
+              label Select
+              tooltip {Use only at an empty BASIC prompt. CBMKEEP sends native :Kn; check the Enterprise screen. Do not select inside a running application. Light shows verified EXOS default only.}
+              callback {{
+  gui.menuCallback_CbmMftActive(o, &gui, 11);
+  updateCbmMftControls();
+}}
+              xywh {35 338 100 23} selection_color 2
+            }
+            Fl_Button cbmDisk11New {
+              label {New D64...}
+              callback {{
+  gui.menuCallback_CbmMftNew(o, &gui, 11);
+  updateCbmMftControls();
+}}
+              xywh {540 338 130 23} selection_color 50
+            }
+          }
+          Fl_Button cbmLoadDriver {
+            label {Load driver}
+            tooltip {Start at an empty BASIC prompt. Loads original CBM.EXT via FILE: or read-only tape, temporarily disables speed limit/audio.}
+            callback {{
+  gui.menuCallback_CbmMftQuickLoad(o, &gui);
+  refreshCbmMftActiveControls();
+}}
+            xywh {20 377 125 23} selection_color 50
+          }
+          Fl_Box cbmDiskNotice {
+            label {Enable CBM-MFT in Machine / Configure.}
+            xywh {150 381 520 18} align 16 labelsize 11
+          }
+        }
       }
       Fl_Button floppyClearAllButton {
         label {Clear all}
         callback {{
   try {
+    if (diskConfigTabs->value() == cbmDiskGroup) {
+      for (unsigned unit=8;unit<=11;++unit)
+        gui.menuCallback_CbmMftEject(o, &gui, unit);
+      updateCbmMftControls();
+      return;
+    }
     if (diskConfigTabs->value() != ideConfigGroup) {
       gui.config.floppy.a.tracks = -1;
       gui.config.floppy.a.sides = -1;
@@ -715,6 +940,7 @@ class Ep128EmuGUI_DiskConfigWindow {open
         label Apply
         callback {{
   try {
+    if (diskConfigTabs->value() == cbmDiskGroup) gui.syncCbmMftMedia();
     gui.applyEmulatorConfiguration();
   }
   catch (std::exception& e) {
@@ -728,6 +954,7 @@ class Ep128EmuGUI_DiskConfigWindow {open
         label OK
         callback {{
   try {
+    if (diskConfigTabs->value() == cbmDiskGroup) gui.syncCbmMftMedia();
     gui.applyEmulatorConfiguration();
   }
   catch (std::exception& e) {
@@ -832,9 +1059,64 @@ class Ep128EmuGUI_DiskConfigWindow {open
   }
 }} {}
   }
+  Function {updateCbmMftControls()} {open return_type void
+  } {
+    code {{
+  Fl_Group* groups[] = {cbmDrive8Group, cbmDrive9Group, cbmDrive10Group, cbmDrive11Group};
+  Fl_Box* paths[] = {cbmDisk8Path, cbmDisk9Path, cbmDisk10Path, cbmDisk11Path};
+  Fl_Light_Button* protect[] = {cbmDisk8Protect, cbmDisk9Protect, cbmDisk10Protect, cbmDisk11Protect};
+  Fl_Button* eject[] = {cbmDisk8Eject, cbmDisk9Eject, cbmDisk10Eject, cbmDisk11Eject};
+  for (unsigned i=0;i<4;++i) {
+    const unsigned unit=i+8;
+    const std::string& path=gui.cbmDriveDisk(unit);
+    const std::string::size_type sep=path.find_last_of("/\\\\");
+    const std::string name=path.substr(sep==std::string::npos?0:sep+1);
+    // FLTK labels interpret @ as a symbol escape; show literal filenames.
+    std::string label;
+    for(char c:name) { if(c=='@') label+='@'; label+=c; }
+    paths[i]->copy_label(label.c_str());
+    paths[i]->copy_tooltip(path.empty()?0:path.c_str());
+    protect[i]->value(gui.cbmDriveProtect(unit));
+    if (gui.cbmMftEnabled && gui.cbmDriveEnabled(unit)) groups[i]->activate();
+    else groups[i]->deactivate();
+    if (path.empty()) { protect[i]->deactivate(); eject[i]->deactivate(); }
+    else { protect[i]->activate(); eject[i]->activate(); }
+  }
+  refreshCbmMftActiveControls();
+}} {}
+  }
+  Function {refreshCbmMftActiveControls()} {open return_type void
+  } {
+    code {{
+  Fl_Light_Button* active[] = {cbmDisk8Active, cbmDisk9Active, cbmDisk10Active, cbmDisk11Active};
+  const int selected=gui.cbmMftActiveDrive();
+  if(gui.cbmMftEnabled && !gui.cbmQuickLoadPending) cbmLoadDriver->activate();
+  else cbmLoadDriver->deactivate();
+  for(unsigned i=0;i<4;++i) {
+    active[i]->value(selected==int(i+8));
+    if((selected<0 && selected!=-3) || !gui.cbmMftEnabled || !gui.cbmDriveEnabled(i+8))
+      active[i]->deactivate();
+    else active[i]->activate();
+  }
+  cbmDiskNotice->label(!gui.cbmMftEnabled ?
+      "Enable CBM-MFT in Machine / Configure." :
+      (selected==-2 ? "VM busy; selection light will refresh automatically." :
+       (selected==-3 ? "Default unknown. Select at empty BASIC prompt; check native response." :
+        (selected<0 ? "Original CBM driver not detected. Load CBM.EXT." :
+         (selected==0 ? "No CBM default. Select at empty BASIC prompt." : "Use empty BASIC prompt. Light: verified EXOS default.")))));
+}} {}
+  }
+  Function {pollCbmMftActiveControls()} {open return_type void
+  } {
+    code {{
+  if(window->shown() && diskConfigTabs->value()==cbmDiskGroup)
+    refreshCbmMftActiveControls();
+}} {}
+  }
   Function {updateWindow()} {open return_type void
   } {
     code {{
+  updateCbmMftControls();
   // Keep the guest-owned ZX drive rows intact during concurrent Options
   // menu updates. The Spectrum panel is deliberately NOT modal.
   if (typeid(gui.vm) == typeid(ZX128::ZX128VM) && window->shown())
@@ -878,9 +1160,10 @@ class Ep128EmuGUI_DiskConfigWindow {open
     floppyDBytesPerSectorValuator->deactivate();
   }
   else {
-    if (ideConfigGroup->parent() != diskConfigTabs)
+    if (ideConfigGroup->parent() != diskConfigTabs) {
       diskConfigTabs->add(*ideConfigGroup);
-    ideConfigGroup->show();
+      ideConfigGroup->hide();
+    }
     ideConfigGroup->activate();
     floppyATracksValuator->activate();
     floppyASidesValuator->activate();

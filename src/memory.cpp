@@ -39,6 +39,9 @@ namespace Ep128 {
   void Memory::checkExecuteBreakPoint(uint16_t addr, uint8_t page,
                                       uint8_t value)
   {
+    if (opcodeObserver)
+      opcodeObserver(opcodeObserverData, addr);
+    if (!haveBreakPoints) return;
     const uint8_t *tbl = breakPointTable;
     if (tbl != (uint8_t *) 0 &&
         tbl[addr] >= breakPointPriorityThreshold && (tbl[addr] & 36) == 4) {
@@ -197,6 +200,7 @@ namespace Ep128 {
           segmentBreakPointTable[segment][i] = 0;
       }
       haveBreakPoints = true;
+      haveOpcodeHooks = true;
       uint8_t&  bp = segmentBreakPointTable[segment][addr & 0x3FFF];
       if (!bp)
         segmentBreakPointCntTable[segment]++;
@@ -231,6 +235,7 @@ namespace Ep128 {
           breakPointTable[i] = 0;
       }
       haveBreakPoints = true;
+      haveOpcodeHooks = true;
       uint8_t&  bp = breakPointTable[addr];
       if (!bp)
         breakPointCnt++;
@@ -269,6 +274,7 @@ namespace Ep128 {
     for (unsigned int segment = 0; segment < 256; segment++)
       clearBreakPoints((uint8_t) segment);
     haveBreakPoints = false;
+    haveOpcodeHooks = opcodeObserver != nullptr;
   }
 
   void Memory::breakPointCallback(bool isWrite, uint16_t addr, uint8_t value)

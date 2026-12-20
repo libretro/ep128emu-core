@@ -13,6 +13,7 @@ int twodfx_raster_bind(twodfx_raster *r, uint8_t *colour, uint8_t *coverage,
       width > 65535u || height > 65535u ||
       (size_t)width > SIZE_MAX / height) return 0;
   r->colour = colour; r->cover = coverage;
+  r->underlay = r->underlay_mask = NULL;
   r->width = width; r->height = height;
   r->x0 = r->y0 = 0;
   r->x1 = (int)width-1; r->y1 = (int)height-1;
@@ -38,6 +39,14 @@ static int inside(const twodfx_raster *r, int x, int y) {
 void twodfx_raster_plot(twodfx_raster *r, int x, int y, uint8_t colour) {
   if (inside(r,x,y)) {
     size_t p=(size_t)y*r->width+(unsigned)x;
+    if (r->underlay_mask) {
+      const uint8_t bit=(uint8_t)(1u << (p & 7u));
+      uint8_t *mask=r->underlay_mask + (p >> 3);
+      if (!(*mask & bit)) {
+        r->underlay[p]=r->colour[p];
+        *mask |= bit;
+      }
+    }
     r->colour[p]=(uint8_t)(colour&15u);
     r->cover[p]=1;
   }

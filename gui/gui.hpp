@@ -43,10 +43,20 @@
 #endif
 
 #include <FL/Fl_Menu_Item.H>
+#include <FL/Fl_Menu_Bar.H>
 #include <FL/Fl_File_Chooser.H>
 #include <FL/Fl_Native_File_Chooser.H>
 
 class Ep128EmuGUI;
+
+// The menu takes input ownership even when FLTK does not send FL_UNFOCUS.
+class Ep128EmuMenuBar : public Fl_Menu_Bar {
+ public:
+  Ep128EmuMenuBar(int x, int y, int w, int h, const char *label = 0)
+    : Fl_Menu_Bar(x, y, w, h, label) {}
+  virtual int handle(int event);
+};
+
 // Keep platform-specific BetaDisk cleanup out of FLUID-generated C++.
 void ep128emuShutdownBetaPre(Ep128EmuGUI&);
 void ep128emuShutdownBetaPost(Ep128EmuGUI&);
@@ -68,6 +78,8 @@ class Ep128EmuGUI_ScrollableOutput;
 #include "debugger.hpp"
 #include "shortcut_cfg.hpp"
 #include <atomic>
+#include "cbm_printer_spool.hpp"
+class CbmPrinterPreviewWindow;
 #include "gui_fl.hpp"
 #include "disk_cfg_fl.hpp"
 #include "disp_cfg_fl.hpp"

@@ -30,16 +30,18 @@ namespace Ep128Emu {
     std::atomic<uint8_t> statusByte_;
     std::atomic<bool> enabled_;
     bool frameBoundarySeen_;
+    uint8_t visibilityMask_; // host presentation preference; never serialized
     uint8_t composedLine_[A02VideoLine::kMaxEncodedBytes];
 
     A02TwoDFX(const A02TwoDFX&);
     A02TwoDFX& operator=(const A02TwoDFX&);
    public:
+    enum { ShowNativeLayer = 8u };
     explicit A02TwoDFX(twodfx_machine machine)
       : device_(twodfx_emu_create(machine)),
         line_(0), lastCommand_(0xFF), touched_(false),
         engineActive_(false), statusByte_(0xFF),
-        enabled_(true), frameBoundarySeen_(false)
+        enabled_(true), frameBoundarySeen_(false), visibilityMask_(TWODFX_DISPLAY_ALL | ShowNativeLayer)
     {
       if (!device_)
         throw std::bad_alloc();
@@ -253,30 +255,43 @@ namespace Ep128Emu {
       return twodfx_emu_video_frame_count(device_);
     }
 
+    // VM owner lock is required for changing this host-only preference.
+    void setShowLayer(unsigned layer, bool show)
+    {
+      layer &= TWODFX_DISPLAY_ALL | ShowNativeLayer;
+      visibilityMask_ = uint8_t(show ? (visibilityMask_ | layer) : (visibilityMask_ & ~layer));
+    }
+    bool showLayer(unsigned layer) const { return (visibilityMask_ & layer) == layer; }
+    void setShowSprites(bool show) { setShowLayer(TWODFX_DISPLAY_SPRITES, show); }
+    bool showSprites() const { return showLayer(TWODFX_DISPLAY_SPRITES); }
+
     // The same bounded wire packet is sent to FLTK/GL and video capture.
     // When no selected pixels exist, return the original bytes unchanged.
     const uint8_t *composeLine(const uint8_t *src, size_t *nBytes,
                                const uint8_t *nickPalette,
                                const uint8_t *physicalGate = 0)
     {
-      if (!enabled() || !touched_ || !src || !nBytes || *nBytes == 0)
+      if (!enabled() || !src || !nBytes || *nBytes == 0)
         return src;
+      const uint8_t *blankGate = showLayer(ShowNativeLayer) ? 0 : physicalGate;
+      if (!touched_ && !blankGate) return src;
       const bool tvc = (twodfx_emu_machine(device_) == TWODFX_EMU_TVC);
 
 
 
 
       const unsigned lineOffset = tvc ? 19U : 21U;
-      if (line_ < lineOffset ||
-          line_ - lineOffset >= twodfx_emu_framebuffer_height(device_))
-        return src;
+      const bool cardLine = touched_ && line_ >= lineOffset &&
+          line_ - lineOffset < twodfx_emu_framebuffer_height(device_);
+      if (!cardLine && !blankGate) return src;
       uint8_t colours[A02VideoLine::kPixels] = {0};
       uint8_t coverage[A02VideoLine::kPixels] = {0};
       const size_t left = (tvc ? 2U : 28U);
-      if (!twodfx_emu_overlay_line(device_, 0U, line_ - lineOffset,
+      const bool cardVisible = cardLine && twodfx_emu_display_layers_line(
+                                   device_, 0U, line_ - lineOffset,
                                    colours + left, coverage + left,
-                                   A02VideoLine::kPixels - left))
-        return src;
+                                   A02VideoLine::kPixels - left, visibilityMask_);
+      if (!cardVisible && !blankGate) return src;
       // Physical /EXTC can override the computer's active video only.
       // A 2DFX-selected pixel in programmable NICK/CRTC border or sync
       // must NOT affect the transmitted frame. The hardware reader owns
@@ -291,14 +306,14 @@ namespace Ep128Emu {
           for (size_t px = 0; px < 16; ++px)
             anyVisible |= (coverage[slot * 16 + px] != 0);
         }
-        if (!anyVisible)
+        if (!anyVisible && !blankGate)
           return src;
       }
       size_t nextBytes = 0;
       if (!A02VideoLine::compose(src, *nBytes, colours, coverage,
                                   nickPalette, tvc,
                                   composedLine_, sizeof(composedLine_),
-                                  nextBytes))
+                                  nextBytes, blankGate))
         return src;  // Bounded fail-closed: no potentially corrupt output.
       *nBytes = nextBytes;
       return composedLine_;

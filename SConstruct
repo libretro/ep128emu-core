@@ -801,9 +801,33 @@ sdextSources = []
 if enableSDExt:
     sdextSources = ['src/sdext.cpp']
 
+# The cycle-exact IEC core makes very frequent small calls (two VIA
+# timers and CPU memory access per 6502 cycle). The inherited global
+# -fno-inline-functions flag is disproportionately expensive here.
+# Leave all other EP/GUI/renderer flags and the debug profile unchanged.
+cbmHotEnvironment = copyEnvironment(ep128LibEnvironment)
+if '-fno-inline-functions' in cbmHotEnvironment['CCFLAGS']:
+    cbmHotEnvironment.Replace(CCFLAGS = [
+        '-finline-functions' if x == '-fno-inline-functions' else x
+        for x in cbmHotEnvironment['CCFLAGS']])
+cbmHotObjects = cbmHotEnvironment.Object(Split('''
+    src/cbmiec.cpp
+    third_party/plus4emu-iec/src/vc1541.cpp
+    third_party/plus4emu-iec/src/cpu.cpp
+    third_party/plus4emu-iec/src/cpuoptbl.cpp
+    third_party/plus4emu-iec/src/via6522.cpp
+    third_party/plus4emu-iec/src/d64image.cpp
+'''))
+
 ep128Lib = ep128LibEnvironment.StaticLibrary('ep128', Split('''
     src/dave.cpp
     src/ep128vm.cpp
+    third_party/plus4emu-iec/src/system.cpp
+    third_party/plus4emu-iec/src/fileio.cpp
+    third_party/plus4emu-iec/src/bplist.cpp
+    third_party/plus4emu-iec/src/decompm2.cpp
+    third_party/plus4emu-iec/src/compress.cpp
+    third_party/plus4emu-iec/src/comprlib.cpp
     src/ioports.cpp
     src/memory.cpp
     src/nick.cpp
@@ -812,7 +836,7 @@ ep128Lib = ep128LibEnvironment.StaticLibrary('ep128', Split('''
     src/epmemcfg.cpp
     src/ide.cpp
     src/snapshot.cpp
-''') + sdextSources)
+''') + sdextSources + cbmHotObjects)
 
 # -----------------------------------------------------------------------------
 

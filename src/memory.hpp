@@ -38,6 +38,10 @@ namespace Ep128 {
     uint8_t **segmentBreakPointTable;
     size_t  *segmentBreakPointCntTable;
     bool    haveBreakPoints;
+    // Same opcode fast gate, with a separate non-debugger session owner.
+    bool    haveOpcodeHooks = false;
+    void (*opcodeObserver)(void *, uint16_t) = nullptr;
+    void *opcodeObserverData = nullptr;
     uint8_t breakPointPriorityThreshold;
     uint8_t *videoMemory;   // 64K for segments FC, FD, FE, and FF; always RAM
     uint8_t *dummyMemory;   // 2*16K dummy memory for invalid reads and writes
@@ -60,6 +64,12 @@ namespace Ep128 {
     void clearBreakPoints(uint8_t segment);
     void clearBreakPoints();
     void clearAllBreakPoints();
+    void setOpcodeObserver(void (*fn)(void *, uint16_t), void *data)
+    {
+      opcodeObserver = fn;
+      opcodeObserverData = fn ? data : nullptr;
+      haveOpcodeHooks = haveBreakPoints || fn != nullptr;
+    }
     void setBreakPointPriorityThreshold(int n);
     int getBreakPointPriorityThreshold();
     void loadSegment(uint8_t segment, bool isROM,
@@ -117,7 +127,7 @@ namespace Ep128 {
     if (EP128EMU_UNLIKELY(sdext->isSDExtSegment(pageTable[page])))
       value = sdext->readCartP3(addr);
 #endif
-    if (haveBreakPoints)
+    if (haveOpcodeHooks)
       checkExecuteBreakPoint(addr, page, value);
     return value;
   }

@@ -176,6 +176,25 @@ size_t twodfx_emu_overlay_line(const twodfx_emu *d,
                                unsigned src_x, unsigned src_y,
                                uint8_t *colours, uint8_t *coverage,
                                size_t width);
+/* Host presentation only. The canonical overlay and snapshot remain intact.
+ * If the derived underlay was invalidated by restore, the full published
+ * framebuffer is retained until the next real scene publication. */
+size_t twodfx_emu_display_overlay_line(const twodfx_emu *d,
+                               unsigned src_x, unsigned src_y,
+                               uint8_t *colours, uint8_t *coverage,
+                               size_t width, int show_sprites);
+enum {
+  TWODFX_DISPLAY_BACK = 1u,
+  TWODFX_DISPLAY_SPRITES = 2u,
+  TWODFX_DISPLAY_FRONT = 4u,
+  TWODFX_DISPLAY_ALL = 7u
+};
+/* Independently select the actual published card layers, never re-render guest state. */
+size_t twodfx_emu_display_layers_line(const twodfx_emu *d,
+                               unsigned src_x, unsigned src_y,
+                               uint8_t *colours, uint8_t *coverage,
+                               size_t width, unsigned layers);
+int twodfx_emu_sprite_underlay_valid(const twodfx_emu *d);
 
 /* Device snapshot format v15. See docs/SNAPSHOT_FORMAT.md for the canonical
  * complete device-chunk contract. Atomic CRC/invariant checks reject invalid

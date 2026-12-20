@@ -407,8 +407,10 @@ namespace Ep128Emu {
       return;
     if ((commandRegister & 0xE0) == 0xA0 && floppyDrive->isDataTransfer()) {
       // writing sector
-      if (!floppyDrive->updateBufferedTrack() &&
-          floppyDrive->requiresDurableWrite()) {
+      if (!floppyDrive->updateBufferedTrack()) {
+        // Failed transition still owns the old track; never pad that track
+        // using the new command's sector position.
+        floppyDrive->endDataTransfer();
         setError(0x08);
         return;
       }
@@ -547,8 +549,8 @@ namespace Ep128Emu {
             setError(0x0C);
             return;
           }
-          if (!floppyDrive->updateBufferedTrack() &&
-              floppyDrive->requiresDurableWrite()) {
+          if (!floppyDrive->updateBufferedTrack()) {
+            floppyDrive->endDataTransfer();
             setError(0x08);
             return;
           }
@@ -569,7 +571,7 @@ namespace Ep128Emu {
               const bool ok = (floppyDrive->isWritableTRDCopy() ?
                                    floppyDrive->syncWritableTRDCopy() :
                                    floppyDrive->flushTrack());
-              setError((!ok && floppyDrive->requiresDurableWrite()) ? 0x08 : 0);
+              setError(!ok ? 0x08 : 0);
             }
           }
           break;
@@ -585,8 +587,10 @@ namespace Ep128Emu {
       return dataRegister;
     if ((commandRegister & 0xE0) == 0x80) {
       // reading sector
-      if (!floppyDrive->updateBufferedTrack() &&
-          floppyDrive->requiresDurableWrite()) {
+      if (!floppyDrive->updateBufferedTrack()) {
+        // Failed transition still owns the old track; never pad that track
+        // using the new command's sector position.
+        floppyDrive->endDataTransfer();
         setError(0x08);
         dataRegister = 0;
         return 0;

@@ -118,6 +118,13 @@ namespace Ep128Emu {
       //   0x04000000: IDE drive 3 red LED is on (low priority)
       //   0x0C000000: IDE drive 3 red LED is on (high priority)
       uint32_t  floppyDriveLEDState;
+      // CBM IEC device 8, separate from EXDOS/IDE: bit 1 powered, bit 0 VIA2 activity.
+      uint8_t   cbmDriveLEDState = 0U;
+      // VM-owned cold-detach epoch, not a persisted GUI preference.
+      uint32_t  cbmColdResetEpoch = 0U;
+      // Generation-qualified status of the one-shot bundled driver action.
+      uint32_t  cbmQuickLoadGeneration = 0U;
+      uint8_t   cbmQuickLoadState = 0U;
       // Capture-file timeline, not wall clock or host display FPS.
       double    videoCaptureDurationSeconds = 0.0;
       // C12: guest-selected floppy drive (Spectrum: 0..3; 0xFF=none).
@@ -242,6 +249,9 @@ namespace Ep128Emu {
      * Set state of key 'keyCode' (0 to 127).
      */
     virtual void setKeyboardState(int keyCode, bool isPressed);
+    // Cancel a host-owned native keyboard sequence before pause/rewind or
+    // input reset. Other machine types have no such sequence.
+    virtual void cancelHostKeyboardSequence() {}
     /*!
      * Send mouse event to the emulated machine. 'dX' and 'dY' are the
      * horizontal and vertical motion of the pointer relative to the position
@@ -267,6 +277,9 @@ namespace Ep128Emu {
      * individual status values).
      */
     virtual void getVMStatus(VMStatus& vmStatus_);
+    // Temporary guest loader requests host-only unlimited pacing. The
+    // worker must preserve the configured speed, pause and audio settings.
+    virtual bool getIsTemporaryFastLoadActive() const { return false; }
     /*!
      * Create video capture object with the specified frame rate (24 to 60)
      * and format (768x576 RLE8 or 384x288 YV12) if it does not exist yet,
@@ -345,6 +358,8 @@ namespace Ep128Emu {
      *   0x30000000: SD card 2 cyan LED is on (high priority)
      */
     virtual uint32_t getFloppyDriveLEDState();
+    // Host-only preflight; caller owns the VM lock.
+    virtual bool syncFloppyDisk(int n) { (void)n; return true; }
     /*!
      * Set if the emulated machine should be allowed to access files in the
      * working directory.

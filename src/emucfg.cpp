@@ -485,8 +485,57 @@ namespace Ep128Emu {
     keyboardMap.clear();
   }
 
+  // Interactive profile changes are not explicit eject requests.
+  // Keep the existing medium and geometry when the profile has no new
+  // image to mount. In particular, do not invalidate its live mount owner
+  // merely because an exported CFG contains empty paths or default geometry.
+  void EmulatorConfiguration::loadMachineProfile(const char *fileName,
+                                                 bool useHomeDirectory)
+  {
+    if (typeid(vm_) == typeid(ZX128::ZX128VM)) {
+      loadState(fileName, useHomeDirectory);
+      return;
+    }
+    const FloppyConfiguration_ saved = floppy;
+    const FloppyDriveSettings* old[] = {
+      &saved.a, &saved.b, &saved.c, &saved.d
+    };
+    FloppyDriveSettings* current[] = {
+      &floppy.a, &floppy.b, &floppy.c, &floppy.d
+    };
+    bool* changed[] = {
+      &floppyAChanged, &floppyBChanged, &floppyCChanged, &floppyDChanged
+    };
+    const bool pending[] = {
+      floppyAChanged, floppyBChanged, floppyCChanged, floppyDChanged
+    };
+    try {
+      loadState(fileName, useHomeDirectory);
+    }
+    catch (...) {
+      for (unsigned i = 0; i < 4; ++i) {
+        *current[i] = *old[i];
+        *changed[i] = pending[i];
+      }
+      throw;
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+      if (!old[i]->imageFile.empty() &&
+          (current[i]->imageFile.empty() ||
+           current[i]->imageFile == old[i]->imageFile)) {
+        *current[i] = *old[i];
+        *changed[i] = pending[i];
+      }
+    }
+  }
+
   void EmulatorConfiguration::applySettings()
   {
+    const bool floppyChanged[4] = {floppyAChanged, floppyBChanged,
+                                   floppyCChanged, floppyDChanged};
+    for (int n = 0; n < 4; ++n)
+      if (floppyChanged[n] && !vm_.syncFloppyDisk(n))
+        throw Exception("FDD: write/sync failed; configuration change pending; retry");
     if (vmConfigurationChanged) {
       if (typeid(vm_) != typeid(Ep128::Ep128VM)) {
         if (typeid(vm_) == typeid(ZX128::ZX128VM)) {            // Spectrum

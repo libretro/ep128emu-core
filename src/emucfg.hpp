@@ -253,6 +253,7 @@ namespace Ep128Emu {
 #endif
                           );
     virtual ~EmulatorConfiguration();
+    void loadMachineProfile(const char *fileName, bool useHomeDirectory = false);
     void applySettings();
     int convertKeyCode(int keyCode);
     void setErrorCallback(void (*func)(void *userData, const char *msg),

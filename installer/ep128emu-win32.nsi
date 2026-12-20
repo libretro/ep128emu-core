@@ -1,8 +1,8 @@
-; Current ep128emu 2.2.3 canonical installer payload, source-maintained.
+; Current ep128emu 2.2.4 canonical installer payload, source-maintained.
 ; Requires explicit stage and output definitions (see ep128emu.nsi).
 Unicode True
 Target x86-unicode
-Name "EP128emu 2.2.3 x86"
+Name "EP128emu 2.2.4 x86"
 OutFile "${EP128EMU_OUTFILE}"
 InstallDir "$PROGRAMFILES\ep128emu-custom-x86"
 RequestExecutionLevel admin
@@ -82,6 +82,13 @@ Section "EP128emu, ROMs and tools" SecMain
   CreateDirectory "$INSTDIR\snapshot"
   CreateDirectory "$INSTDIR\tape"
   SetOverwrite on
+  SetOutPath "$INSTDIR\CBM-MFT"
+  File /oname=CBM-printer-reference-v2.pcm "${EP128EMU_STAGE}\CBM-MFT\CBM-printer-reference-v2.pcm"
+  File /oname=CBM-printer-reference.pcm "${EP128EMU_STAGE}\CBM-MFT\CBM-printer-reference.pcm"
+  File /oname=CBM.EXT "${EP128EMU_STAGE}\CBM-MFT\CBM.EXT"
+  File /oname=CBM.EXT.tap "${EP128EMU_STAGE}\CBM-MFT\CBM.EXT.tap"
+  File /oname=COPYING "${EP128EMU_STAGE}\CBM-MFT\COPYING"
+  File /oname=ORIGIN.json "${EP128EMU_STAGE}\CBM-MFT\ORIGIN.json"
   SetOutPath "$INSTDIR\BetaDisk"
   File /oname=TRDOS-5.03.rom "${EP128EMU_STAGE}\BetaDisk\TRDOS-5.03.rom"
   File /oname=TRDOS-5.04.rom "${EP128EMU_STAGE}\BetaDisk\TRDOS-5.04.rom"
@@ -226,7 +233,7 @@ Section "EP128emu, ROMs and tools" SecMain
   CreateShortcut "$SMPROGRAMS\EP128emu x86\Tape editor.lnk" "$INSTDIR\tapeedit.exe"
   CreateShortcut "$SMPROGRAMS\EP128emu x86\Configuration utility.lnk" "$INSTDIR\makecfg.exe"
   CreateShortcut "$SMPROGRAMS\EP128emu x86\Uninstall.lnk" "$INSTDIR\uninstall.exe"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x86" "DisplayName" "EP128emu 2.2.3 x86"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x86" "DisplayName" "EP128emu 2.2.4 x86"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x86" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x86" "InstallLocation" "$INSTDIR"
 SectionEnd
@@ -255,6 +262,12 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\EP128emu x86\*.lnk"
   RMDir "$SMPROGRAMS\EP128emu x86"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x86"
+  Delete "$INSTDIR\CBM-MFT\CBM-printer-reference-v2.pcm"
+  Delete "$INSTDIR\CBM-MFT\CBM-printer-reference.pcm"
+  Delete "$INSTDIR\CBM-MFT\CBM.EXT"
+  Delete "$INSTDIR\CBM-MFT\CBM.EXT.tap"
+  Delete "$INSTDIR\CBM-MFT\COPYING"
+  Delete "$INSTDIR\CBM-MFT\ORIGIN.json"
   Delete "$INSTDIR\BetaDisk\TRDOS-5.03.rom"
   Delete "$INSTDIR\BetaDisk\TRDOS-5.04.rom"
   Delete "$INSTDIR\BetaDisk\TRDOS-6.04.rom"
@@ -306,6 +319,7 @@ Section "Uninstall"
   Delete "$INSTDIR\zlib1.dll"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR\licenses"
+  RMDir "$INSTDIR\CBM-MFT"
   RMDir "$INSTDIR\BetaDisk"
   RMDir "$INSTDIR\SpeccyDOS"
   RMDir "$INSTDIR\resource"

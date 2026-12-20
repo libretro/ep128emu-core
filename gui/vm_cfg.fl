@@ -1032,6 +1032,138 @@ Below: base/reset machine configuration}
             }
           }
         }
+        Fl_Group cbmConfigurationGroup {
+          label CBM-MFT open
+          xywh {10 35 380 460} hide
+        } {
+          Fl_Light_Button cbmEnableValuator {
+            label Enabled
+            callback {{
+  gui.menuCallback_CbmMftEnable(o, &gui);
+  updateCbmMftControls();
+}}
+            xywh {25 55 130 25} color 50 selection_color 3
+          }
+          Fl_Light_Button cbmEOIValuator {
+            label {EOI timing compatibility}
+            callback {{
+  gui.menuCallback_CbmMftEOI(o, &gui);
+  updateCbmMftControls();
+}}
+            xywh {25 95 240 25} color 50 selection_color 3
+          }
+          Fl_Box {} {
+            label {DOS ROM}
+            xywh {135 122 190 17} align 20
+          }
+          Fl_Light_Button cbmDrive8Enable {
+            label {Drive 8}
+            callback {{
+  gui.toggleCbmMftDrive(8);
+  updateCbmMftControls();
+}}
+            xywh {25 141 95 25} color 50 selection_color 3
+          }
+          Fl_Output cbmDrive8ROM {
+            xywh {135 141 190 25}
+          }
+          Fl_Button cbmDrive8Browse {
+            label {@fileopen}
+            callback {{
+  gui.menuCallback_CbmMftROM(o, &gui, 8);
+  updateCbmMftControls();
+}}
+            xywh {335 141 25 25} selection_color 50
+          }
+          Fl_Light_Button cbmDrive9Enable {
+            label {Drive 9}
+            callback {{
+  gui.toggleCbmMftDrive(9);
+  updateCbmMftControls();
+}}
+            xywh {25 175 95 25} color 50 selection_color 3
+          }
+          Fl_Output cbmDrive9ROM {
+            xywh {135 175 190 25}
+          }
+          Fl_Button cbmDrive9Browse {
+            label {@fileopen}
+            callback {{
+  gui.menuCallback_CbmMftROM(o, &gui, 9);
+  updateCbmMftControls();
+}}
+            xywh {335 175 25 25} selection_color 50
+          }
+          Fl_Light_Button cbmDrive10Enable {
+            label {Drive 10}
+            callback {{
+  gui.toggleCbmMftDrive(10);
+  updateCbmMftControls();
+}}
+            xywh {25 209 95 25} color 50 selection_color 3
+          }
+          Fl_Output cbmDrive10ROM {
+            xywh {135 209 190 25}
+          }
+          Fl_Button cbmDrive10Browse {
+            label {@fileopen}
+            callback {{
+  gui.menuCallback_CbmMftROM(o, &gui, 10);
+  updateCbmMftControls();
+}}
+            xywh {335 209 25 25} selection_color 50
+          }
+          Fl_Light_Button cbmDrive11Enable {
+            label {Drive 11}
+            callback {{
+  gui.toggleCbmMftDrive(11);
+  updateCbmMftControls();
+}}
+            xywh {25 243 95 25} color 50 selection_color 3
+          }
+          Fl_Output cbmDrive11ROM {
+            xywh {135 243 190 25}
+          }
+          Fl_Button cbmDrive11Browse {
+            label {@fileopen}
+            callback {{
+  gui.menuCallback_CbmMftROM(o, &gui, 11);
+  updateCbmMftControls();
+}}
+            xywh {335 243 25 25} selection_color 50
+          }
+          Fl_Box {} {
+            label {Disable an individual drive before changing its ROM.}
+            xywh {25 282 340 30} align 21 labelsize 12
+          }
+          Fl_Light_Button cbmPrinter4Enable {
+            label {Printer 4}
+            callback {{
+  gui.toggleCbmMftPrinter();
+  updateCbmMftControls();
+}}
+            xywh {25 328 130 25} color 50 selection_color 3
+          }
+          Fl_Button cbmPrinter4Save {
+            label {Save RAW...}
+            callback {{
+  gui.saveCbmMftPrinterOutput();
+  updateCbmMftControls();
+}}
+            xywh {263 328 97 25}
+          }
+          Fl_Button cbmPrinter4Preview {
+            label {Preview...}
+            callback {{
+  gui.showCbmMftPrinterPreview();
+}}
+            xywh {165 328 88 25}
+          }
+          Fl_Box {} {
+            label {Preview and RAW spool. Save before exit or machine change.}
+            xywh {25 362 340 35} align 21 labelsize 12
+          }
+        }
       }
     }
   }
@@ -1062,9 +1194,31 @@ Below: base/reset machine configuration}
   window->hide();
 }} {}
   }
+  Function {updateCbmMftControls()} {open return_type void
+  } {
+    code {{
+  cbmEnableValuator->value(gui.cbmMftEnabled);
+  cbmEOIValuator->value(gui.cbmMftEOI);
+  cbmPrinter4Enable->value(gui.cbmMftPrinterEnabled);
+  Fl_Light_Button* enabled[] = {cbmDrive8Enable, cbmDrive9Enable, cbmDrive10Enable, cbmDrive11Enable};
+  Fl_Output* rom[] = {cbmDrive8ROM, cbmDrive9ROM, cbmDrive10ROM, cbmDrive11ROM};
+  Fl_Button* browse[] = {cbmDrive8Browse, cbmDrive9Browse, cbmDrive10Browse, cbmDrive11Browse};
+  for (unsigned i=0;i<4;++i) {
+    const unsigned unit=i+8;
+    enabled[i]->value(gui.cbmDriveEnabled(unit));
+    const std::string& path=gui.cbmDriveROM(unit);
+    const std::string::size_type sep=path.find_last_of("/\\\\");
+    rom[i]->value(path.empty()?"dos15412.rom (bundled)":path.c_str()+(sep==std::string::npos?0:sep+1));
+    rom[i]->copy_tooltip(path.empty()?"Default bundled 1541-II DOS ROM; browse to select another ROM":path.c_str());
+    if (gui.cbmMftEnabled && gui.cbmDriveEnabled(unit)) browse[i]->deactivate();
+    else browse[i]->activate();
+  }
+}} {}
+  }
   Function {updateWindow()} {open return_type void
   } {
     code {{
+  updateCbmMftControls();
   if (gui.getSnapshotRuntimeMemoryActive()) {
     window->label("Machine configuration — runtime state active");
     snapshotRuntimeMemoryNotice->show();

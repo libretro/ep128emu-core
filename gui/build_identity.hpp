@@ -1,7 +1,7 @@
 // Shared, source-identical platform identity for the current unified release builds.
 #ifndef EP128EMU_BUILD_IDENTITY_HPP
 #define EP128EMU_BUILD_IDENTITY_HPP
-#define EP128EMU_BASE_VERSION "2.2.3"
+#define EP128EMU_BASE_VERSION "2.2.4"
 #if defined(EP128EMU_PRIVATE_TRIAL_ID)
 // Present only in opt-in private tester builds, never in a public release.
 // Stringify the identifier to avoid shell/compiler argument quote stripping.

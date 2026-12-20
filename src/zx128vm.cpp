@@ -1321,6 +1321,10 @@ namespace ZX128 {
 
   void ZX128VM::getVMStatus(VMStatus& vmStatus_)
   {
+    vmStatus_.cbmDriveLEDState = 0U;
+    vmStatus_.cbmColdResetEpoch = 0U;
+    vmStatus_.cbmQuickLoadGeneration = 0U;
+    vmStatus_.cbmQuickLoadState = 0U;
     vmStatus_.tapeReadOnly = getIsTapeReadOnly();
     vmStatus_.tapePosition = getTapePosition();
     vmStatus_.tapeLength = getTapeLength();

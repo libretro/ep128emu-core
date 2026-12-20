@@ -1090,7 +1090,7 @@ namespace Ep128 {
         lpb.palette[14] = fixBias | 6;
         lpb.palette[15] = fixBias | 7;
       }
-      // Speaker bit 7 is consumed by Ep128VM on live/captured audio.
+      // Bit 7 controls the physical internal speaker, not external stereo.
       break;
     case 1:
       borderColor = value;

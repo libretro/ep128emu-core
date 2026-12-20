@@ -231,6 +231,12 @@ namespace Ep128 {
      * +------+-------+-------+-------+-------+-------+-------+-------+-------+
      */
     void setKeyboardState(int keyCode, int state);
+    bool isKeyboardIdle() const
+    {
+      for (unsigned i=0;i<16;++i)
+        if (keyboardState[i]!=0xFFU) return false;
+      return true;
+    }
     inline void setMouseInput(uint8_t value)
     {
       mouseInput = value;

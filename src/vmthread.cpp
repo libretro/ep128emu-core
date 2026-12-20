@@ -124,6 +124,10 @@ namespace Ep128Emu {
     vmStatus.tapeSampleRate = 0L;
     vmStatus.tapeSampleSize = 0;
     vmStatus.floppyDriveLEDState = 0U;
+    vmStatus.cbmDriveLEDState = 0U;
+    vmStatus.cbmColdResetEpoch = 0U;
+    vmStatus.cbmQuickLoadGeneration = 0U;
+    vmStatus.cbmQuickLoadState = 0U;
     vmStatus.tapeRemoteState = 0U;
     for (int i = 0; i < 128; i++)
       keyboardState[i] = false;
@@ -165,6 +169,10 @@ namespace Ep128Emu {
     vmStatus.tapeSampleRate = 0L;
     vmStatus.tapeSampleSize = 0;
     vmStatus.floppyDriveLEDState = 0U;
+    vmStatus.cbmDriveLEDState = 0U;
+    vmStatus.cbmColdResetEpoch = 0U;
+    vmStatus.cbmQuickLoadGeneration = 0U;
+    vmStatus.cbmQuickLoadState = 0U;
     vmStatus.tapeRemoteState = 0U;
     while (messageQueue) {
       Message *m = messageQueue;
@@ -1134,7 +1142,9 @@ namespace Ep128Emu {
 #ifdef WIN32
     const bool newAudioPause = pauseFlag;
 #endif
-    nxtTime += double(timesliceLength);
+    const bool temporaryFastLoad = vm.getIsTemporaryFastLoadActive();
+    if (!temporaryFastLoad)
+      nxtTime += double(timesliceLength);
     mutex_.unlock();
 #ifdef WIN32
     if (newAudioPause != audioPauseApplied) {
@@ -1235,6 +1245,8 @@ namespace Ep128Emu {
         doInputReconcile = true;
       }
       mutex_.unlock();
+      if (pauseFlag || doInputReconcile)
+        vm.cancelHostKeyboardSequence();
       if (doInputReconcile) {
         for (int i = 0; i < 128; i++)
           vm.setKeyboardState(i, currentKeyboardState[i]);
@@ -1301,12 +1313,26 @@ namespace Ep128Emu {
       }
       else if (!pauseFlag) {
         rewindClearForwardHistory_();
-        vm.run(2000);
-        curTime = speedTimer.getRealTime();
-        if (curTime < nxtTime)
-          Timer::wait(nxtTime - curTime);
-        else if (curTime > (nxtTime + 0.25))
-          nxtTime = curTime;
+        if (temporaryFastLoad) {
+          // Keep the normal 2 ms guest quantum and device timing.
+          // Suppress only host audio during this slice (also avoids
+          // blocking PortAudio pacing); restore even on failure.
+          const bool audioWasEnabled = vm.getEnableAudioOutput();
+          vm.setEnableAudioOutput(false);
+          try { vm.run(2000); }
+          catch (...) { vm.setEnableAudioOutput(audioWasEnabled); throw; }
+          vm.setEnableAudioOutput(audioWasEnabled);
+          curTime = speedTimer.getRealTime();
+          nxtTime = curTime;  // no pacing debt after the loader finishes
+        }
+        else {
+          vm.run(2000);
+          curTime = speedTimer.getRealTime();
+          if (curTime < nxtTime)
+            Timer::wait(nxtTime - curTime);
+          else if (curTime > (nxtTime + 0.25))
+            nxtTime = curTime;
+        }
       }
       else {
         Timer::wait(0.01);
@@ -1459,6 +1485,10 @@ namespace Ep128Emu {
     tapeSampleRate = vmThread_.vmStatus.tapeSampleRate;
     tapeSampleSize = vmThread_.vmStatus.tapeSampleSize;
     floppyDriveLEDState = vmThread_.vmStatus.floppyDriveLEDState;
+    cbmDriveLEDState = vmThread_.vmStatus.cbmDriveLEDState;
+    cbmColdResetEpoch = vmThread_.vmStatus.cbmColdResetEpoch;
+    cbmQuickLoadGeneration = vmThread_.vmStatus.cbmQuickLoadGeneration;
+    cbmQuickLoadState = vmThread_.vmStatus.cbmQuickLoadState;
     videoCaptureDurationSeconds =
         vmThread_.vmStatus.videoCaptureDurationSeconds;
     selectedFloppyDrive = vmThread_.vmStatus.selectedFloppyDrive;
@@ -1961,6 +1991,7 @@ namespace Ep128Emu {
 
   void VMThread::resetKeyboard_()
   {
+    vm.cancelHostKeyboardSequence();
     bool changed = (mouseButtonState != 0x00);
     for (uint8_t i = 0; i <= 127; i++) {
       if (keyboardState[i]) {

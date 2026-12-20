@@ -1,5 +1,6 @@
 #ifndef EP128EMU_MACOS_ACTIVITY_HPP
 #define EP128EMU_MACOS_ACTIVITY_HPP
+#include <stddef.h>
 
 #ifdef __APPLE__
 class Fl_Window;
@@ -23,6 +24,7 @@ bool ep128emuPlayMacOSRelayClick();
 // Short, quiet, host-only screenshot confirmation; no guest audio changes.
 bool ep128emuPrepareMacOSScreenshotChime();
 bool ep128emuPlayMacOSScreenshotChime();
+// Independent, bounded host-only printer effect.
 #endif
 
 #endif

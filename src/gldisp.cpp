@@ -974,6 +974,13 @@ namespace Ep128Emu {
       ringBufferReadPos = double((ringBufferWritePos + 3) & 3);
     }
     hostPresentationPaused = paused;
+    // A resampling idle callback forces Fl::wait() to poll even when the
+    // guest is stopped. Keep normal check/awake/timeout handlers alive.
+    if (paused)
+      Fl::remove_idle(&fltkIdleCallback, (void *) this);
+    else if (videoResampleEnabled &&
+             !Fl::has_idle(&fltkIdleCallback, (void *) this))
+      Fl::add_idle(&fltkIdleCallback, (void *) this);
 #if defined(WIN32) && defined(EP128EMU_WINPACING)
     presentationTimer.reset();
     nextPresentationTime = 0.0;
@@ -1816,7 +1823,8 @@ namespace Ep128Emu {
             nextPresentationTime = 0.0;
             presentationMonitor = (void *) 0;
 #endif
-            Fl::add_idle(&fltkIdleCallback, (void *) this);
+            if (!hostPresentationPaused)
+              Fl::add_idle(&fltkIdleCallback, (void *) this);
             displayFrameRateTimer.reset();
             inputFrameRateTimer.reset();
           }

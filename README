@@ -1,15 +1,10 @@
-EP128Emu 2.1.1 - public release (2026-11-11)
-=================================================
-Supported release packages:
-  * macOS Universal (Apple Silicon ARM64 and Intel x86_64)
-  * macOS ARM64-only
-  * Windows x64 and Windows x86 (Win7-target build)
-  * Linux x86_64 (generic glibc package, built on Debian 12)
+EP128Emu 2.2.4
+===============
 
-Previous public custom release: 2.1 (2026-10-30).
-Original ep128emu 2.0.11.2 by Istvan Varga; this fork adds
-cross-platform features and fixes. See NEWS for change history.
-Public downloads: https://github.com/ep-tango/ep128emu/releases/tag/v2.1.1
+Portable Enterprise 128, ZX Spectrum, Amstrad CPC and Videoton TVC emulator.
+Supported packages: macOS ARM64 and Universal, Windows x64 and x86, Linux x86_64.
+Original ep128emu by Istvan Varga.
+Public downloads: https://github.com/ep-tango/ep128emu/releases
 
 ep128emu - emulator overview
 ===========================

@@ -1504,6 +1504,9 @@ namespace TVC64 {
 
   void TVC64VM::reset(bool isColdReset)
   {
+    for (int n = 0; n < 4; ++n)
+      if (!syncFloppyDisk(n))
+        throw Ep128Emu::Exception("FDD: write/sync failed; reset cancelled; retry");
     stopDemoPlayback();         // TODO: should be recorded as an event ?
     stopDemoRecording(false);
 #ifdef ENABLE_A02_2DFX
@@ -1646,6 +1649,10 @@ namespace TVC64 {
 
   void TVC64VM::getVMStatus(VMStatus& vmStatus_)
   {
+    vmStatus_.cbmDriveLEDState = 0U;
+    vmStatus_.cbmColdResetEpoch = 0U;
+    vmStatus_.cbmQuickLoadGeneration = 0U;
+    vmStatus_.cbmQuickLoadState = 0U;
     vmStatus_.tapeReadOnly = getIsTapeReadOnly();
     vmStatus_.tapePosition = getTapePosition();
     vmStatus_.tapeLength = getTapeLength();
@@ -1737,6 +1744,11 @@ namespace TVC64 {
       return;
     }
 #endif
+  }
+
+  bool TVC64VM::syncFloppyDisk(int n)
+  {
+    return n < 0 || n >= 4 || floppyDrives[n].flushTrack();
   }
 
   uint32_t TVC64VM::getFloppyDriveLEDState()

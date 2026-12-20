@@ -57,6 +57,8 @@ namespace Ep128 {
 
   void Ep128VM::saveState_(Ep128Emu::File& f, bool includeDevice)
   {
+    if (cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
 #ifndef ENABLE_A02_2DFX
     (void) includeDevice;
 #else
@@ -132,6 +134,8 @@ namespace Ep128 {
 
   void Ep128VM::saveMachineConfiguration(Ep128Emu::File& f)
   {
+    if (cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
     Ep128Emu::File::Buffer  buf;
     buf.setPosition(0);
     buf.writeUInt32(0x01000002);        // version number
@@ -148,6 +152,8 @@ namespace Ep128 {
 
   void Ep128VM::recordDemo(Ep128Emu::File& f)
   {
+    if (cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
 #ifdef ENABLE_A02_2DFX
     if (!twodfx_emu_snapshot_size())
       throw Ep128Emu::Exception("2DFX state serialization is unavailable");
@@ -167,6 +173,8 @@ namespace Ep128 {
 
   void Ep128VM::startDemoRecording(Ep128Emu::File& f)
   {
+    if (cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
 #ifdef ENABLE_A02_2DFX
     // Revalidate 2DFX support at the actual demo-recording boundary.
 
@@ -231,6 +239,7 @@ namespace Ep128 {
 
   bool Ep128VM::getRewindDiskState(RewindDiskState& out) const
   {
+    if (cbmIEC) return false;
     // P3 host-only integration: all four drives and WD177x must be idle.
     // No partial checkpoint is ever returned after an unsafe transfer.
     RewindDiskState tmp;
@@ -249,6 +258,7 @@ namespace Ep128 {
 
   bool Ep128VM::canRestoreRewindDiskState(const RewindDiskState& s) const
   {
+    if (cbmIEC) return false;
     if (getRewindHostIOEpoch() != s.hostIOEpoch)
       return false;
     for (int i = 0; i < 4; ++i) {
@@ -307,6 +317,7 @@ namespace Ep128 {
 
   bool Ep128VM::getIsRewindRestoreSupported() const
   {
+    if (cbmIEC) return false;
     // Only regular Enterprise IMG files with quiescent WD177x and a
     // completed-frame host-video checkpoint are eligible. Never replay
     // a disk operation to reconstruct the video while browsing history.
@@ -340,6 +351,8 @@ namespace Ep128 {
 
   void Ep128VM::setRewindRenderMode(bool enabled)
   {
+    if (enabled && cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before rewind");
     rewindRenderMode = enabled;
     for (int i = 0; i < 4; ++i)
       floppyDrives[i].setRewindWriteGuard(enabled);
@@ -445,6 +458,7 @@ namespace Ep128 {
   {
     state.valid = false;
     state.deviceState.reset();
+    if (cbmIEC) return false;
 #ifdef ENABLE_A02_2DFX
     state.deviceState = a02Device.captureRewind();
 #endif
@@ -512,7 +526,7 @@ namespace Ep128 {
   bool Ep128VM::canRestoreRewindRuntimeState(
       const Ep128Emu::VirtualMachine::RewindRuntimeState& state) const
   {
-    if (!state.valid)
+    if (cbmIEC || !state.valid)
       return false;
 #ifdef ENABLE_A02_2DFX
     if (!a02Device.canRestoreRewind(state.deviceState))
@@ -611,6 +625,8 @@ namespace Ep128 {
 
   void Ep128VM::setRewindRestoreMode(bool enabled)
   {
+    if (enabled && cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before rewind");
     rewindRestoreMode = enabled;
     dave.setRewindRestoreMode(enabled);
     if (enabled)
@@ -619,6 +635,8 @@ namespace Ep128 {
 
   void Ep128VM::loadState(Ep128Emu::File::Buffer& buf)
   {
+    if (cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();
@@ -788,6 +806,8 @@ namespace Ep128 {
 
   void Ep128VM::loadMachineConfiguration(Ep128Emu::File::Buffer& buf)
   {
+    if (cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();
@@ -831,6 +851,8 @@ namespace Ep128 {
 
   void Ep128VM::loadDemo(Ep128Emu::File::Buffer& buf)
   {
+    if (cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();
@@ -979,6 +1001,8 @@ namespace Ep128 {
 
   void Ep128VM::registerChunkTypes(Ep128Emu::File& f)
   {
+    if (cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
 #ifdef ENABLE_A02_2DFX
     std::shared_ptr<A02SnapshotLoad> a02(new A02SnapshotLoad(f));
 #endif

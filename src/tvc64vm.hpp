@@ -243,6 +243,10 @@ namespace TVC64 {
     bool getA02EngineActive() const { return a02Device.engineActive(); }
     uint8_t getA02StatusSnapshot() const { return a02Device.statusSnapshot(); }
     void setA02Enabled(bool enabled);
+    void setA02ShowSprites(bool show) { a02Device.setShowSprites(show); }
+    bool getA02ShowSprites() const { return a02Device.showSprites(); }
+    void setA02ShowLayer(unsigned layer, bool show) { a02Device.setShowLayer(layer, show); }
+    bool getA02ShowLayer(unsigned layer) const { return a02Device.showLayer(layer); }
 #endif
     /*!
      * Run emulation for the specified number of microseconds.
@@ -345,6 +349,7 @@ namespace TVC64 {
      *   0x30000000: SD card 2 cyan LED is on (high priority)
      */
     virtual uint32_t getFloppyDriveLEDState();
+    virtual bool syncFloppyDisk(int n);
     // ---------------------------- TAPE EMULATION ----------------------------
     /*!
      * Set tape image file name (if the file name is NULL or empty, tape

@@ -44,7 +44,8 @@ static const char *names[EP_SC_COUNT] = {
   "Speed — No limit",
   "Tape motor — Force on/off",
   "Enter TR-DOS (48 BASIC K prompt)",
-  "Spectrum NMI"
+  "Spectrum NMI",
+  "2DFX — Show sprites"
 };
 
 static const char *defaults[EP_SC_COUNT] = {
@@ -78,7 +79,7 @@ static const char *defaults[EP_SC_COUNT] = {
 #else
   "Ctrl+Shift+D"
 #endif
-  , "Ctrl+Shift+N"
+  , "Ctrl+Shift+N", "Ctrl+Shift+X"
 };
 
 static const char *configKeys[EP_SC_COUNT] = {
@@ -103,7 +104,8 @@ static const char *configKeys[EP_SC_COUNT] = {
   "gui.shortcut.speedNoLimit",
   "gui.shortcut.tapeForceToggle",
   "gui.shortcut.enterTRDOS",
-  "gui.shortcut.zxNMI"
+  "gui.shortcut.zxNMI",
+  "gui.shortcut.a02Sprites"
 };
 
 static const char *menuPaths[EP_SC_COUNT] = {
@@ -128,7 +130,8 @@ static const char *menuPaths[EP_SC_COUNT] = {
   "Machine/Speed/No limit",
   "Machine/Tape/Force motor on",
   "Machine/Beta Disk/Enter TR-DOS",
-  "Machine/NMI"
+  "Machine/NMI",
+  "Debug/2DFX/Show Sprites"
 };
 
 static std::string trim(const std::string& s)

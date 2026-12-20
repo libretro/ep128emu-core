@@ -277,6 +277,7 @@ namespace CPC464 {
      *   0x0C000000: drive 3 LED is on
      */
     virtual uint32_t getFloppyDriveLEDState();
+    virtual bool syncFloppyDisk(int n);
     // ---------------------------- TAPE EMULATION ----------------------------
     /*!
      * Set tape image file name (if the file name is NULL or empty, tape

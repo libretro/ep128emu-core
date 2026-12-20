@@ -32,6 +32,7 @@
 #include "vm.hpp"
 #include "ep_fdd.hpp"
 #include "wd177x.hpp"
+#include "cbmiec.hpp"
 #ifdef ENABLE_A02_2DFX
 #  include "a02_2dfx_device.hpp"
 #endif
@@ -44,6 +45,8 @@
 
 #include <map>
 #include <deque>
+#include <atomic>
+#include <mutex>
 
 namespace Ep128Emu {
   class VideoCapture;
@@ -182,6 +185,53 @@ namespace Ep128 {
     bool      printerDeviceConnected;
     std::deque<uint8_t> printerOutputQueue;
     uint64_t  printerOverflowCount;
+    // Raw IEC unit-4 output belongs to the VM, not the parallel printer
+    // or a mounted drive. Remains available after IEC detach/reset.
+    mutable std::mutex cbmPrinterMutex;
+    std::vector<uint16_t> cbmPrinterOutputQueue;
+    std::atomic<bool> cbmPrinterDrainPending;
+    uint64_t cbmPrinterOverflowCount = 0;
+    static bool cbmPrinterSink(void*,uint16_t);
+    std::unique_ptr<CbmIEC> cbmIEC;
+    bool cbmIECClockRegistered = false;
+    void setCbmIECClock(bool enabled);
+    void wakeCbmIECClock();
+    void activateCbmMFT(std::unique_ptr<CbmIEC> candidate, bool eoiCompatibility);
+    uint32_t cbmColdResetEpoch = 0U;
+    std::unique_ptr<std::FILE, int(*)(std::FILE*)> cbmQuickLoadFile;
+    uint8_t cbmQuickLoadState = 0U;
+    uint8_t cbmQuickLoadFileState = 0U;
+    bool cbmQuickLoadUsingTape = false;
+    uint64_t cbmQuickLoadTapeVerifiedUS = 0U;
+    uint32_t cbmQuickLoadGeneration = 0U;
+    int cbmQuickLoadChannel = -1;
+    size_t cbmQuickLoadKeyIndex = 0U;
+    bool cbmQuickLoadKeyDown = false;
+    uint64_t cbmQuickLoadElapsed = 0U;
+    uint16_t cbmQuickLoadResetVector = 0U;
+    // Host-only, bounded observation of the owned native EXOS load.
+    enum CbmLoadObserveStage {
+      ObserveOpen, ObserveModule, ObserveEnd, ObserveClose,
+      ObserveComplete, ObserveFailed
+    };
+    uint8_t cbmLoadObserveStage = ObserveOpen;
+    uint8_t cbmLoadObserveFunction = 0U;
+    uint8_t cbmLoadObserveChannel = 0U;
+    uint8_t cbmLoadObserveSegment = 0U;
+    uint16_t cbmLoadObservePC = 0U;
+    uint16_t cbmLoadObserveSP = 0U;
+    static void cbmQuickLoadOpcode(void *, uint16_t);
+    void observeCbmQuickLoadOpcode(uint16_t);
+    void finishCbmQuickLoad(uint8_t state);
+    void advanceCbmQuickLoad(size_t microseconds);
+    uint8_t cbmNativeSelectUnit = 0U;
+    uint8_t cbmNativeSelectIndex = 0U;
+    bool cbmNativeSelectDown = false;
+    uint64_t cbmNativeSelectElapsed = 0U;
+    uint8_t cbmNativeSelectKey() const;
+    void advanceCbmNativeSelect(size_t microseconds);
+    static void cbmIECSlotCallback(void *userData);
+    void clearCbmMouseOwner();
     static const size_t printerQueueLimit = 65536U;
     uint32_t  soundOutputSignal;
     uint32_t  externalDACOutput;
@@ -374,6 +424,10 @@ namespace Ep128 {
     bool getA02EngineActive() const { return a02Device.engineActive(); }
     uint8_t getA02StatusSnapshot() const { return a02Device.statusSnapshot(); }
     void setA02Enabled(bool enabled);
+    void setA02ShowSprites(bool show) { a02Device.setShowSprites(show); }
+    bool getA02ShowSprites() const { return a02Device.showSprites(); }
+    void setA02ShowLayer(unsigned layer, bool show) { a02Device.setShowLayer(layer, show); }
+    bool getA02ShowLayer(unsigned layer) const { return a02Device.showLayer(layer); }
     // Called by the validated file loader; no guest cycles or port writes.
     void restoreA02Snapshot(Ep128Emu::A02TwoDFX *state,
                             uint32_t phaseLow, int32_t phaseHigh);
@@ -389,6 +443,64 @@ namespace Ep128 {
     size_t getPrinterOutputPending() const { return printerOutputQueue.size(); }
     uint64_t getPrinterOverflowCount() const { return printerOverflowCount; }
     void drainPrinterOutput(std::string& data);
+    // VMThread lock required for all CBM-MFT controls.
+    void enableCbmMFT(const uint8_t *rom, size_t size,
+                      const char *disk = 0, bool eoiCompatibility = false,
+                      bool diskReadOnly = true);
+    struct CbmMFTDriveConfig {
+      const uint8_t* rom;
+      size_t size;
+      const char* disk;
+      bool readOnly;
+    };
+    void enableCbmMFTConfigured(const CbmMFTDriveConfig* drives, bool eoiCompatibility, bool printer = false);
+    void setCbmMFTPrinterEnabled(bool enabled);
+    bool getCbmMFTPrinterEnabled() const { return cbmIEC && cbmIEC->printerEnabled(); }
+    // Cross-thread notification only; queue bytes use their own short-lived mutex.
+    bool hasCbmMFTPrinterPending() const { return cbmPrinterDrainPending.load(std::memory_order_acquire); }
+    size_t getCbmMFTPrinterPending() const { std::lock_guard<std::mutex> g(cbmPrinterMutex); return cbmPrinterOutputQueue.size(); }
+    uint64_t getCbmMFTPrinterOverflowCount() const { std::lock_guard<std::mutex> g(cbmPrinterMutex); return cbmPrinterOverflowCount; }
+    void copyCbmMFTPrinterOutput(std::string& data) const;
+    void takeCbmMFTPrinterRecords(std::vector<uint16_t>& empty, uint64_t& overflow);
+    void takeCbmMFTPrinterOutput(std::string& empty, uint64_t& overflow);
+    bool consumeCbmMFTPrinterOutput(const std::string& prefix);
+    void enableCbmMFTBus(bool eoiCompatibility = false);
+    void enableCbmMFTDrive(unsigned unit, const uint8_t *rom, size_t size,
+                           const char *disk = 0, bool readOnly = true);
+    void disableCbmMFTDrive(unsigned unit);
+    bool getCbmMFTDriveEnabled(unsigned unit) const { return cbmIEC && cbmIEC->driveEnabled(unit); }
+    void disableCbmMFT();
+    void mountCbmMFTDisk(const char *disk, unsigned unit = 8);
+    // Explicit writable opt-in, after host validation and writer lock.
+    void mountCbmMFTDiskWritable(const char *disk, unsigned unit = 8);
+    void syncCbmMFTDisk();
+    bool getCbmMFTDiskReadOnly(unsigned unit = 8) const
+    { return !cbmIEC || cbmIEC->diskReadOnly(unit); }
+    void ejectCbmMFTDisk(unsigned unit = 8);
+    bool getCbmMFTEnabled() const { return bool(cbmIEC); }
+    int getCbmMFTActiveDrive() const;
+    void setCbmMFTActiveDrive(unsigned unit);
+    // EXOS default, not the last-used CBM device: 0 = non-CBM default,
+    // -1 = no verified driver, 8..11 = selected drive.
+    int getCbmMFTDefaultDrive() const;
+    bool trySetCbmMFTDefaultDrive(unsigned unit, std::string* refusal = 0);
+    uint32_t getCbmMFTColdResetEpoch() const { return cbmColdResetEpoch; }
+    virtual bool getIsTemporaryFastLoadActive() const
+    {
+      return cbmQuickLoadState == 1U; // Ep128EmuCbmQuickLoad::Running
+    }
+    bool getCbmMFTHaveDisk(unsigned unit = 8) const { return cbmIEC && cbmIEC->haveDisk(unit); }
+    uint64_t getCbmMFTEOICorrections() const {
+      return cbmIEC ? cbmIEC->eoiCorrections() : 0;
+    }
+    void setCbmMFTEOICompatibility(bool enabled);
+    // Host action, called while owning the VM thread; no guest RAM injection.
+    uint32_t startCbmMFTQuickLoad(const char *bundledDriverPath);
+    void cancelCbmMFTQuickLoad();
+    bool getCbmNativeSelectAvailable() const;
+    bool getCbmNativeSelectPending() const { return cbmNativeSelectUnit!=0; }
+    void startCbmNativeSelect(unsigned unit);
+    void cancelHostKeyboardSequence() override;
     /*!
      * Reset emulated machine; if 'isColdReset' is true, RAM is cleared.
      */
@@ -554,6 +666,7 @@ namespace Ep128 {
      *   0x30000000: SD card 2 cyan LED is on (high priority)
      */
     virtual uint32_t getFloppyDriveLEDState();
+    virtual bool syncFloppyDisk(int n);
     // ---------------------------- TAPE EMULATION ----------------------------
     /*!
      * Set tape image file name (if the file name is NULL or empty, tape

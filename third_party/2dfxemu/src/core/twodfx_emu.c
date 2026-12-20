@@ -16,6 +16,7 @@
 
 #include "twodfx_demo_states.inc"
 #define TWODFX_FRAME_PIXELS (TWODFX_EMU_VIDEO_W_MAX * TWODFX_EMU_VIDEO_H_MAX)
+#define TWODFX_SPRITE_MASK_BYTES ((TWODFX_FRAME_PIXELS + 7u) / 8u)
 
 enum { SESSION_NONE, SESSION_SPRITE, SESSION_2DPT, SESSION_CTRL,
        SESSION_UPLOAD, SESSION_UNZX };
@@ -78,6 +79,10 @@ struct twodfx_emu {
   twodfx_tilemap_descriptor active_tilemaps[32];
   twodfx_3d_scene scene3d;
   uint8_t rewind_dirty[TWODFX_EMU_RESOURCE_BYTES / 4096u / 8u];
+  /* Derived presentation data; outside snapshot and rewind control bytes. */
+  uint8_t *sprite_underlay, *sprite_underlay_mask;
+  uint8_t sprite_underlay_valid, sprite_underlay_any;
+  uint8_t *front_underlay, *front_underlay_mask;
 };
 
 static void resource_write(twodfx_emu *d, uint32_t address, uint8_t value) {
@@ -283,6 +288,7 @@ static void clear_application(twodfx_emu *d) {
   memset(d->rewind_dirty, 255, sizeof d->rewind_dirty);
   memset(d->frame_colour, 0, TWODFX_FRAME_PIXELS);
   memset(d->frame_coverage, 0, TWODFX_FRAME_PIXELS);
+  d->sprite_underlay_valid = d->sprite_underlay_any = 0;
   memset(d->shadow_spt, 0, sizeof d->shadow_spt);
   memset(d->active_spt, 0, sizeof d->active_spt);
   memset(d->ctrl_raw, 0, sizeof d->ctrl_raw);
@@ -327,8 +333,14 @@ twodfx_emu *twodfx_emu_create(twodfx_machine m) {
   if (!d->ram) { free(d); return NULL; }
   d->frame_colour = (uint8_t *)calloc(TWODFX_FRAME_PIXELS, 1);
   d->frame_coverage = (uint8_t *)calloc(TWODFX_FRAME_PIXELS, 1);
-  if (!d->frame_colour || !d->frame_coverage) {
-    free(d->frame_colour); free(d->frame_coverage); free(d->ram); free(d); return NULL;
+  d->sprite_underlay = (uint8_t *)malloc(TWODFX_FRAME_PIXELS);
+  d->sprite_underlay_mask = (uint8_t *)calloc(TWODFX_SPRITE_MASK_BYTES, 1);
+  d->front_underlay = (uint8_t *)malloc(TWODFX_FRAME_PIXELS);
+  d->front_underlay_mask = (uint8_t *)calloc(TWODFX_SPRITE_MASK_BYTES, 1);
+  if (!d->frame_colour || !d->frame_coverage ||
+      !d->sprite_underlay || !d->sprite_underlay_mask ||
+      !d->front_underlay || !d->front_underlay_mask) {
+    twodfx_emu_destroy(d); return NULL;
   }
   d->machine = m;
   if(!demo_states_reset(d->demo_states)){twodfx_emu_destroy(d);return NULL;}
@@ -361,7 +373,11 @@ int twodfx_emu_logo_art_loaded(const twodfx_emu *d) {
 }
 
 void twodfx_emu_destroy(twodfx_emu *d) {
-  if (d) { free(d->ram); free(d->frame_colour); free(d->frame_coverage); free(d); }
+  if (d) {
+    free(d->ram); free(d->frame_colour); free(d->frame_coverage);
+    free(d->sprite_underlay); free(d->sprite_underlay_mask);
+    free(d->front_underlay); free(d->front_underlay_mask); free(d);
+  }
 }
 void twodfx_emu_power_cycle(twodfx_emu *d) {
   if (!d) return;
@@ -879,7 +895,19 @@ static void sprite_paint(twodfx_emu *d, twodfx_raster *r,
   for (y = v->y; y < v->y_end; ++y)
     for (x = v->x; x < v->x_end; ++x) {
       uint8_t c = sprite_colour(d,v,x,y);
-      if (c != d->transparent) twodfx_raster_plot(r,x,y,c);
+      if (c != d->transparent) {
+        const size_t p = (size_t)y * r->width + (unsigned)x;
+        const uint8_t bit = (uint8_t)(1u << (p & 7u));
+        uint8_t *mask = d->sprite_underlay_mask + (p >> 3);
+        /* First opaque sprite owns the saved lower colour; overlap does not
+         * replace it. The canonical raster always receives the original pixel. */
+        if (!(*mask & bit)) {
+          d->sprite_underlay[p] = r->colour[p];
+          *mask |= bit;
+        }
+        d->sprite_underlay_any = 1;
+        twodfx_raster_plot(r,x,y,c);
+      }
     }
 }
 /* Collision is a two-horizontal-pixel cell approximation, not a per-pixel
@@ -951,6 +979,9 @@ static void render_frame(twodfx_emu *d) {
   twodfx_raster r;
   unsigned width = d->machine == TWODFX_EMU_TVC ? TWODFX_EMU_TVC_VIDEO_W : TWODFX_EMU_VIDEO_W_MAX;
   unsigned height = d->machine == TWODFX_EMU_TVC ? TWODFX_EMU_TVC_VIDEO_H : TWODFX_EMU_VIDEO_H_MAX;
+  d->sprite_underlay_valid = d->sprite_underlay_any = 0;
+  memset(d->sprite_underlay_mask,0,TWODFX_SPRITE_MASK_BYTES);
+  memset(d->front_underlay_mask,0,TWODFX_SPRITE_MASK_BYTES);
   memset(d->frame_colour,0,TWODFX_FRAME_PIXELS);
   memset(d->frame_coverage,0,TWODFX_FRAME_PIXELS);
   if (!twodfx_raster_bind(&r,d->frame_colour,d->frame_coverage,width,height))return;
@@ -961,6 +992,9 @@ static void render_frame(twodfx_emu *d) {
   /* BG clip is a playlist-local state; it must not clip the sprite layer. */
   twodfx_raster_clip(&r,0,0,(int)width-1,(int)height-1);
   sprite_layer(d,&r);
+  /* Preserve actual foreground writes, even same-colour/key writes and flood fills. */
+  r.underlay = d->front_underlay;
+  r.underlay_mask = d->front_underlay_mask;
   replay_2d(d,&r,1u);
   draw_builtin_logo(d,&r);
   pointer_draw(d,&r);
@@ -972,6 +1006,7 @@ static void render_frame(twodfx_emu *d) {
     twodfx_raster_fill_rect(&r,x,y,x+39,y+129,colour);
     raster_ext_ellipse(&r,x,y+150,40,20,1,colour,colour,1,0,0,0,0);
   }
+  d->sprite_underlay_valid = 1;
 }
 #include "twodfx_public_api_adapter.inc"
 #include "twodfx_source_eggs.inc"
@@ -1060,8 +1095,9 @@ unsigned twodfx_emu_framebuffer_width(const twodfx_emu *d) {
 unsigned twodfx_emu_framebuffer_height(const twodfx_emu *d) {
   return d && d->machine == TWODFX_EMU_TVC ? TWODFX_EMU_TVC_VIDEO_H : TWODFX_EMU_VIDEO_H_MAX;
 }
-size_t twodfx_emu_overlay_line(const twodfx_emu *d, unsigned x, unsigned y,
-                                uint8_t *colours, uint8_t *coverage, size_t width) {
+static size_t overlay_line_view(const twodfx_emu *d, unsigned x, unsigned y,
+                                uint8_t *colours, uint8_t *coverage, size_t width,
+                                unsigned layers) {
   size_t i,count=0;
   unsigned fbwidth=twodfx_emu_framebuffer_width(d);
   unsigned fbheight=twodfx_emu_framebuffer_height(d);
@@ -1071,18 +1107,56 @@ size_t twodfx_emu_overlay_line(const twodfx_emu *d, unsigned x, unsigned y,
      (!d->render_enabled && d->terminal != 2u) ||
      d->engine==TWODFX_EMU_ENGINE_OFF || !d->awake || d->terminal == 1u ||
      x>=fbwidth || y>=fbheight)return 0;
+  layers &= TWODFX_DISPLAY_ALL;
+  if (!layers) return 0;
+  /* Restored snapshots contain the canonical frame, not presentation history. */
+  const int filtered = layers != TWODFX_DISPLAY_ALL && d->sprite_underlay_valid;
   for(i=0;i<width && i<(size_t)fbwidth-x;i++) {
     size_t offset=(size_t)y*fbwidth+x+i;
     uint8_t c=d->frame_colour[offset];
-    /* Physical FORCED /EXTC ignores transparent-key comparator. NORMAL
-       selects only drawn non-key pixels. Execution-duration overruns are not simulated. */
-    uint8_t active=(uint8_t)(d->engine==TWODFX_EMU_ENGINE_FORCED ||
-                            (c!=d->transparent));
+    int selected=1;
+    if (filtered) {
+      const unsigned bit=1u << (offset & 7u);
+      const int front=(d->front_underlay_mask[offset >> 3] & bit)!=0;
+      const int sprite=(d->sprite_underlay_mask[offset >> 3] & bit)!=0;
+      if ((layers & TWODFX_DISPLAY_FRONT) && front) {
+        /* Actual front write wins, including transparent-key erasure. */
+      } else if ((layers & TWODFX_DISPLAY_SPRITES) && sprite) {
+        if (front) c=d->front_underlay[offset];
+      } else if (layers & TWODFX_DISPLAY_BACK) {
+        if (sprite) c=d->sprite_underlay[offset];
+        else if (front) c=d->front_underlay[offset];
+      } else {
+        c=0;
+        selected=0;
+      }
+    }
+    /* A hidden background does not force-select otherwise uncovered pixels. */
+    uint8_t active=(uint8_t)(selected && (d->engine==TWODFX_EMU_ENGINE_FORCED ||
+                            (c!=d->transparent)));
     colours[i]=c;
     coverage[i]=active;
     count+=active;
   }
   return count;
+}
+size_t twodfx_emu_overlay_line(const twodfx_emu *d, unsigned x, unsigned y,
+                                uint8_t *colours, uint8_t *coverage, size_t width) {
+  return overlay_line_view(d,x,y,colours,coverage,width,TWODFX_DISPLAY_ALL);
+}
+size_t twodfx_emu_display_overlay_line(const twodfx_emu *d, unsigned x, unsigned y,
+                                uint8_t *colours, uint8_t *coverage, size_t width,
+                                int show_sprites) {
+  return overlay_line_view(d,x,y,colours,coverage,width,
+      show_sprites ? TWODFX_DISPLAY_ALL : (TWODFX_DISPLAY_BACK | TWODFX_DISPLAY_FRONT));
+}
+size_t twodfx_emu_display_layers_line(const twodfx_emu *d, unsigned x, unsigned y,
+                                uint8_t *colours, uint8_t *coverage, size_t width,
+                                unsigned layers) {
+  return overlay_line_view(d,x,y,colours,coverage,width,layers);
+}
+int twodfx_emu_sprite_underlay_valid(const twodfx_emu *d) {
+  return d && d->sprite_underlay_valid;
 }
 size_t twodfx_emu_overlay_raw_line(const twodfx_emu *d,unsigned raw_x,
                                    unsigned raw_y,uint8_t *colours,
@@ -1699,6 +1773,7 @@ int twodfx_emu_rewind_write_page(twodfx_emu *d, unsigned page, const void *in) {
   ram=d->ram; colour=d->frame_colour; coverage=d->frame_coverage;
   memcpy(data, in, n);
   d->ram=ram; d->frame_colour=colour; d->frame_coverage=coverage;
+  d->sprite_underlay_valid = d->sprite_underlay_any = 0;
   return 1;
 }
 void twodfx_emu_rewind_clean(twodfx_emu *d) {

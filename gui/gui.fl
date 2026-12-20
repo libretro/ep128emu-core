@@ -14,6 +14,8 @@ class Ep128EmuGUI {open
   }
   decl {friend void ep128emuShutdownBetaPost(Ep128EmuGUI&);} {public
   }
+  decl {friend class Ep128EmuMenuBar;} {public
+  }
   decl {friend class Ep128EmuGUI_DiskConfigWindow;} {public
   }
   decl {friend class Ep128EmuGUI_DisplayConfigWindow;} {public
@@ -65,6 +67,42 @@ class Ep128EmuGUI {open
   decl {bool oldPauseFlag;} {}
   decl {bool runtimeHUDEnabled;} {}
   decl {bool a02Enabled;} {}
+  decl {bool a02ShowSprites;} {}
+  decl {bool a02ShowNative, a02ShowBack, a02ShowFront;} {}
+  decl {bool cbmMftEnabled;} {}
+  decl {bool cbmMftEOI;} {}
+  decl {bool cbmMftPrinterEnabled;} {}
+  decl {bool cbmPrinterSoundEnabled;} {}
+  decl {std::string cbmMftPrinterDirectory;} {}
+  decl {void toggleCbmMftPrinter();} {}
+  decl {void saveCbmMftPrinterOutput();} {}
+  decl {void newCbmMftPrinterPaper();} {}
+  decl {CbmPrinterSpool cbmPrinterSpool;} {}
+  decl {CbmPrinterPreviewWindow* cbmPrinterPreview;} {}
+  decl {Ep128Emu::Timer cbmPrinterPollTimer;} {}
+  decl {bool drainCbmMftPrinter();} {}
+  decl {void pollCbmMftPrinter();} {}
+  decl {static void cbmPrinterServiceTimeout(void*);} {}
+  decl {void refreshCbmMftPrinterPreview();} {}
+  decl {void showCbmMftPrinterPreview();} {}
+  decl {void closeCbmMftPrinterPreview();} {}
+  decl {bool cbmMftDiskProtect;} {}
+  decl {bool cbmMftDrive8Enabled;} {}
+  decl {bool cbmMftExtraEnabled[3];} {}
+  decl {bool cbmMftExtraProtect[3];} {}
+  decl {std::string cbmMftExtraROM[3];} {}
+  decl {std::string cbmMftExtraDisk[3];} {}
+  decl {bool& cbmDriveEnabled(unsigned unit);} {}
+  decl {bool& cbmDriveProtect(unsigned unit);} {}
+  decl {std::string& cbmDriveROM(unsigned unit);} {}
+  decl {std::string& cbmDriveDisk(unsigned unit);} {}
+  decl {void toggleCbmMftDrive(unsigned unit);} {}
+  decl {uint32_t cbmQuickLoadPending;} {}
+  decl {uint32_t cbmColdResetEpochSeen;} {}
+  decl {void syncCbmMftColdReset(uint32_t publishedEpoch);} {}
+  decl {std::string cbmMftROMPath;} {}
+  decl {std::string cbmMftDiskPath;} {}
+  decl {std::string cbmMftDiskDirectory;} {}
   decl {Fl_Box *a02LogoStatus;} {}
   decl {Fl_Box *a02PowerLED;} {}
   decl {bool a02EngineActive;} {}
@@ -99,6 +137,7 @@ class Ep128EmuGUI {open
   decl {long oldTapeSampleRate;} {}
   decl {int oldTapeSampleSize;} {}
   decl {uint32_t oldFloppyDriveLEDState;} {}
+  decl {uint8_t oldCbmDriveLEDState;} {}
   decl {uint8_t oldTapeRemoteState;} {}
   decl {uint32_t oldTapeMechanicalEngagementCount;} {}
   decl {bool oldForceTapeMotorOn;} {}
@@ -336,6 +375,7 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_File_Screenshot(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_ScreenshotAs(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_ScreenshotSound(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_CbmPrinterSound(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_AutoScreenshotFolder(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_AutoScreenshotDefault(Fl_Widget *o, void *v);} {}
   decl {static void screenshotNoticeTimeout(void *userData);} {}
@@ -343,6 +383,7 @@ class Ep128EmuGUI {open
   decl {static void screenshotAsCallback(void *userData, const unsigned char *buf, int w, int h);} {}
   decl {void saveScreenshot(const unsigned char *buf, int w, int h, bool saveAs);} {}
   decl {bool checkWritableSDDBeforeShutdown();} {}
+  decl {bool stopVMForGracefulShutdown();} {}
   decl {static void menuCallback_File_Quit(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_Pause(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_NextFrame(Fl_Widget *o, void *v);} {}
@@ -392,6 +433,21 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_Machine_BetaDiskWriteProtect(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_BetaDiskEject(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_BetaDiskDisable(Fl_Widget *o, void *v);} {}
+  decl {void applyCbmMftEnabled(bool enabled);} {}
+  decl {static void menuCallback_CbmMftEnable(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_CbmMftROM(Fl_Widget *o, void *v, unsigned unit = 8);} {}
+  decl {static void menuCallback_CbmMftProtect(Fl_Widget *o, void *v, unsigned unit = 8);} {}
+  decl {void syncCbmMftMedia();} {}
+  decl {static void menuCallback_CbmMftQuickLoad(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_CbmMftDisk(Fl_Widget *o, void *v, unsigned unit = 8);} {}
+  decl {void insertCbmMftDisk(std::string path, unsigned unit = 8, bool readOnly = true);} {}
+  decl {int cbmMftActiveDrive();} {public
+  }
+  decl {static void menuCallback_CbmMftActive(Fl_Widget *, void *, unsigned unit);} {public
+  }
+  decl {static void menuCallback_CbmMftNew(Fl_Widget *o, void *v, unsigned unit = 8);} {}
+  decl {static void menuCallback_CbmMftEject(Fl_Widget *o, void *v, unsigned unit = 8);} {}
+  decl {static void menuCallback_CbmMftEOI(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_PrinterCapture(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_PrinterFormatText(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_PrinterFormatRaw(Fl_Widget *o, void *v);} {}
@@ -437,6 +493,11 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_Options_DpyConfig(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_RuntimeHUD(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_TwoDFX(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TwoDFXSprites(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TwoDFXNative(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TwoDFXBack(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TwoDFXFront(Fl_Widget *o, void *v);} {}
+  decl {void toggleA02Layer(unsigned layer, bool& show);} {}
   decl {static void menuCallback_Options_InformationDialogs(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_DiagToggle(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_DiagPath(Fl_Widget *o, void *v);} {}
@@ -472,7 +533,7 @@ class Ep128EmuGUI {open
       code0 {o->add(emulatorWindow);} size_range {384 348 1536 1182} visible
     } {
       Fl_Menu_Bar mainMenuBar {open
-        xywh {0 2 380 30} box FLAT_BOX color 48
+        xywh {0 2 380 30} box FLAT_BOX color 48 class Ep128EmuMenuBar
       } {}
       Fl_Group diskStatusDisplayGroup {open
         xywh {410 0 30 30} box PLASTIC_THIN_UP_BOX color 255
@@ -488,6 +549,22 @@ class Ep128EmuGUI {open
         }
         Fl_Box driveDLEDDisplay {
           xywh {416 23 18 5} box THIN_DOWN_BOX color 56
+        }
+        Fl_Box cbmDrive8LED {
+          tooltip {CBM drive 8: green = power, red = activity}
+          xywh {425 2 12 5} box THIN_DOWN_BOX color 56 hide
+        }
+        Fl_Box cbmDrive9LED {
+          tooltip {CBM drive 9: green = power, red = activity}
+          xywh {425 9 12 5} box THIN_DOWN_BOX color 56 hide
+        }
+        Fl_Box cbmDrive10LED {
+          tooltip {CBM drive 10: green = power, red = activity}
+          xywh {425 16 12 5} box THIN_DOWN_BOX color 56 hide
+        }
+        Fl_Box cbmDrive11LED {
+          tooltip {CBM drive 11: green = power, red = activity}
+          xywh {425 23 12 5} box THIN_DOWN_BOX color 56 hide
         }
       }
       Fl_Group statusDisplayGroup {open
@@ -600,6 +677,7 @@ class Ep128EmuGUI {open
       std::fwrite(remaining.data(), 1, remaining.size(), printerOutputFile);
   }
   closePrinterOutputFile();
+  closeCbmMftPrinterPreview();
   errorMessageWindow->hide();
   diskConfigWindow->hide();
   displaySettingsWindow->hide();

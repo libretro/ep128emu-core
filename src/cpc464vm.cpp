@@ -1129,6 +1129,9 @@ namespace CPC464 {
 
   void CPC464VM::reset(bool isColdReset)
   {
+    for (int n = 0; n < 4; ++n)
+      if (!syncFloppyDisk(n))
+        throw Ep128Emu::Exception("FDD: write/sync failed; reset cancelled; retry");
     stopDemoPlayback();         // TODO: should be recorded as an event ?
     stopDemoRecording(false);
     z80.reset();
@@ -1240,6 +1243,10 @@ namespace CPC464 {
 
   void CPC464VM::getVMStatus(VMStatus& vmStatus_)
   {
+    vmStatus_.cbmDriveLEDState = 0U;
+    vmStatus_.cbmColdResetEpoch = 0U;
+    vmStatus_.cbmQuickLoadGeneration = 0U;
+    vmStatus_.cbmQuickLoadState = 0U;
     vmStatus_.tapeReadOnly = getIsTapeReadOnly();
     vmStatus_.tapePosition = getTapePosition();
     vmStatus_.tapeLength = getTapeLength();
@@ -1314,6 +1321,11 @@ namespace CPC464 {
       ++rewindHostIOEpoch;  // invalidate both timeline directions on swap/eject
       floppyDrive->openDiskImage(n, fileName_.c_str());
     }
+  }
+
+  bool CPC464VM::syncFloppyDisk(int n)
+  {
+    return n < 0 || n >= 4 || floppyDrive->syncDiskImage(n);
   }
 
   uint32_t CPC464VM::getFloppyDriveLEDState()

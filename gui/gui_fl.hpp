@@ -4,7 +4,6 @@
 #define gui_fl_hpp
 #include <FL/Fl.H>
 #include <FL/Fl_Window.H>
-#include <FL/Fl_Menu_Bar.H>
 #include <FL/Fl_Group.H>
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Double_Window.H>
@@ -15,6 +14,7 @@ public:
   void queueWindowsDroppedFiles(const std::string& files);
   friend void ep128emuShutdownBetaPre(Ep128EmuGUI&);
   friend void ep128emuShutdownBetaPost(Ep128EmuGUI&);
+  friend class Ep128EmuMenuBar;
   friend class Ep128EmuGUI_DiskConfigWindow;
   friend class Ep128EmuGUI_DisplayConfigWindow;
   friend class Ep128EmuGUI_KbdConfigWindow;
@@ -58,6 +58,42 @@ private:
   bool oldPauseFlag;
   bool runtimeHUDEnabled;
   bool a02Enabled;
+  bool a02ShowSprites;
+  bool a02ShowNative, a02ShowBack, a02ShowFront;
+  bool cbmMftEnabled;
+  bool cbmMftEOI;
+  bool cbmMftPrinterEnabled;
+  bool cbmPrinterSoundEnabled;
+  std::string cbmMftPrinterDirectory;
+  void toggleCbmMftPrinter();
+  void saveCbmMftPrinterOutput();
+  void newCbmMftPrinterPaper();
+  CbmPrinterSpool cbmPrinterSpool;
+  CbmPrinterPreviewWindow* cbmPrinterPreview;
+  Ep128Emu::Timer cbmPrinterPollTimer;
+  bool drainCbmMftPrinter();
+  void pollCbmMftPrinter();
+  static void cbmPrinterServiceTimeout(void*);
+  void refreshCbmMftPrinterPreview();
+  void showCbmMftPrinterPreview();
+  void closeCbmMftPrinterPreview();
+  bool cbmMftDiskProtect;
+  bool cbmMftDrive8Enabled;
+  bool cbmMftExtraEnabled[3];
+  bool cbmMftExtraProtect[3];
+  std::string cbmMftExtraROM[3];
+  std::string cbmMftExtraDisk[3];
+  bool& cbmDriveEnabled(unsigned unit);
+  bool& cbmDriveProtect(unsigned unit);
+  std::string& cbmDriveROM(unsigned unit);
+  std::string& cbmDriveDisk(unsigned unit);
+  void toggleCbmMftDrive(unsigned unit);
+  uint32_t cbmQuickLoadPending;
+  uint32_t cbmColdResetEpochSeen;
+  void syncCbmMftColdReset(uint32_t publishedEpoch);
+  std::string cbmMftROMPath;
+  std::string cbmMftDiskPath;
+  std::string cbmMftDiskDirectory;
   Fl_Box *a02LogoStatus;
   Fl_Box *a02PowerLED;
   bool a02EngineActive;
@@ -92,6 +128,7 @@ private:
   long oldTapeSampleRate;
   int oldTapeSampleSize;
   uint32_t oldFloppyDriveLEDState;
+  uint8_t oldCbmDriveLEDState;
   uint8_t oldTapeRemoteState;
   uint32_t oldTapeMechanicalEngagementCount;
   bool oldForceTapeMotorOn;
@@ -318,6 +355,7 @@ private:
   static void menuCallback_File_Screenshot(Fl_Widget *o, void *v);
   static void menuCallback_File_ScreenshotAs(Fl_Widget *o, void *v);
   static void menuCallback_File_ScreenshotSound(Fl_Widget *o, void *v);
+  static void menuCallback_Options_CbmPrinterSound(Fl_Widget *o, void *v);
   static void menuCallback_File_AutoScreenshotFolder(Fl_Widget *o, void *v);
   static void menuCallback_File_AutoScreenshotDefault(Fl_Widget *o, void *v);
   static void screenshotNoticeTimeout(void *userData);
@@ -325,6 +363,7 @@ private:
   static void screenshotAsCallback(void *userData, const unsigned char *buf, int w, int h);
   void saveScreenshot(const unsigned char *buf, int w, int h, bool saveAs);
   bool checkWritableSDDBeforeShutdown();
+  bool stopVMForGracefulShutdown();
   static void menuCallback_File_Quit(Fl_Widget *o, void *v);
   static void menuCallback_Machine_Pause(Fl_Widget *o, void *v);
   static void menuCallback_Machine_NextFrame(Fl_Widget *o, void *v);
@@ -374,6 +413,21 @@ private:
   static void menuCallback_Machine_BetaDiskWriteProtect(Fl_Widget *o, void *v);
   static void menuCallback_Machine_BetaDiskEject(Fl_Widget *o, void *v);
   static void menuCallback_Machine_BetaDiskDisable(Fl_Widget *o, void *v);
+  void applyCbmMftEnabled(bool enabled);
+  static void menuCallback_CbmMftEnable(Fl_Widget *o, void *v);
+  static void menuCallback_CbmMftROM(Fl_Widget *o, void *v, unsigned unit = 8);
+  static void menuCallback_CbmMftProtect(Fl_Widget *o, void *v, unsigned unit = 8);
+  void syncCbmMftMedia();
+  static void menuCallback_CbmMftQuickLoad(Fl_Widget *o, void *v);
+  static void menuCallback_CbmMftDisk(Fl_Widget *o, void *v, unsigned unit = 8);
+  void insertCbmMftDisk(std::string path, unsigned unit = 8, bool readOnly = true);
+public:
+  int cbmMftActiveDrive();
+  static void menuCallback_CbmMftActive(Fl_Widget *, void *, unsigned unit);
+private:
+  static void menuCallback_CbmMftNew(Fl_Widget *o, void *v, unsigned unit = 8);
+  static void menuCallback_CbmMftEject(Fl_Widget *o, void *v, unsigned unit = 8);
+  static void menuCallback_CbmMftEOI(Fl_Widget *o, void *v);
   static void menuCallback_Machine_PrinterCapture(Fl_Widget *o, void *v);
   static void menuCallback_Machine_PrinterFormatText(Fl_Widget *o, void *v);
   static void menuCallback_Machine_PrinterFormatRaw(Fl_Widget *o, void *v);
@@ -419,6 +473,11 @@ private:
   static void menuCallback_Options_DpyConfig(Fl_Widget *o, void *v);
   static void menuCallback_Options_RuntimeHUD(Fl_Widget *o, void *v);
   static void menuCallback_Machine_TwoDFX(Fl_Widget *o, void *v);
+  static void menuCallback_Machine_TwoDFXSprites(Fl_Widget *o, void *v);
+  static void menuCallback_Machine_TwoDFXNative(Fl_Widget *o, void *v);
+  static void menuCallback_Machine_TwoDFXBack(Fl_Widget *o, void *v);
+  static void menuCallback_Machine_TwoDFXFront(Fl_Widget *o, void *v);
+  void toggleA02Layer(unsigned layer, bool& show);
   static void menuCallback_Options_InformationDialogs(Fl_Widget *o, void *v);
   static void menuCallback_Options_DiagToggle(Fl_Widget *o, void *v);
   static void menuCallback_Options_DiagPath(Fl_Widget *o, void *v);
@@ -446,12 +505,16 @@ private:
 public:
   Ep128EmuGUI(Ep128Emu::VideoDisplay& display_, Ep128Emu::AudioOutput& audioOutput_, Ep128Emu::VirtualMachine& vm_, Ep128Emu::VMThread& vmThread_, Ep128Emu::EmulatorConfiguration& config_) ;
   Fl_Window *mainWindow;
-  Fl_Menu_Bar *mainMenuBar;
+  Ep128EmuMenuBar *mainMenuBar;
   Fl_Group *diskStatusDisplayGroup;
   Fl_Box *driveALEDDisplay;
   Fl_Box *driveBLEDDisplay;
   Fl_Box *driveCLEDDisplay;
   Fl_Box *driveDLEDDisplay;
+  Fl_Box *cbmDrive8LED;
+  Fl_Box *cbmDrive9LED;
+  Fl_Box *cbmDrive10LED;
+  Fl_Box *cbmDrive11LED;
   Fl_Group *statusDisplayGroup;
   Fl_Box *remCaptionDisplay;
   Fl_Box *rem1StatusDisplay;

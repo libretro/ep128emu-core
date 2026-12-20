@@ -64,7 +64,8 @@ namespace A02VideoLine {
   inline bool compose(const uint8_t *src, size_t nBytes,
                       const uint8_t *colours, const uint8_t *coverage,
                       const uint8_t *nickPalette, bool tvc,
-                      uint8_t *dst, size_t dstCapacity, size_t& outBytes)
+                      uint8_t *dst, size_t dstCapacity, size_t& outBytes,
+                      const uint8_t *blankGate = 0)
   {
     if (!src || !colours || !coverage || !dst || (!tvc && !nickPalette))
       return false;
@@ -77,7 +78,7 @@ namespace A02VideoLine {
       const size_t bytes = slotLength(mode);
       if (!bytes || bytes > nBytes - readPos)
         return false;
-      bool overlay = false;
+      bool overlay = blankGate && blankGate[slot] && src[readPos] != 0;
       // All physical slots can carry 2DFX-selected pixels, including NICK
       // blank and border. The core coverage is the overlay authority.
       for (size_t x = 0; x < 16; ++x)
@@ -95,7 +96,7 @@ namespace A02VideoLine {
     for (size_t slot = 0; slot < kSlots; ++slot) {
       const uint8_t *s = src + readPos;
       const size_t bytes = slotLength(s[0]);
-      bool overlay = false;
+      bool overlay = blankGate && blankGate[slot] && src[readPos] != 0;
       for (size_t x = 0; x < 16; ++x)
         overlay |= (coverage[slot * 16 + x] != 0);
       if (!overlay) {
@@ -112,7 +113,9 @@ namespace A02VideoLine {
           const uint8_t c = coverage[slot * 16 + chosen]
                 ? (tvc ? tvcPixel(colours[slot * 16 + chosen])
                        : nickPalette[colours[slot * 16 + chosen] & 15])
-                : decodePixel(s, pairPixels ? chosen : x);
+                : (blankGate && s[0] != 0 &&
+                   (blankGate[slot] & (chosen < 8 ? 1u : 2u)))
+                  ? uint8_t(0) : decodePixel(s, pairPixels ? chosen : x);
           dst[writePos++] = c;
         }
       }

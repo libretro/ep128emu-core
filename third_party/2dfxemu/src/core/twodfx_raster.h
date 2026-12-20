@@ -14,6 +14,8 @@ typedef struct {
   unsigned width, height;
   uint8_t key;
   int x0, y0, x1, y1; /* inclusive clip rectangle */
+  /* Optional host presentation data: preserve the first overwritten pixel. */
+  uint8_t *underlay, *underlay_mask;
 } twodfx_raster;
 int twodfx_raster_bind(twodfx_raster *r, uint8_t *colour, uint8_t *coverage,
                        unsigned width, unsigned height);

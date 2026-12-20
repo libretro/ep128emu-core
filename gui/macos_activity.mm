@@ -153,7 +153,7 @@ static void ep128emuEnsureMacOSTitlebarStatus(Fl_Window *window)
   [field setAlignment:NSTextAlignmentCenter];
   [field setTextColor:[NSColor secondaryLabelColor]];
   [field setFont:[NSFont userFixedPitchFontOfSize:11.0]];
-  [field setStringValue:@"FPS  --.-"];
+  [field setStringValue:@""];
   [container addSubview:field];
   [ep128emuStatusController setView:container];
   [ep128emuStatusController setLayoutAttribute:NSLayoutAttributeRight];
@@ -173,6 +173,11 @@ void ep128emuSetMacOSTitlebarStatus(Fl_Window *window, const char *text,
     NSView *view = [ep128emuStatusController view];
     NSString *newValue =
         ((text && text[0]) ? [NSString stringWithUTF8String:text] : @"");
+    // The titlebar accessory is already in its requested state. Do not
+    // measure text or invalidate Cocoa layout for every GUI poll.
+    if ([view isHidden] == (visible ? NO : YES) &&
+        [[ep128emuStatusField stringValue] isEqualToString:newValue])
+      return;
     CGFloat visibleWidth = 128.0;
     if ([newValue length] > 0) {
       NSDictionary *attrs =
@@ -191,8 +196,7 @@ void ep128emuSetMacOSTitlebarStatus(Fl_Window *window, const char *text,
     fr.size.width = visibleWidth;
     [ep128emuStatusField setFrame:fr];
     [view setHidden:(visible ? NO : YES)];
-    if ([newValue length] > 0 &&
-        ![[ep128emuStatusField stringValue] isEqualToString:newValue])
+    if (![[ep128emuStatusField stringValue] isEqualToString:newValue])
       [ep128emuStatusField setStringValue:newValue];
   }
 }
