@@ -66,6 +66,31 @@ namespace Ep128Emu {
     // +(0x20 * N): N bytes of data was received
     uint8_t     writeTrackState;
     FloppyDrive dummyFloppyDrive;
+    // Optional virtual WD1770/1772 timing. No host clock or media sleep.
+    enum TimedPhase { NoTiming, FirstPulse, StepDelay, VerifyDelay, TransferDelay, SectorWait, SectorData, SectorTail };
+    uint8_t     timingModel; // 0 legacy, 1 WD1770, 2 WD1772
+    TimedPhase  timedPhase;
+    uint32_t    timingClockHz;
+    uint64_t    rotationIncrement; // Q20 microseconds per NICK slot
+    int64_t     timingRemaining; // clock Hz * microseconds, subtract 1,000,000 per slot
+    unsigned    stepsRemaining;
+    int         timedDirection;
+    bool        timedUpdate;
+    bool        timedLongSeek; // host-only classification of current timed step command
+    uint64_t    stepPulseCount; // host-only monotonic pulse observer
+    bool timingEligible() const;
+    uint32_t stepDelayUs() const;
+    uint32_t settleDelayUs() const;
+    void finishTypeI();
+    void beginTimedTypeI(uint8_t n);
+    void emitTimedPulse();
+    void finishTimedSteps();
+    void cancelTiming();
+    void writeCommandRegisterImpl(uint8_t n, unsigned stage);
+    void beginSectorData();
+    void finishSector();
+    void completeSector();
+
     // ----------------
     void setError(uint8_t n = 0);
     // n > 0: step in, n < 0: step out
@@ -105,6 +130,17 @@ namespace Ep128Emu {
     virtual uint8_t readStatusRegisterDebug() const;
     virtual uint8_t readDataRegisterDebug() const;
     virtual void setIsWD1773(bool isEnabled);
+    bool setStepTimingModel(unsigned model);
+    unsigned getStepTimingModel() const { return timingModel; }
+    void setTimingClockFrequency(uint32_t hz);
+    bool hasPendingTiming() const { return timedPhase != NoTiming; }
+    bool needsTimingClock() const { return hasPendingTiming() || timingEligible(); }
+    bool isTimedVirtualDrive() const { return timingEligible(); }
+    bool isTimedDriveBusy() const { return timingEligible() && (statusRegister & 1U); }
+    void clockTiming();
+    uint64_t getStepPulseCount() const { return stepPulseCount; }
+    bool isLongSeekSound() const { return timedLongSeek; }
+
     inline bool getInterruptRequestFlag() const
     {
       return interruptRequestFlag;

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 
 namespace Ep128 {
   // Host-neutral IEC bus with optional hardware-level 1541 units 8–11.
@@ -45,6 +46,18 @@ namespace Ep128 {
     uint8_t ledState(unsigned unit = 8) const;
     uint16_t headPosition(unsigned unit = 8) const;
     uint16_t drivePC(unsigned unit = 8) const;
+    // Debug APIs require an externally stopped VM or the synchronous 1541
+    // breakpoint callback. No drive or CPU pointer escapes.
+    struct DebugRegisters { uint16_t pc; uint8_t a,x,y,sp,p; };
+    typedef void (*DebugCallback)(void*,int,int,uint16_t,uint8_t);
+    void debugSetCallback(unsigned unit, DebugCallback cb, void* value);
+    DebugRegisters debugRegisters(unsigned unit) const;
+    uint8_t debugRead(unsigned unit,uint16_t address) const;
+    bool debugWriteRAM(unsigned unit,uint16_t address,uint8_t value);
+    uint16_t debugDisassemble(unsigned unit,uint16_t address,std::string& line) const;
+    void debugStepMode(unsigned unit,int mode);
+    void debugSetBreakpoint(unsigned unit,int type,uint16_t address,int priority);
+    void debugClear(unsigned unit);
     uint64_t eoiCorrections() const;
   };
 }

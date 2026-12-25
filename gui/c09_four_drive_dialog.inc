@@ -486,12 +486,12 @@ void Ep128EmuGUI::c09DiskPanelTick_(void *userData)
           else if(bd) {
             if(bd->isDiskMounted(slot))
               throw std::runtime_error("Eject old TRD first");
-            const Ep128EmuBetaTrial::StagedTRD media=
-                  Ep128EmuBetaTrial::inspectTRDWritableExisting(insertPath);
+            const Ep128EmuBetaMedia::StagedTRD media=
+                  Ep128EmuBetaMedia::inspectTRDWritableExisting(insertPath);
             std::vector<uint8_t> rom(16384U);
             for(size_t i=0;i<rom.size();++i)
               rom[i]=bd->readROM(uint16_t(i));
-            if(Ep128EmuBetaTrial::writableROMApproved(rom)) {
+            if(Ep128EmuBetaMedia::writableROMApproved(rom)) {
               try {bd->mountWritableTRD(slot,media.path,media.tracks,media.sides);}
               catch (...) {bd->mountProtectedExisting(slot,media.path,
                                                         media.tracks,media.sides);}

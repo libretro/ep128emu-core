@@ -32,6 +32,8 @@
 #include "vm.hpp"
 #include "ep_fdd.hpp"
 #include "wd177x.hpp"
+#include "floppy_step_sound.hpp"
+#include "tape_relay_sound.hpp"
 #include "cbmiec.hpp"
 #ifdef ENABLE_A02_2DFX
 #  include "a02_2dfx_device.hpp"
@@ -174,6 +176,8 @@ namespace Ep128 {
     uint32_t  tapeRelayReleaseDelayMs;
     uint32_t  tapeRelayPendingNickCycles;
     uint32_t  tapeRelayEngagementCount;
+    uint32_t  tapeMotorClickCount; // host-session only; not serialized
+    Ep128Emu::TapeRelaySound tapeQuietRelaySound;
     bool      tapeRelaySoundArmed;
     // bit 0: 1 if remote 1 is on
     // bit 1: 1 if remote 2 is on
@@ -268,6 +272,20 @@ namespace Ep128 {
     uint64_t  demoTimeCnt;
     // floppy drives
     Ep128Emu::WD177x      wd177x;
+    bool      fdcTimingCallbackRegistered = false;
+    Ep128Emu::FloppyStepSound floppyStepSound;
+    inline uint32_t mixMechanicalSound(uint32_t raw) {
+      if (!floppyStepSound.active() && !tapeQuietRelaySound.active()) return raw;
+      if (rewindRestoreMode || rewindRenderMode || isRecordingDemo || isPlayingDemo) {
+        floppyStepSound.clear();tapeQuietRelaySound.clear();return raw;
+      }
+      if(getIsTemporaryFastLoadActive())tapeQuietRelaySound.clear();
+      return tapeQuietRelaySound.mix(floppyStepSound.mix(raw));
+    }
+
+    static void fdcTimingCallback(void *userData);
+    void syncFdcTimingCallback();
+
     Ep128Emu::FloppyDrive floppyDrives[4];
     uint8_t   breakPointPriorityThreshold;
     uint8_t   cmosMemoryRegisterSelect;
@@ -388,7 +406,7 @@ namespace Ep128 {
     static void mouseTimerCallback(void *userData);
     static void tapeCallback(void *userData);
     void onTapeRemoteMotorTransition(bool previouslyOn);
-    void onTapeRemoteCommandChange(bool previousRemoteOn);
+    void onTapeRemoteCommandChange(uint8_t previousRemoteState);
     static void tapeRelayReleaseCallback(void *userData);
     void cancelPendingTapeRelayRelease();
     static void demoPlayCallback(void *userData);
@@ -469,6 +487,8 @@ namespace Ep128 {
                            const char *disk = 0, bool readOnly = true);
     void disableCbmMFTDrive(unsigned unit);
     bool getCbmMFTDriveEnabled(unsigned unit) const { return cbmIEC && cbmIEC->driveEnabled(unit); }
+    // Only use under VMThread lock or during a synchronous 1541 break.
+    CbmIEC* getCbmIECForDebug() { return cbmIEC.get(); }
     void disableCbmMFT();
     void mountCbmMFTDisk(const char *disk, unsigned unit = 8);
     // Explicit writable opt-in, after host validation and writer lock.
@@ -889,6 +909,14 @@ namespace Ep128 {
     // Audio-only suppression; zero disables the click debounce.
     // 20 ms remains experimental, NOT a hardware measurement.
     void setTapeRelayReleaseDelayMs(uint32_t ms);
+    bool setFloppyStepTimingModel(unsigned model);
+    unsigned getFloppyStepTimingModel() const { return wd177x.getStepTimingModel(); }
+    uint64_t getFloppyStepPulseCount() const { return wd177x.getStepPulseCount(); }
+    void setFloppyStepSoundEnabled(bool value) { floppyStepSound.setEnabled(value); }
+    void setTapeQuietRelaySoundEnabled(bool value) { tapeQuietRelaySound.setEnabled(value); }
+    uint32_t getTapeQuietRelayClickCount() const { return tapeQuietRelaySound.count(); }
+    uint32_t getTapeMotorClickCount() const { return tapeMotorClickCount; }
+    bool getTapeQuietRelaySoundActive() const { return tapeQuietRelaySound.active(); }
     uint32_t getTapeRelayReleaseDelayMs() const
     { return tapeRelayReleaseDelayMs; }
     uint32_t getTapeRelayEngagementCount() const

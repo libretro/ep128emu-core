@@ -36,8 +36,8 @@ enum { BurstCount=3 };
 inline unsigned burstIndex(size_t ink){return ink>=3?2:ink==2?1:0;}
 inline unsigned burstFrames(unsigned burst){return (burst%3+1)*1200;}
 inline unsigned nextClip(unsigned clip) { return (clip+1U)%ClipCount; }
-// Optional owner-provided private sample pack: three contiguous 50 ms
-// signed PCM clips at SampleRate, little-endian. No public asset embedded.
+// Optional sample pack: three contiguous 50 ms signed PCM clips,
+// little-endian at SampleRate.
 enum { ReferenceFrames=1200, ReferenceBytes=ClipCount*ReferenceFrames*2 };
 inline std::vector<unsigned char> wav(unsigned clip=0,unsigned burst=2,
                                       const unsigned char* reference=0,size_t referenceSize=0) {
@@ -65,8 +65,8 @@ inline std::vector<unsigned char> wav(unsigned clip=0,unsigned burst=2,
   }
   return b;
 }
-// Private v2 recording: continuous 420 ms print segment and 300 ms
-// carriage return, in that order. No internal joins or repeated attacks.
+// Continuous 420 ms print segment and 300 ms carriage return,
+// in that order. No joins or repeated attacks.
 enum { ContinuousPrintFrames=10080, ContinuousReturnFrames=7200,
        ReferenceV2Bytes=(ContinuousPrintFrames+ContinuousReturnFrames)*2 };
 inline unsigned continuousFrames(unsigned burst){return burst%3==0?1920:burst%3==1?3600:7200;}

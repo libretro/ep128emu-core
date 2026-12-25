@@ -19,6 +19,7 @@ class AudioPlayer {
   const std::vector<int16_t>* active_=nullptr;
   size_t cursor_=0;
   MechanicalScheduler mechanics_;
+  MechanicalKind pacedKind_=Quiet;
   static int callback(const void*,void* output,unsigned long frames,
       const PaStreamCallbackTimeInfo*,PaStreamCallbackFlags,void* context){
     AudioPlayer& p=*static_cast<AudioPlayer*>(context);
@@ -69,7 +70,7 @@ public:
   bool ready()const{return stream_!=nullptr;}
   void close(){
     if(stream_){(void)stopPlayback();(void)Pa_CloseStream(stream_);stream_=nullptr;}
-    active_=nullptr;cursor_=0;mechanics_.clear();
+    active_=nullptr;cursor_=0;mechanics_.clear();pacedKind_=Quiet;
     if(initialized_){(void)Pa_Terminate();initialized_=false;}
     for(auto& c:clips_)std::vector<int16_t>().swap(c);
     rate_=channels_=nextClip_=0;hasReturn_=false;
@@ -98,7 +99,28 @@ public:
   }
   bool update(bool allowed,const MotionBatch* batch,double now,size_t* shown=nullptr){
     if(!ready())return false;
-    if(!allowed){mechanics_.clear();if(!stopPlayback())close();return false;}
+    if(!allowed){mechanics_.clear();pacedKind_=Quiet;if(!stopPlayback())close();return false;}
+    // For timed Epson jobs the host clock owns the actual print/return
+    // transitions. Play the corresponding recorded sample promptly, with
+    // no cosmetic delayed return queue and no control of the visible ink.
+    if(batch&&batch->paced()){
+      mechanics_.clear();
+      const PaError playing=Pa_IsStreamActive(stream_);
+      if(playing<0){close();return false;}
+      if(!batch->size()){if(!playing)pacedKind_=Quiet;return playing!=0;}
+      const MotionRun& run=(*batch)[batch->size()-1];
+      if(run.kind==Returning&&!hasReturn_){
+        pacedKind_=Quiet;if(!stopPlayback())close();return false;
+      }
+      if(run.kind==Quiet)return playing!=0;
+      if(playing&&pacedKind_==run.kind)return true;
+      const unsigned index=run.kind==Returning?PrintClips+returnVariant(run.amount):nextClip_*BurstCount+burstIndex(run.amount);
+      if(!play(index)){close();return false;}
+      pacedKind_=run.kind;
+      if(run.kind==Printing)nextClip_=nextClip(nextClip_);
+      return true;
+    }
+    if(pacedKind_!=Quiet){pacedKind_=Quiet;if(!stopPlayback()){close();return false;}}
     if((!batch||!batch->size())&&!mechanics_.busy())return false;
     if(mechanics_.interruptReturn(batch)&&!stopPlayback()){close();return false;}
     const PaError playing=Pa_IsStreamActive(stream_);

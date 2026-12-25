@@ -45,7 +45,7 @@ extern char **environ;
 
 #ifdef WIN32
 #  include <windows.h>
-#  include "win_trial_paths.hpp"
+#  include "win_install_paths.hpp"
 #  include "rom_archive_catalog.hpp"
 #  include "gl_compatibility_probe_win.hpp"
 #else
@@ -199,37 +199,23 @@ static bool restartAsWindowsMachine(int machineType, int loadType,
 // ROM files, and external system files are never modified without approval.
 bool ep128emuOfferWindowsROMDownload();
 
-// Migrate only provably missing paths from known obsolete installations.
-// Never rewrite existing user files or custom locations.
-// Back up the original binary configuration before correction.
-static bool repairKnownWindowsTrialConfiguration(
+// Initialise an empty default machine configuration from available factory ROMs.
+static bool initializeWindowsFactoryROMConfiguration(
     Ep128Emu::EmulatorConfiguration& cfg,
     int machineType, const char *configFileName,
     bool allowMissingFactoryROMs)
 {
-  const std::string root = Ep128EmuWinTrial::programDirectory();
-  if (root.empty())
+  const std::string root = Ep128EmuWinInstall::programDirectory();
+  if (root.empty() || !allowMissingFactoryROMs)
     return false;
-
   std::vector<std::string> romPaths(68);
   std::vector<int> romOffsets(68);
   bool romChanged = false;
   for (size_t i = 0; i < 68U; i++) {
-    romPaths[i] = Ep128EmuWinTrial::relocateMissing(
-        cfg.memory.rom[i].file, root);
+    romPaths[i] = cfg.memory.rom[i].file;
     romOffsets[i] = cfg.memory.rom[i].offset;
-    if (romPaths[i] != cfg.memory.rom[i].file)
-      romChanged = true;
   }
-  std::string memConfig =
-      Ep128EmuWinTrial::relocateMissing(cfg.memory.configFile, root);
-  std::string fileIODir = Ep128EmuWinTrial::relocateMissing(
-      cfg.fileio.workingDirectory, root, true);
-#ifdef ENABLE_SDEXT
-  std::string sdROM =
-      Ep128EmuWinTrial::relocateMissing(cfg.sdext.romFile, root);
-#endif
-
+  const std::string memConfig = cfg.memory.configFile;
   bool noROMs = true;
   for (size_t i = 0; i < 68U; i++) {
     if (!romPaths[i].empty()) {
@@ -265,7 +251,7 @@ static bool repairKnownWindowsTrialConfiguration(
       bool filesAvailable = true;
       for (size_t i = 0; i < count; i++) {
         std::string romPath = root + "\\roms\\" + defaults[i].name;
-        if (!Ep128EmuWinTrial::exists(romPath))
+        if (!Ep128EmuWinInstall::exists(romPath))
           filesAvailable = false;
       }
       if (filesAvailable) {
@@ -278,22 +264,15 @@ static bool repairKnownWindowsTrialConfiguration(
     }
   }
 
-  bool otherChanged =
-      (memConfig != cfg.memory.configFile ||
-       fileIODir != cfg.fileio.workingDirectory);
-#ifdef ENABLE_SDEXT
-  otherChanged = otherChanged || (sdROM != cfg.sdext.romFile);
-#endif
-  if (!romChanged && !otherChanged)
-    return false;
 
-  if (!Ep128EmuWinTrial::backupUserConfig(
-          configFileName, Ep128Emu::getEp128EmuHomeDirectory(),
-          ".pre-025-rompath.bak")) {
+  if (!romChanged)
+    return false;
+  if (!Ep128EmuWinInstall::backupUserConfig(
+          configFileName, Ep128Emu::getEp128EmuHomeDirectory())) {
     (void) MessageBoxW((HWND) 0,
                        L"Could not back up the original machine settings. "
-                       L"Automatic trial ROM path repair was cancelled.",
-                       L"ep128emu ROM path recovery",
+                       L"Automatic ROM configuration was cancelled.",
+                       L"ep128emu ROM configuration",
                        MB_OK | MB_ICONWARNING);
     return false;
   }
@@ -301,20 +280,7 @@ static bool repairKnownWindowsTrialConfiguration(
     cfg.memory.rom[i].file = romPaths[i];
     cfg.memory.rom[i].offset = romOffsets[i];
   }
-  const bool memConfigChanged = (memConfig != cfg.memory.configFile);
-  cfg.memory.configFile = memConfig;
-  if (romChanged || memConfigChanged)
-    cfg.memoryConfigurationChanged = true;
-  if (fileIODir != cfg.fileio.workingDirectory) {
-    cfg.fileio.workingDirectory = fileIODir;
-    cfg.fileioSettingsChanged = true;
-  }
-#ifdef ENABLE_SDEXT
-  if (sdROM != cfg.sdext.romFile) {
-    cfg.sdext.romFile = sdROM;
-    cfg.memoryConfigurationChanged = true;
-  }
-#endif
+  cfg.memoryConfigurationChanged = true;
   return true;
 }
 #endif
@@ -856,13 +822,12 @@ int main(int argc, char **argv)
     }
 #endif
 #ifdef WIN32
-    // Repair stale paths before ROM loading. Skip the missing-ROM factory
-    // fallback for explicit -cfg user choices; only default base configs
-    // are eligible for previously uninitialized ZX/CPC/TVC ROM slots.
+    // Initialise factory ROMs only in empty default configurations.
+    // An explicitly selected configuration keeps its own ROM paths.
     bool userSpecifiedCfg = false;
     for (int i = 1; i < argc; i++)
       userSpecifiedCfg = userSpecifiedCfg || (std::strcmp(argv[i], "-cfg") == 0);
-    (void) repairKnownWindowsTrialConfiguration(
+    (void) initializeWindowsFactoryROMConfiguration(
         *config, int(machineType), cfgFileName, !userSpecifiedCfg);
     bool missingROM=false;
     for (size_t i=0;i<68;++i) {

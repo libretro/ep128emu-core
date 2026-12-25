@@ -1495,6 +1495,7 @@ namespace Ep128Emu {
     tapeRemoteState = vmThread_.vmStatus.tapeRemoteState;
     tapeMechanicalEngagementCount =
         vmThread_.vmStatus.tapeMechanicalEngagementCount;
+    tapeMotorClickCount = vmThread_.vmStatus.tapeMotorClickCount;
     if (vmThread_.exitFlag)
       threadStatus = (vmThread_.errorFlag ? -1 : 1);
     vmThread_.mutex_.unlock();

@@ -136,6 +136,8 @@ namespace Ep128Emu {
       // Number of Enterprise mechanical relay engagements observed this VM
       // session. Independent of GUI polling and raw REM1/REM2 LED edges.
       uint32_t  tapeMechanicalEngagementCount = 0U;
+      // Host audio event only, separate from the historical mechanical counter.
+      uint32_t  tapeMotorClickCount = 0U;
     };
     // --------
     VirtualMachine(VideoDisplay& display_, AudioOutput& audioOutput_);

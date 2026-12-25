@@ -11,9 +11,13 @@ struct MotionRun {
 class MotionBatch {
   MotionRun runs_[4];
   unsigned count_;
+  bool paced_,bell_;
 public:
-  MotionBatch():count_(0){}
-  void clear(){count_=0;}
+  MotionBatch():count_(0),paced_(false),bell_(false){}
+  void clear(){count_=0;paced_=false;bell_=false;}
+  void setPaced(bool enabled){paced_=enabled;}
+  bool paced()const{return paced_;}
+  void bell(){bell_=true;}bool hasBell()const{return bell_;}
   unsigned size()const{return count_;}
   const MotionRun& operator[](unsigned n)const{return runs_[n];}
   void pop(){if(count_){for(unsigned i=1;i<count_;++i)runs_[i-1]=runs_[i];--count_;}}

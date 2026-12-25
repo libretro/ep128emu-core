@@ -186,6 +186,17 @@ namespace Plus4 {
      */
     virtual M7501 * getCPU();
     virtual const M7501 * getCPU() const;
+    // Debug operations do not export a CPU pointer. Caller must hold the
+    // emulation clock stopped, or be inside this drive's breakpoint callback.
+    void debugGetRegisters(M7501Registers& r) const {
+      if (idlePending) const_cast<VC1541*>(this)->flushIdle();
+      cpu.getRegisters(r);
+    }
+    void debugSetSingleStep(int mode) { flushIdle(); cpu.setSingleStepMode(mode); }
+    void debugSetBreakPoint(int type, uint16_t addr, int priority) {
+      flushIdle(); cpu.setBreakPoint(type, addr, priority);
+    }
+    void debugClearBreakPoints() { flushIdle(); cpu.clearBreakPoints(); }
     /*!
      * Set function to be called when a breakpoint is triggered.
      * 'type' can be one of the following values:

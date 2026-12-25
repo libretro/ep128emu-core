@@ -18,6 +18,7 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
 #include "gui.hpp"
+#include "cbm1541_debugger.hpp"
 #include "video_capture_tempfile.hpp"
 #include "build_identity.hpp"
 #include "diagnostic_logging.hpp"
@@ -42,7 +43,8 @@
 #ifdef WIN32
 # include <shellapi.h>
 # include "win_taskbar_identity.hpp"
-# include "win_trial_paths.hpp"
+# include "win_screenshot_folder.hpp"
+# include "win_install_paths.hpp"
 # include "rom_archive_catalog.hpp"
 #endif
 #include <FL/fl_ask.H>
@@ -69,8 +71,8 @@
 #include "zx128vm.hpp"
 #include "betadisk.hpp"
 #if defined(__APPLE__) || defined(WIN32) || defined(__linux__)
-#  include "speccydos_trial_media.hpp"
-#  include "betadisk_trial_media.hpp"
+#  include "speccydos_media.hpp"
+#  include "betadisk_media.hpp"
 #  include "betadisk_bundled_rom.hpp"
 #  include "betadisk_trdos_keyboard.hpp"
 #endif
@@ -108,6 +110,7 @@ extern char **environ;
 
 // Process-local GUI effect, explicitly closed before the VM/audio owner exits.
 static CbmPrinterSound::AudioPlayer cbmPrinterAudio;
+static CbmPrinterSound::PrinterSoundRoute printerSoundRoute;
 static bool prepareCbmPrinterAudio()
 {
   std::vector<unsigned char> reference;
@@ -132,6 +135,7 @@ static bool updateCbmPrinterAudio(bool allowed,const CbmPrinterSound::MotionBatc
 {
   using namespace std::chrono;
   const double now=duration<double>(steady_clock::now().time_since_epoch()).count();
+  if(allowed&&batch&&batch->hasBell())fl_beep(FL_BEEP_DEFAULT);
   return cbmPrinterAudio.update(allowed,batch,now,shown);
 }
 
@@ -139,6 +143,7 @@ void ep128emuShutdownBetaPre(Ep128EmuGUI& gui)
 {
   Fl::remove_timeout(&Ep128EmuGUI::cbmPrinterServiceTimeout,(void*)&gui);
   cbmPrinterAudio.close();
+  printerSoundRoute=CbmPrinterSound::PrinterSoundRoute();
 #if defined(__APPLE__) || defined(WIN32) || defined(__linux__)
   Fl::remove_timeout(&Ep128EmuGUI::betaDOSInputCallback, (void*) &gui);
   gui.cancelBetaDOSAutoEnter();
@@ -158,7 +163,7 @@ void ep128emuShutdownBetaPost(Ep128EmuGUI& gui)
   }
   gui.betaDOSInputStep = -1;
   Fl::remove_timeout(&Ep128EmuGUI::betaDOSInputCallback, (void*) &gui);
-  Ep128EmuBetaTrial::removeTemporary(gui.betaDiskTemporaryDiskFile);
+  Ep128EmuBetaMedia::removeTemporary(gui.betaDiskTemporaryDiskFile);
   gui.betaDiskTemporaryDiskFile.clear();
 #else
   (void) gui;
@@ -186,7 +191,7 @@ static void ep128emuWindowsGuiTrace(const char *stage, int eventCode,
   DWORD n = GetTempPathW(MAX_PATH, tmp);
   if (n == 0 || n >= MAX_PATH)
     return;
-  const std::wstring fileName(std::wstring(tmp) + L"ep128emu-0.43-input.log");
+  const std::wstring fileName(std::wstring(tmp) + L"ep128emu-input.log");
   std::FILE *f = _wfopen(fileName.c_str(), L"a");
   if (!f)
     return;
@@ -226,6 +231,25 @@ static int ep128emuWindowsRecoverFirstAltKey(int eventCode, int keyCode)
     ep128emuWindowsGuiTrace("ALT-FIRST-VK-RECOVERED", eventCode,
                             result, Fl::event_state());
   return result;
+}
+// Windows emits a left-Control message immediately before the extended
+// right-Alt message on AltGr layouts. Their message timestamps are equal.
+static bool ep128emuWindowsAltGrControlEdge(bool pressed)
+{
+  const UINT msg = fl_msg.message;
+  if (fl_msg.wParam != VK_CONTROL || (fl_msg.lParam & 0x01000000L) ||
+      (pressed ? (msg != WM_KEYDOWN && msg != WM_SYSKEYDOWN) :
+                 (msg != WM_KEYUP && msg != WM_SYSKEYUP)))
+    return false;
+  const DWORD messageTime = DWORD(GetMessageTime());
+  MSG next;
+  if (!PeekMessageW(&next, NULL, 0, 0, PM_NOREMOVE) ||
+      next.hwnd != fl_msg.hwnd || next.time != messageTime ||
+      next.wParam != VK_MENU || !(next.lParam & 0x01000000L))
+    return false;
+  return pressed ? (next.message == WM_KEYDOWN ||
+                    next.message == WM_SYSKEYDOWN) :
+                   (next.message == WM_KEYUP || next.message == WM_SYSKEYUP);
 }
 #endif
 
@@ -377,12 +401,12 @@ static void ep128emuMenuMacROMDownload(Fl_Widget*, void*)
 // all user configs/ROMs. Program Files needs elevated write permission.
 static bool ep128emuStartWindowsROMInstaller()
 {
-  const std::string root = Ep128EmuWinTrial::programDirectory();
+  const std::string root = Ep128EmuWinInstall::programDirectory();
   if (root.empty()) return false;
   const std::string installer = root + "\\makecfg.exe";
-  if (!Ep128EmuWinTrial::exists(installer)) return false;
-  const std::wstring wideExe = Ep128EmuWinTrial::toWide(installer);
-  const std::wstring wideRoot = Ep128EmuWinTrial::toWide(root);
+  if (!Ep128EmuWinInstall::exists(installer)) return false;
+  const std::wstring wideExe = Ep128EmuWinInstall::toWide(installer);
+  const std::wstring wideRoot = Ep128EmuWinInstall::toWide(root);
   if (wideExe.empty() || wideRoot.empty()) return false;
   const std::wstring args = L"-r \"" + wideRoot + L"\"";
   SHELLEXECUTEINFOW info;
@@ -418,11 +442,11 @@ bool ep128emuOfferWindowsROMDownload()
 static void ep128emuMenuWindowsROMDownload(Fl_Widget*, void*)
 {
   // The manual action must not announce missing ROMs just because it was
-  // selected. Check the actual R5/R6 installation root (not the GUI CWD).
-  const std::string root=Ep128EmuWinTrial::programDirectory();
+  // selected. Check the installation root rather than the working directory.
+  const std::string root=Ep128EmuWinInstall::programDirectory();
   const size_t missing=Ep128EmuStandardROMs::countMissingInstalled(
       root, '\\', [](const std::string& path) {
-        return Ep128EmuWinTrial::exists(path);
+        return Ep128EmuWinInstall::exists(path);
       });
   if (missing==0) {
     fl_message("All 72 standard-package ROMs are already installed.\n"
@@ -1080,12 +1104,16 @@ void Ep128EmuGUI::init_()
   // profile without gui.a02Enabled the card must be absent. A persisted
   // setting (true OR false) still overrides this initialization on load.
   a02Enabled = false;
+  a02ProfileEnabled = false;
+  a02StartupDemoOverride = false;
   a02ShowSprites = true;
   a02ShowNative = a02ShowBack = a02ShowFront = true;
   cbmMftEnabled = false;
+  cbmMftProfileEnabled = false;
   cbmMftEOI = false;
   cbmMftPrinterEnabled = false;
   cbmPrinterSoundEnabled = false;
+  escpPrinterFast = false;
   cbmMftPrinterDirectory = ".";
   cbmMftDiskProtect = true;
   cbmMftDrive8Enabled = true;
@@ -1095,6 +1123,9 @@ void Ep128EmuGUI::init_()
   }
   cbmMftDiskDirectory = ".";
   cbmPrinterPreview = 0;
+  cbm1541Debugger = 0;
+  escpPrinterPreview = 0;
+  escpPrinterRejected = escpPrinterLastCommitted = 0;
   a02LogoStatus = (Fl_Box *) 0;
   a02PowerLED = (Fl_Box *) 0;
   a02EngineActive = false;
@@ -1109,6 +1140,8 @@ void Ep128EmuGUI::init_()
   betaDOSAutoEnterOnReset = false;
   betaDOSAutoEnterPolls = 0;
   tapeRelayClickEnabled = true;
+  floppyStepTimingModel=0;
+  floppyStepSoundEnabled=false;
   printerCaptureEnabled = false;
   printerCaptureOptInVersion = 0;
   printerOutputFormat = 0;
@@ -1137,7 +1170,7 @@ void Ep128EmuGUI::init_()
   cbmQuickLoadPending = 0U;
   cbmColdResetEpochSeen = 0U;
   oldTapeRemoteState = 0xFFU;
-  oldTapeMechanicalEngagementCount = 0U;
+  oldTapeMotorClickCount = 0U;
   oldForceTapeMotorOn = false;
   oldTapeReadOnlyFlag = false;
   oldTapePosition = -2L;
@@ -1263,12 +1296,13 @@ void Ep128EmuGUI::init_()
   // Keep the expansion attachment choice in per-user gui_cfg.dat. Legacy
   // configs without this key start with the new OFF default. Explicitly
   // saved true/false values are preserved; non-2DFX binaries cannot rewrite it.
-  guiConfig.createKey("gui.a02Enabled", a02Enabled);
+  guiConfig.createKey("gui.a02Enabled", a02ProfileEnabled);
 #endif
-  guiConfig.createKey("gui.cbmMftEnabled", cbmMftEnabled);
+  guiConfig.createKey("gui.cbmMftEnabled", cbmMftProfileEnabled);
   guiConfig.createKey("gui.cbmMftEOI", cbmMftEOI);
   guiConfig.createKey("gui.cbmMftPrinterEnabled", cbmMftPrinterEnabled);
   guiConfig.createKey("gui.cbmPrinterSoundEnabled", cbmPrinterSoundEnabled);
+  guiConfig.createKey("gui.escpPrinterFast", escpPrinterFast);
   guiConfig.createKey("gui.cbmMftPrinterDirectory", cbmMftPrinterDirectory);
   guiConfig.createKey("gui.cbmMftDiskProtect", cbmMftDiskProtect);
   guiConfig.createKey("gui.cbmMftROMPath", cbmMftROMPath);
@@ -1287,6 +1321,8 @@ void Ep128EmuGUI::init_()
   guiConfig.createKey("gui.showInformationalDialogs", showInformationalDialogs);
   guiConfig.createKey("gui.betaDOSAutoEnterOnReset", betaDOSAutoEnterOnReset);
   guiConfig.createKey("gui.tapeRelayClickEnabled", tapeRelayClickEnabled);
+  guiConfig.createKey("gui.floppyStepTimingModel",floppyStepTimingModel);
+  guiConfig.createKey("gui.floppyStepSoundEnabled",floppyStepSoundEnabled);
   guiConfig.createKey("gui.printerCaptureEnabled", printerCaptureEnabled);
   guiConfig.createKey("gui.printerCaptureOptInVersion",
                       printerCaptureOptInVersion);
@@ -1927,6 +1963,7 @@ void Ep128EmuGUI::updateDisplay(double t)
     Ep128Emu::Timer::wait(t * 0.5);
     return;
   }
+  if(cbm1541Debugger)cbm1541Debugger->poll();
   if (browseFileWindowShowFlag | debugWindowShowFlag) {
     // Native panels pump nested events; never enter show recursively.
     if (browseFileWindowShowFlag && !nativePickerGate.showing()) {
@@ -1972,6 +2009,8 @@ void Ep128EmuGUI::updateDisplay(double t)
     const bool attached = static_cast<const Ep128::Ep128VM&>(vm).getA02Enabled();
     if (attached != a02Enabled) {
       a02Enabled = attached;
+      if (!a02StartupDemoOverride)
+        a02ProfileEnabled = attached;
       updateMenu();
       oldWindowWidth = -1;
       updateDisplay_windowSize();
@@ -2190,10 +2229,10 @@ void Ep128EmuGUI::updateDisplay(double t)
     tapePositionDisplay->redraw();
     tapeStatusDisplay->redraw();
   }
-  // Use mechanical engagements, not brief electrical REM pulses.
-  // The counter survives short cycles entirely between GUI polls.
-  const uint32_t newRelayCount = vmThreadStatus.tapeMechanicalEngagementCount;
-  if (newRelayCount > oldTapeMechanicalEngagementCount &&
+  // The PLAY/REC motor engagements use the original native sound.
+  // STOP relay edges are mixed by the VM's host PCM output.
+  const uint32_t newRelayCount = vmThreadStatus.tapeMotorClickCount;
+  if (newRelayCount > oldTapeMotorClickCount &&
       tapeRelayClickEnabled && config.vm.speedPercentage == 100U &&
       !archiveAutoRunSpeedOverrideActive && !cbmQuickLoadPending &&
       !vmThreadStatus.isPaused && !vmThreadStatus.isPlayingDemo) {
@@ -2203,7 +2242,7 @@ void Ep128EmuGUI::updateDisplay(double t)
     (void) ep128emuPlayWindowsRelayClick();
 #endif
   }
-  oldTapeMechanicalEngagementCount = newRelayCount;
+  oldTapeMotorClickCount = newRelayCount;
   // Round LEDs show the independent DAVE REM outputs (not FORCE motor).
   if (oldTapeRemoteState != vmThreadStatus.tapeRemoteState) {
     oldTapeRemoteState = vmThreadStatus.tapeRemoteState;
@@ -2304,7 +2343,9 @@ void Ep128EmuGUI::updateDisplay(double t)
   // never try to re-lock that VM from this (or a nested modal) UI update.
   // The old unconditional printer poll recursively reopened the same error
   // dialog while the previous Enterprise VM was shutting down.
-  if (!exitFlag) pollPrinterOutput();
+  // ESC/P is serviced by the FLTK printer timer even inside menus.
+  // Text and RAW file output keep the main-loop native chooser path.
+  if (!exitFlag && printerOutputFormat!=2) pollPrinterOutput();
   // Menu state is synchronized only outside the nested FLTK menu loop.
   if(cbmPrinterSoundEnabled && typeid(vm)==typeid(Ep128::Ep128VM) && !cbmPrinterAudio.ready()) {
     cbmPrinterSoundEnabled=false;
@@ -2664,6 +2705,9 @@ void Ep128EmuGUI::createMenus()
     mainMenuBar->add("Machine/Printer/Output extension/RAW (.raw)",
                      (char *) 0, &menuCallback_Machine_PrinterFormatRaw,
                      (void *) this, FL_MENU_RADIO);
+    mainMenuBar->add("Machine/Printer/Printer Preview",
+                     (char *) 0, &menuCallback_Machine_PrinterPreview, (void *) this);
+    mainMenuBar->add("Machine/Printer/Fast printing", (char *) 0, &menuCallback_Machine_PrinterFast, (void *) this, FL_MENU_TOGGLE);
     mainMenuBar->add("Machine/Printer/New file on next print",
                      (char *) 0, &menuCallback_Machine_PrinterNewFile,
                      (void *) this);
@@ -2896,7 +2940,10 @@ void Ep128EmuGUI::createMenus()
                    FL_MENU_TOGGLE | (screenshotSoundEnabled ? FL_MENU_VALUE : 0));
 #endif
   if (iconNum==0)
-    mainMenuBar->add("Options/Sound/CBM-MFT printer sound", (char *) 0,
+    mainMenuBar->add("Options/Sound/Floppy step click (timed mode)",(char*)0,
+                     &menuCallback_Options_FloppyStepSound,(void*)this,FL_MENU_TOGGLE);
+  if (iconNum==0)
+    mainMenuBar->add("Options/Sound/Printer sound (CBM-MFT and Epson)", (char *) 0,
                      &menuCallback_Options_CbmPrinterSound, (void *) this,
                      FL_MENU_TOGGLE);
   mainMenuBar->add("Options/Sound/Increase volume",
@@ -2937,6 +2984,14 @@ void Ep128EmuGUI::createMenus()
     mainMenuBar->add("Options/Disk/Replace floppy/All drives", (char *) 0,
                      &menuCallback_Options_FloppyRpl, (void *) this);
   }
+  if(iconNum==0){
+    mainMenuBar->add("Options/Disk/Head step timing/Fast (legacy)",(char*)0,
+                     &menuCallback_Options_FloppyTimingFast,(void*)this,FL_MENU_RADIO);
+    mainMenuBar->add("Options/Disk/Head step timing/WD1770",(char*)0,
+                     &menuCallback_Options_FloppyTiming1770,(void*)this,FL_MENU_RADIO);
+    mainMenuBar->add("Options/Disk/Head step timing/WD1772",(char*)0,
+                     &menuCallback_Options_FloppyTiming1772,(void*)this,FL_MENU_RADIO);
+  }
   // Keep the shared floppy activity panel for Spectrum too. Machine type
   // only controls which legacy disk menu actions are listed above.
   mainMenuBar->add("Options/Disk/Configure... (" EP128EMU_ALT_KEY_TEXT "D)", (char *) 0,
@@ -2960,6 +3015,10 @@ void Ep128EmuGUI::createMenus()
                    (char *) 0, &menuCallback_Options_FileIODir, (void *) this);
   mainMenuBar->add("Debug/Start debugger (" EP128EMU_ALT_KEY_TEXT "B)",
                    (char *) 0, &menuCallback_Debug_OpenDebugger, (void *) this);
+  if(iconNum==0)
+    mainMenuBar->add("Debug/1541 drive debugger...", (char*)0,
+                     &menuCallback_Debug_Cbm1541, this);
+
 #ifdef ENABLE_A02_2DFX
   // Host presentation diagnostics are not machine configuration.
   if (iconNum == 0 || iconNum == 3) {
@@ -3038,7 +3097,7 @@ void Ep128EmuGUI::run()
     catch (std::exception& e) {
       startupError = e.what();
       c09RememberedMedia.clear(); // reject partially loaded media records
-      cbmMftEnabled = false; // never attach from a partially read profile
+      cbmMftProfileEnabled = false; // never attach from a partially read profile
       cbmMftPrinterEnabled = false;
       cbmPrinterSoundEnabled = false;
     }
@@ -3086,8 +3145,18 @@ void Ep128EmuGUI::run()
   if (vmThread.lock(0x7FFFFFFF) != 0)
     throw Ep128Emu::Exception("Cannot lock VM for initial 2DFX configuration");
   try {
-    if (typeid(vm) == typeid(Ep128::Ep128VM))
-      static_cast<Ep128::Ep128VM&>(vm).setA02Enabled(a02Enabled);
+    a02Enabled = a02ProfileEnabled;
+    // A command-line demo is loaded before the GUI starts. Its snapshot
+    // owns the active card state; applying a profile would also hit the
+    // VM's guard against changing the hardware during playback.
+    if (typeid(vm) == typeid(Ep128::Ep128VM)) {
+      Ep128::Ep128VM& ep = static_cast<Ep128::Ep128VM&>(vm);
+      a02StartupDemoOverride = ep.getIsPlayingDemo();
+      if (a02StartupDemoOverride)
+        a02Enabled = ep.getA02Enabled();
+      else
+        ep.setA02Enabled(a02Enabled);
+    }
     else if (typeid(vm) == typeid(TVC64::TVC64VM))
       static_cast<TVC64::TVC64VM&>(vm).setA02Enabled(a02Enabled);
   }
@@ -3097,10 +3166,16 @@ void Ep128EmuGUI::run()
   }
   vmThread.unlock();
 #endif
+  cbmMftEnabled = cbmMftProfileEnabled;
+  if (typeid(vm) == typeid(Ep128::Ep128VM) && cbmMftEnabled &&
+      vm.getIsPlayingDemo()) {
+    // The IEC bus cannot coexist with playback; do not change the profile.
+    cbmMftEnabled = false;
+  }
   if (typeid(vm) == typeid(Ep128::Ep128VM) && cbmMftEnabled) {
     try { applyCbmMftEnabled(true); }
     catch (const std::exception& e) {
-      cbmMftEnabled = false;
+      cbmMftEnabled = cbmMftProfileEnabled = false;
       if (!startupError.empty()) startupError += "\n\n";
       startupError += std::string("CBM-MFT: ") + e.what();
     }
@@ -3125,7 +3200,7 @@ void Ep128EmuGUI::run()
   updateMenu();
   // Apply persisted rewind budget after gui_cfg.dat has been loaded.
   applyRewindHistoryLimit();
-  if (printerOutputFormat != 0 && printerOutputFormat != 1)
+  if (printerOutputFormat < 0 || printerOutputFormat > 2)
     printerOutputFormat = 0;
 #ifdef WIN32
 
@@ -3144,6 +3219,7 @@ void Ep128EmuGUI::run()
     }
   }
 #endif
+  if(floppyStepTimingModel<0||floppyStepTimingModel>2)floppyStepTimingModel=0;
   if (tapeMotorSpinUpDelayMs != 0 && tapeMotorSpinUpDelayMs != 500 &&
       tapeMotorSpinUpDelayMs != 1000 && tapeMotorSpinUpDelayMs != 1500)
     tapeMotorSpinUpDelayMs = 1000;
@@ -3288,6 +3364,10 @@ void Ep128EmuGUI::run()
     // other speeds could leave a stale zero-delay setting at the first header.
     ep.setTapeRelayReleaseDelayMs(100U);
     ep.setPrinterCaptureEnabled(printerCaptureEnabled);
+    if(!ep.setFloppyStepTimingModel(unsigned(floppyStepTimingModel)))
+      floppyStepTimingModel=int(ep.getFloppyStepTimingModel());
+    applyFloppyStepSoundLocked();
+    applyTapeRelaySoundLocked();
   }
   applyEmulatorConfiguration();
   vmThread.unlock();
@@ -3335,6 +3415,7 @@ void Ep128EmuGUI::run()
     mainWindowPositionY = mainWindow->y();
   }
   // close windows and stop emulation thread
+  shutdownCbm1541Debugger();
   browseFileWindowShowFlag = false;
   windowToShow = (Fl_Window *) 0;
   if (errorMessageWindow->shown())
@@ -3630,6 +3711,25 @@ int Ep128EmuMenuBar::handle(int event)
 typedef char Ep128EmuMenuBarSameSize[
     sizeof(Ep128EmuMenuBar) == sizeof(Fl_Menu_Bar) ? 1 : -1];
 
+bool Ep128EmuGUI::isGuestAltKey(int key)
+{
+  // X11 commonly reports ISO_Level3_Shift (0xFE03) instead of Alt_R.
+  return ((key == FL_Alt_R || key == 0xFE03) &&
+          typeid(vm) == typeid(Ep128::Ep128VM) &&
+          config.convertKeyCode(key) == 0x3F);
+}
+
+bool Ep128EmuGUI::guestAltChord()
+{
+  // Ownership covers backends which report only a combined modifier bit.
+  // The key-state query also protects the shortcut path after refocusing
+  // with the key still held, without reasserting a cancelled guest key.
+  return ((isGuestAltKey(FL_Alt_R) &&
+           (guestAltKeyOwners.count(FL_Alt_R) || Fl::get_key(FL_Alt_R))) ||
+          (isGuestAltKey(0xFE03) &&
+           guestAltKeyOwners.count(0xFE03) != 0));
+}
+
 int Ep128EmuGUI::handleFLTKEvent(void *userData, int event)
 {
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(userData));
@@ -3663,6 +3763,7 @@ int Ep128EmuGUI::handleFLTKEvent(void *userData, int event)
       if (gui_.functionKeyOwner[i] != 0)
         gui_.functionKeyOwner[i] = Fl::get_key(FL_F + 9 + i) ? -3 : 0;
     }
+    gui_.guestAltKeyOwners.clear();
     gui_.functionKeyState = 0U;
     gui_.appShortcutPressedMask = 0U;
     Fl::remove_timeout(&Ep128EmuGUI::nextFrameRepeatCallback, (void *) &gui_);
@@ -3731,6 +3832,11 @@ int Ep128EmuGUI::handleFLTKEvent(void *userData, int event)
       keyCode = ep128emuWindowsRecoverFirstAltKey(event, keyCode);
 #endif
       bool  isKeyPress = (event == FL_KEYDOWN);
+#ifdef WIN32
+      if (keyCode == FL_Control_L && gui_.isGuestAltKey(FL_Alt_R) &&
+          ep128emuWindowsAltGrControlEdge(isKeyPress))
+        return 1;
+#endif
 
       // F9-F12 share physical keys between legacy Shift actions,
       // configurable actions and guest input. Route releases and repeats
@@ -3740,6 +3846,37 @@ int Ep128EmuGUI::handleFLTKEvent(void *userData, int event)
       const int functionIndex = keyCode - (FL_F + 9);
       int *functionOwner = (functionIndex >= 0 && functionIndex < 4 ?
                            &gui_.functionKeyOwner[functionIndex] : 0);
+      // Route guest Alt before any configurable, fixed or menu shortcut.
+      // Keep the original guest key until key-up, even if Alt was released
+      // first, another modifier went down, or the mapping changed meanwhile.
+      std::map<int, int>::iterator guestOwner =
+          gui_.guestAltKeyOwners.find(keyCode);
+      if (guestOwner != gui_.guestAltKeyOwners.end() ||
+          gui_.isGuestAltKey(keyCode) ||
+          (isKeyPress && (!functionOwner || *functionOwner == 0) &&
+           gui_.guestAltChord())) {
+        int guestKey = -1;
+        if (guestOwner != gui_.guestAltKeyOwners.end()) {
+          if (!isKeyPress) {
+            guestKey = guestOwner->second;
+            gui_.guestAltKeyOwners.erase(guestOwner);
+          }
+        }
+        else if (isKeyPress) {
+          guestKey = gui_.config.convertKeyCode(keyCode);
+          gui_.guestAltKeyOwners[keyCode] = guestKey;
+        }
+        if (guestKey >= 0) {
+          try {
+            gui_.vmThread.setKeyboardState(uint8_t(guestKey), isKeyPress);
+          }
+          catch (std::exception& e) {
+            gui_.errorMessage(e.what());
+          }
+        }
+        return 1;
+      }
+
       if (functionOwner) {
         if (!isKeyPress) {
           const int owner = *functionOwner;
@@ -4041,6 +4178,9 @@ int Ep128EmuGUI::handleFLTKEvent(void *userData, int event)
     }
     return 1;
   case FL_SHORTCUT:
+    if (gui_.isGuestAltKey(Fl::event_key()) || gui_.guestAltChord() ||
+        gui_.guestAltKeyOwners.count(Fl::event_key()) != 0)
+      return 1;
     // A repeat may also reach the menu shortcut path. An already-owned
     // function key must not activate another host action here.
     if (Fl::event_key() >= FL_F + 9 && Fl::event_key() <= FL_F + 12 &&
@@ -4093,6 +4233,8 @@ bool Ep128EmuGUI::lockVMThread(size_t t)
 #else
   const uintptr_t callerThreadID=uintptr_t(pthread_self());
 #endif
+  // The 1541 breakpoint callback owns the stopped clock until debugger release.
+  if(cbm1541Debugger && cbm1541Debugger->stopped())return false;
   // The guest-owned native chooser cannot acknowledge the GUI's VM lock.
   if(guestFileIOPickerActive.load(std::memory_order_acquire) &&
      callerThreadID==mainThreadID) {
@@ -4263,17 +4405,7 @@ void Ep128EmuGUI::loadConfigFile(const std::string& fileName, bool addRecent)
   }
 #endif
 #ifdef WIN32
-  // Only the historically recognized retired paths may be rebased here.
-  // Never rewrite an external/selected configuration file on disk.
-  const std::string currentRoot=Ep128EmuWinTrial::programDirectory();
-  if (!currentRoot.empty()) {
-    for (size_t i=0;i<68;++i) {
-      const std::string oldPath=config.memory.rom[i].file;
-      config.memory.rom[i].file=Ep128EmuWinTrial::relocateMissing(oldPath,currentRoot);
-      if (config.memory.rom[i].file!=oldPath)
-        config.memoryConfigurationChanged=true;
-    }
-  }
+  // Preserve the selected configuration's explicit ROM paths.
   bool missingSystemROM=false;
   for (size_t i=0;i<68;++i) {
     if (!config.memory.rom[i].file.empty() &&
@@ -4832,6 +4964,8 @@ void Ep128EmuGUI::restoreArchiveAutoRunSpeed()
     // suppresses relay playback when not at 100%; bypassing this filter at
     // other speeds could leave a stale zero-delay setting at the first header.
     ep.setTapeRelayReleaseDelayMs(100U);
+    applyFloppyStepSoundLocked();
+    applyTapeRelaySoundLocked();
     unlockVMThread();
   }
 }
@@ -5045,6 +5179,8 @@ void Ep128EmuGUI::startArchiveAutoRun(const std::string& programFile)
   vmThread.setSpeedPercentage(0);
   if (typeid(vm) == typeid(Ep128::Ep128VM) && lockVMThread()) {
     static_cast<Ep128::Ep128VM&>(vm).setTapeMotorSpinUpDelayMs(0U);
+    static_cast<Ep128::Ep128VM&>(vm).setFloppyStepSoundEnabled(false);
+    static_cast<Ep128::Ep128VM&>(vm).setTapeQuietRelaySoundEnabled(false);
     unlockVMThread();
   }
   vmThread.pause(false);
@@ -5513,6 +5649,8 @@ void Ep128EmuGUI::applyEmulatorConfiguration(bool updateWindowFlag_)
       if (typeid(vm) == typeid(Ep128::Ep128VM))
         // Mechanical click filtering must never alter real motor timing.
         static_cast<Ep128::Ep128VM&>(vm).setTapeRelayReleaseDelayMs(100U);
+      applyFloppyStepSoundLocked();
+      applyTapeRelaySoundLocked();
       memoryConfigurationApplied = memoryConfigurationChanged_;
       {
         Ep128Emu::VideoDisplay::DisplayParameters dp(display.getDisplayParameters());
@@ -6082,8 +6220,10 @@ static void ep128emuSetMenuItemEnabled(Fl_Menu_Bar *bar,
 
 void Ep128EmuGUI::updateMenu()
 {
+  const Fl_Menu_Item *printerFastItem=mainMenuBar->find_item("Machine/Printer/Fast printing");
+  if(printerFastItem){Fl_Menu_Item* item=const_cast<Fl_Menu_Item*>(printerFastItem);if(escpPrinterFast)item->set();else item->clear();}
   const Fl_Menu_Item *printerSoundItem =
-      mainMenuBar->find_item("Options/Sound/CBM-MFT printer sound");
+      mainMenuBar->find_item("Options/Sound/Printer sound (CBM-MFT and Epson)");
   if (printerSoundItem) {
     Fl_Menu_Item *item=const_cast<Fl_Menu_Item *>(printerSoundItem);
     if (cbmPrinterSoundEnabled) item->set();
@@ -6149,8 +6289,26 @@ void Ep128EmuGUI::updateMenu()
       printerOutputFormat == 1
           ? "Machine/Printer/Output extension/RAW (.raw)"
           : "Machine/Printer/Output extension/Text (.txt)");
-  if (formatItem)
+  if (formatItem && printerOutputFormat!=2)
     const_cast<Fl_Menu_Item *>(formatItem)->setonly();
+  if (printerOutputFormat==2) {
+    const char* paths[]={"Machine/Printer/Output extension/Text (.txt)", "Machine/Printer/Output extension/RAW (.raw)"};
+    for(unsigned i=0;i<2;++i){
+      const Fl_Menu_Item* m=mainMenuBar->find_item(paths[i]);if(m)const_cast<Fl_Menu_Item*>(m)->clear();
+    }
+  }
+  if(const Fl_Menu_Item* m=mainMenuBar->find_item("Machine/Printer/New file on next print")){
+    if(printerOutputFormat==2)const_cast<Fl_Menu_Item*>(m)->deactivate();else const_cast<Fl_Menu_Item*>(m)->activate();
+  }
+  if(typeid(vm)==typeid(Ep128::Ep128VM)){
+    const char* paths[]={"Options/Disk/Head step timing/Fast (legacy)",
+      "Options/Disk/Head step timing/WD1770","Options/Disk/Head step timing/WD1772"};
+    const Fl_Menu_Item* timing=mainMenuBar->find_item(paths[floppyStepTimingModel>=0&&floppyStepTimingModel<=2?floppyStepTimingModel:0]);
+    if(timing)const_cast<Fl_Menu_Item*>(timing)->setonly();
+    const Fl_Menu_Item* sound=mainMenuBar->find_item("Options/Sound/Floppy step click (timed mode)");
+    if(sound){if(floppyStepSoundEnabled)const_cast<Fl_Menu_Item*>(sound)->set();
+      else const_cast<Fl_Menu_Item*>(sound)->clear();}
+  }
   const Fl_Menu_Item *relaySoundItem =
       mainMenuBar->find_item("Options/Sound/Tape remote relay click");
   if (relaySoundItem) {
@@ -6292,6 +6450,8 @@ void Ep128EmuGUI::fltkCheckCallback(void *userData)
 static std::string ep128emuDefaultScreenshotFolder()
 {
 #ifdef WIN32
+  const std::string known = ep128emuFFUTF8(Ep128EmuWinScreenshot::picturesFolder());
+  if (!known.empty()) return known;
   const wchar_t *home = _wgetenv(L"USERPROFILE");
   if (!home || !*home) return std::string();
   std::wstring pictures(home);
@@ -7377,7 +7537,7 @@ std::string Ep128EmuGUI::restoreRememberedZXMedia(unsigned f,const std::vector<u
   if(f==0) {speccyDOSMountedSDDPath.clear();speccyDOSWriteProtect=false;}
   else betaDiskWriteProtect=false;
   if(!Ep128EmuZXRemount::compatibleROM(saved,f,c09ActiveROMHash)) return warnings;
-  const bool betaRW=f==1 && Ep128EmuBetaTrial::writableROMApproved(rom);
+  const bool betaRW=f==1 && Ep128EmuBetaMedia::writableROMApproved(rom);
   for(unsigned n=0;n<4;++n) {
     if(!Ep128EmuZXRemount::restore(saved.slots[n],f,n,sp,bd,betaRW,paths,warnings)) continue;
     paths[n]=saved.slots[n].path;
@@ -7850,14 +8010,14 @@ void Ep128EmuGUI::menuCallback_Machine_SpeccyDOSBundled1770(Fl_Widget *o,void *v
 {
   (void)o;
   Ep128EmuGUI& g=*(reinterpret_cast<Ep128EmuGUI *>(v));
-  try {g.enableSpeccyDOSROM(Ep128EmuSpeccyTrial::readBundledROM(false));}
+  try {g.enableSpeccyDOSROM(Ep128EmuSpeccyMedia::readBundledROM(false));}
   catch (std::exception& e) {g.errorMessage(e.what());}
 }
 void Ep128EmuGUI::menuCallback_Machine_SpeccyDOSBundled1772(Fl_Widget *o,void *v)
 {
   (void)o;
   Ep128EmuGUI& g=*(reinterpret_cast<Ep128EmuGUI *>(v));
-  try {g.enableSpeccyDOSROM(Ep128EmuSpeccyTrial::readBundledROM(true));}
+  try {g.enableSpeccyDOSROM(Ep128EmuSpeccyMedia::readBundledROM(true));}
   catch (std::exception& e) {g.errorMessage(e.what());}
 }
 
@@ -7870,7 +8030,7 @@ void Ep128EmuGUI::menuCallback_Machine_SpeccyDOSROM(Fl_Widget *o, void *v)
     if (!g.browseFile(path, g.romImageDirectory, "ROM files\t*.rom",
                       Fl_Native_File_Chooser::BROWSE_FILE,
                       "Select original SpeccyDOS 8K firmware ROM")) return;
-    g.enableSpeccyDOSROM(Ep128EmuSpeccyTrial::readROM(path));
+    g.enableSpeccyDOSROM(Ep128EmuSpeccyMedia::readROM(path));
   }
   catch (std::exception& e) {g.errorMessage(e.what());}
 }
@@ -8031,21 +8191,21 @@ void Ep128EmuGUI::menuCallback_Machine_BetaDiskBundled503(Fl_Widget *o, void *v)
 {
   (void)o;
   Ep128EmuGUI& g=*(reinterpret_cast<Ep128EmuGUI *>(v));
-  try {g.enableBetaDiskROM(Ep128EmuBetaTrial::readBundledROM(503));}
+  try {g.enableBetaDiskROM(Ep128EmuBetaMedia::readBundledROM(503));}
   catch (std::exception& e) {g.errorMessage(e.what());}
 }
 void Ep128EmuGUI::menuCallback_Machine_BetaDiskBundled504(Fl_Widget *o, void *v)
 {
   (void)o;
   Ep128EmuGUI& g=*(reinterpret_cast<Ep128EmuGUI *>(v));
-  try {g.enableBetaDiskROM(Ep128EmuBetaTrial::readBundledROM(504));}
+  try {g.enableBetaDiskROM(Ep128EmuBetaMedia::readBundledROM(504));}
   catch (std::exception& e) {g.errorMessage(e.what());}
 }
 void Ep128EmuGUI::menuCallback_Machine_BetaDiskBundled604(Fl_Widget *o, void *v)
 {
   (void)o;
   Ep128EmuGUI& g=*(reinterpret_cast<Ep128EmuGUI *>(v));
-  try {g.enableBetaDiskROM(Ep128EmuBetaTrial::readBundledROM(604));}
+  try {g.enableBetaDiskROM(Ep128EmuBetaMedia::readBundledROM(604));}
   catch (std::exception& e) {g.errorMessage(e.what());}
 }
 
@@ -8058,7 +8218,7 @@ void Ep128EmuGUI::menuCallback_Machine_BetaDiskROM(Fl_Widget *o, void *v)
     if (!g.browseFile(path,g.romImageDirectory,"Raw ROM files\t*.rom",
                       Fl_Native_File_Chooser::BROWSE_FILE,
                       "Select original Beta Disk/TR-DOS 16K raw ROM")) return;
-    g.enableBetaDiskROM(Ep128EmuBetaTrial::readROM(path));
+    g.enableBetaDiskROM(Ep128EmuBetaMedia::readROM(path));
   }
   catch (std::exception& e) {g.errorMessage(e.what());}
 }
@@ -8199,15 +8359,15 @@ void Ep128EmuGUI::betaDOSInputCallback(void *userData)
 void Ep128EmuGUI::betaDOSInputTick()
 {
   if(betaDOSInputStep<0)return;
-  if(size_t(betaDOSInputStep)>=Ep128EmuBetaTrial::enterDOSKeyCount) {
+  if(size_t(betaDOSInputStep)>=Ep128EmuBetaMedia::enterDOSKeyCount) {
     betaDOSInputStep=-1;
     betaDOSInputPressed=false;
     updateMenu();
     emulatorWindow->take_focus();
     return;
   }
-  const Ep128EmuBetaTrial::GuestKey& k=
-      Ep128EmuBetaTrial::enterDOSKeys[betaDOSInputStep];
+  const Ep128EmuBetaMedia::GuestKey& k=
+      Ep128EmuBetaMedia::enterDOSKeys[betaDOSInputStep];
   if(!betaDOSInputPressed) {
     vmThread.setKeyboardState(k.first,true);
     if(k.second!=255)vmThread.setKeyboardState(k.second,true);
@@ -8241,12 +8401,12 @@ void Ep128EmuGUI::menuCallback_Machine_BetaDiskTRD(Fl_Widget *o, void *v)
       ZX128::BetaDiskBus* beta=zx.getBetaDiskForTesting();
       if (!beta || beta->isDiskMounted())
         throw std::runtime_error("Beta Disk: enable ROM and eject existing disk first");
-      const Ep128EmuBetaTrial::StagedTRD media=
-          Ep128EmuBetaTrial::inspectTRDWritableExisting(path);
+      const Ep128EmuBetaMedia::StagedTRD media=
+          Ep128EmuBetaMedia::inspectTRDWritableExisting(path);
       std::vector<uint8_t> firmware(16384U);
       for (size_t i=0;i<firmware.size();++i)
         firmware[i]=beta->readROM(uint16_t(i));
-      if (Ep128EmuBetaTrial::writableROMApproved(firmware)) {
+      if (Ep128EmuBetaMedia::writableROMApproved(firmware)) {
         try { beta->mountWritableTRD(media.path,media.tracks,media.sides); }
         catch (...) { beta->mountProtectedExisting(media.path,media.tracks,media.sides); }
       }
@@ -8310,7 +8470,7 @@ void Ep128EmuGUI::menuCallback_Machine_BetaDiskEject(Fl_Widget *o, void *v)
     }
     catch (...) {g.unlockVMThread();throw;}
     g.unlockVMThread();
-    Ep128EmuBetaTrial::removeTemporary(g.betaDiskTemporaryDiskFile);
+    Ep128EmuBetaMedia::removeTemporary(g.betaDiskTemporaryDiskFile);
     g.betaDiskTemporaryDiskFile.clear();
     g.c09BetaImagePath[0].clear();
     g.updateMenu();
@@ -8344,7 +8504,7 @@ void Ep128EmuGUI::menuCallback_Machine_BetaDiskDisable(Fl_Widget *o, void *v)
     catch (...) {g.unlockVMThread();throw;}
     g.unlockVMThread();
     ++c09ZXDiskControllerGeneration;
-    Ep128EmuBetaTrial::removeTemporary(g.betaDiskTemporaryDiskFile);
+    Ep128EmuBetaMedia::removeTemporary(g.betaDiskTemporaryDiskFile);
     g.betaDiskTemporaryDiskFile.clear();
     for (unsigned n=0;n<4;++n) g.c09BetaImagePath[n].clear();
     g.c09ActiveROMHash.clear();
@@ -8462,6 +8622,10 @@ void Ep128EmuGUI::closePrinterOutputFile()
 
 void Ep128EmuGUI::pollPrinterOutput()
 {
+  if (printerOutputFormat==2) {
+    try { drainEscpPrinter(); } catch (...) { /* queued/pending bytes retained */ }
+    return;
+  }
   // On a machine restart the old Enterprise GUI is still processing FLTK
   // callbacks after VMThread::quit(false), including nested error dialogs.
   // Do not poll its printer once teardown has started.
@@ -8573,11 +8737,135 @@ void Ep128EmuGUI::setPrinterOutputFormat(int fmt)
 {
   if (printerOutputFormat == fmt)
     return;
+  if (printerOutputFormat==2) {
+    try{if(!drainEscpPrinter()){errorMessage("Printer busy; output format unchanged.");return;}}catch(...){errorMessage("Printer data retained; output format unchanged.");return;}
+  }
   if (printerOutputFile)
     pollPrinterOutput();   // flush the old file before switching formats
   closePrinterOutputFile();
   printerOutputFormat = fmt;
   updateMenu();
+}
+
+// Keep the parallel and IEC streams independent, but use the same paper,
+// preview and export engine. Only the transport drain holds the VM lock.
+bool Ep128EmuGUI::drainEscpPrinter()
+{
+  if(exitFlag || nativePickerGate.busy() ||
+     guestFileIOPickerActive.load(std::memory_order_acquire) ||
+     typeid(vm)!=typeid(Ep128::Ep128VM)) return false;
+  escpPrinterSpool.setParallelMechanical(!escpPrinterFast);
+  if(!escpPrinterPending.empty()){
+    escpPrinterSpool.appendParallel(escpPrinterPending,escpPrinterRejected);
+    escpPrinterPending.clear();escpPrinterLastCommitted=escpPrinterRejected;
+  }
+  if(printerOutputFormat==2 && printerCaptureEnabled){
+    if(vmThread.lock(10)!=0)return false;
+    try{
+      Ep128::Ep128VM& ep=static_cast<Ep128::Ep128VM&>(vm);
+      ep.drainPrinterOutput(escpPrinterPending);
+      const uint64_t total=ep.getPrinterOverflowCount();
+      escpPrinterRejected+=total>=printerOverflowReported?total-printerOverflowReported:total;
+      printerOverflowReported=total;
+    }catch(...){unlockVMThread();throw;}
+    unlockVMThread();
+    if(!escpPrinterPending.empty()||escpPrinterRejected!=escpPrinterLastCommitted){
+      escpPrinterSpool.appendParallel(escpPrinterPending,escpPrinterRejected);
+      escpPrinterPending.clear();escpPrinterLastCommitted=escpPrinterRejected;
+    }
+  }
+  if(escpPrinterPreview && escpPrinterPreview->shown())escpPrinterPreview->refresh();
+  return true;
+}
+
+void Ep128EmuGUI::showEscpPrinterPreview()
+{
+  if(typeid(vm)!=typeid(Ep128::Ep128VM))return;
+  try {
+    if(!cbmMftEnabled){
+      setPrinterOutputFormat(2);
+      if(printerOutputFormat!=2)return;
+      if(!printerCaptureEnabled){
+        if(!lockVMThread())return;
+        static_cast<Ep128::Ep128VM&>(vm).setPrinterCaptureEnabled(true);
+        unlockVMThread();printerCaptureEnabled=true;printerCaptureOptInVersion=1;
+      }
+    }
+    if(!drainEscpPrinter())throw std::runtime_error("Printer busy; try again.");
+    if(!escpPrinterPreview){
+      Fl_Group* previous=Fl_Group::current();Fl_Group::current(0);
+      struct Actions {
+        static void raw(void* owner){static_cast<Ep128EmuGUI*>(owner)->saveEscpPrinterRaw();}
+        static void newPaper(void* owner){static_cast<Ep128EmuGUI*>(owner)->newEscpPrinterPaper();}
+        static bool drain(void* owner){return static_cast<Ep128EmuGUI*>(owner)->drainEscpPrinter();}
+        static std::FILE* choose(void* owner){
+          Ep128EmuGUI& g=*static_cast<Ep128EmuGUI*>(owner);
+          std::string name="ep128-printer.pdf";
+          if(!g.browseFile(name,g.printerOutputDirectory,"PDF document	*.pdf",Fl_Native_File_Chooser::BROWSE_SAVE_FILE,"Save printer preview PDF (new file)"))return 0;
+          std::FILE* f=Ep128Emu::fileOpen(name.c_str(),"wbx");
+          if(!f)throw std::runtime_error("Cannot create a new PDF file; choose a different name");
+          return f;
+        }
+      };
+      try{escpPrinterPreview=new CbmPrinterPreviewWindow(escpPrinterSpool,Actions::choose,this,Actions::raw,Actions::newPaper,Actions::drain,true);}
+      catch(...){Fl_Group::current(previous);throw;}
+      Fl_Group::current(previous);positionAuxiliaryWindow(escpPrinterPreview);
+    }
+    escpPrinterPreview->refresh();escpPrinterPreview->show();updateMenu();
+    if(cbmMftEnabled) errorMessage("CBM-MFT uses the Enterprise parallel port. Disable CBM-MFT to capture standard PRINTER: output.");
+  }catch(const std::exception& e){errorMessage(e.what());}
+}
+
+void Ep128EmuGUI::closeEscpPrinterPreview()
+{
+  if(escpPrinterPreview){escpPrinterPreview->hide();delete escpPrinterPreview;escpPrinterPreview=0;}
+}
+
+void Ep128EmuGUI::saveEscpPrinterRaw()
+{
+  try{
+    if(!drainEscpPrinter())throw std::runtime_error("Printer busy; raw data retained.");
+    const std::string bytes=escpPrinterSpool.bytes();if(bytes.empty())return;
+    std::string name="ep128-printer.raw";
+    if(!browseFile(name,printerOutputDirectory,"RAW printer bytes	*.raw",Fl_Native_File_Chooser::BROWSE_SAVE_FILE,"Save printer raw output (new file)"))return;
+    std::FILE* f=Ep128Emu::fileOpen(name.c_str(),"wbx");
+    if(!f)throw std::runtime_error("Cannot create a new RAW file; choose a different name.");
+    bool wrote=std::fwrite(bytes.data(),1,bytes.size(),f)==bytes.size();bool closed=std::fclose(f)==0;
+    if(!wrote||!closed)throw std::runtime_error("Printer export failed; partial file may remain. Raw data retained.");
+  }catch(const std::exception& e){errorMessage(e.what());}
+}
+
+void Ep128EmuGUI::newEscpPrinterPaper()
+{
+  try{
+    if(!drainEscpPrinter())throw std::runtime_error("Printer busy; paper retained.");
+    const size_t count=escpPrinterSpool.records().size();
+    const uint64_t rejected=escpPrinterSpool.overflow(),revision=escpPrinterSpool.revision();
+    if(!count&&!rejected)return;
+    if(fl_choice("Finish the guest print job and save any output you need first. Discard the current document and start new paper?","Cancel","New paper",0)!=1)return;
+    if(!drainEscpPrinter()||escpPrinterSpool.records().size()!=count||escpPrinterSpool.overflow()!=rejected||escpPrinterSpool.revision()!=revision)
+      throw std::runtime_error("Printer output changed; paper retained.");
+    escpPrinterSpool.newPaper();if(escpPrinterPreview)escpPrinterPreview->refresh();
+  }catch(const std::exception& e){errorMessage(e.what());}
+}
+
+void Ep128EmuGUI::menuCallback_Machine_PrinterFast(Fl_Widget *,void* v)
+{
+  Ep128EmuGUI& g=*static_cast<Ep128EmuGUI*>(v);
+  const Fl_Menu_Item* m=g.mainMenuBar->find_item("Machine/Printer/Fast printing");
+  g.escpPrinterFast=m&&m->value()!=0;
+  if(g.escpPrinterSpool.parallelMechanical()==g.escpPrinterFast){
+    updateCbmPrinterAudio(false);
+    printerSoundRoute=CbmPrinterSound::PrinterSoundRoute();
+    g.escpPrinterSpool.setParallelMechanical(!g.escpPrinterFast);
+    if(g.escpPrinterPreview&&g.escpPrinterPreview->shown())g.escpPrinterPreview->refresh();
+  }
+  g.updateMenu();
+}
+
+void Ep128EmuGUI::menuCallback_Machine_PrinterPreview(Fl_Widget *,void* v)
+{
+  static_cast<Ep128EmuGUI*>(v)->showEscpPrinterPreview();
 }
 
 void Ep128EmuGUI::menuCallback_Machine_PrinterFormatText(Fl_Widget *, void *v)
@@ -8596,6 +8884,10 @@ void Ep128EmuGUI::menuCallback_Machine_PrinterCapture(Fl_Widget *, void *v)
   const Fl_Menu_Item *m =
       gui_.mainMenuBar->find_item("Machine/Printer/Capture printer output");
   const bool enable = (m && m->value() != 0);
+  if (!enable && gui_.printerOutputFormat==2) {
+    try { if(!gui_.drainEscpPrinter()) {gui_.updateMenu();return;} }
+    catch (...) {gui_.updateMenu();gui_.errorMessage("Printer is busy; capture unchanged.");return;}
+  }
   if (!enable)
     gui_.closePrinterOutputFile();
   gui_.printerCaptureEnabled = enable;
@@ -9283,6 +9575,8 @@ void Ep128EmuGUI::menuCallback_Machine_TwoDFX(Fl_Widget *o, void *v)
   }
   gui_.unlockVMThread();
   gui_.a02Enabled = requested;
+  gui_.a02ProfileEnabled = requested;
+  gui_.a02StartupDemoOverride = false;
   gui_.a02EngineActive = false;  // physical green LED starts dark
   gui_.a02DebugLastStatus = -1;
   gui_.updateA02DebugPanel();
@@ -9322,7 +9616,7 @@ void Ep128EmuGUI::menuCallback_CbmMftQuickLoad(Fl_Widget *, void *v)
   catch (const std::exception& e) { g.errorMessage(e.what()); }
 }
 
-//       only the VM owns IEC hardware. Commit GUI preferences only after
+// Only the VM owns IEC hardware. Commit GUI preferences only after
 // successful VM operations. No disk or ROM is opened writable.
 static std::vector<uint8_t> readCbmMftROM(const std::string& path)
 {
@@ -9352,7 +9646,7 @@ void Ep128EmuGUI::syncCbmMftColdReset(uint32_t publishedEpoch)
   const bool enabled = ep.getCbmMFTEnabled();
   unlockVMThread();
   if (cbmMftEnabled != enabled) {
-    cbmMftEnabled = enabled;
+    cbmMftEnabled = cbmMftProfileEnabled = enabled;
     if (!enabled) cbmQuickLoadPending = 0U;
     if (machineConfigWindow && machineConfigWindow->shown()) machineConfigWindow->updateCbmMftControls();
     if (diskConfigWindow && diskConfigWindow->shown()) diskConfigWindow->updateCbmMftControls();
@@ -9438,33 +9732,42 @@ void Ep128EmuGUI::pollCbmMftPrinter()
 }
 
 // FLTK menus run their own Fl::wait() loop. Keep the sole printer service
-// owner in that event loop too, without re-entering updateDisplay or locking VM.
+// owner in that event loop too, without re-entering updateDisplay or invoking
+// any modal chooser. ESC/P takes only its existing bounded 10 ms VM lock.
 void Ep128EmuGUI::cbmPrinterServiceTimeout(void* userData)
 {
   Ep128EmuGUI& g=*static_cast<Ep128EmuGUI*>(userData);
   if(g.exitFlag || typeid(g.vm)!=typeid(Ep128::Ep128VM)) return;
-  if(!g.nativePickerGate.busy() &&
-      !g.guestFileIOPickerActive.load(std::memory_order_acquire) &&
-      (g.cbmPrinterSoundEnabled || g.cbmPrinterSpool.hasStaging() ||
-       static_cast<Ep128::Ep128VM&>(g.vm).hasCbmMFTPrinterPending())) {
-    Ep128Emu::VMThread::VMThreadStatus vmThreadStatus(g.vmThread);
-    if(vmThreadStatus.threadStatus!=0) { updateCbmPrinterAudio(false); return; }
-    const bool printerSoundAllowed=g.cbmPrinterSoundEnabled &&
-        g.cbmMftEnabled && g.cbmMftPrinterEnabled &&
-        g.config.vm.speedPercentage==100U && !g.archiveAutoRunSpeedOverrideActive &&
-        !vmThreadStatus.isPaused && !vmThreadStatus.isPlayingDemo;
-    try {
+  const bool fenced=g.nativePickerGate.busy() ||
+      g.guestFileIOPickerActive.load(std::memory_order_acquire);
+  Ep128Emu::VMThread::VMThreadStatus vmThreadStatus(g.vmThread);
+  if(vmThreadStatus.threadStatus!=0) { updateCbmPrinterAudio(false); return; }
+  const CbmPrinterSound::PrinterSource source=CbmPrinterSound::selectSource(
+      g.cbmPrinterSoundEnabled&&!fenced,g.cbmMftEnabled,g.cbmMftPrinterEnabled,
+      g.printerCaptureEnabled,g.printerOutputFormat);
+  const bool printerSoundAllowed=g.config.vm.speedPercentage==100U &&
+      !g.archiveAutoRunSpeedOverrideActive &&
+      !vmThreadStatus.isPaused && !vmThreadStatus.isPlayingDemo;
+  try {
+    if(!fenced && (g.cbmPrinterSoundEnabled || g.cbmPrinterSpool.hasStaging() ||
+       static_cast<Ep128::Ep128VM&>(g.vm).hasCbmMFTPrinterPending()))
       g.pollCbmMftPrinter();
-      CbmPrinterSound::MotionBatch motion;
-      g.cbmPrinterSpool.soundActivity(g.cbmPrinterSoundEnabled,printerSoundAllowed,0,&motion);
-      size_t shown=g.cbmPrinterSpool.previewLimit();
-      const bool animate=printerSoundAllowed&&g.cbmPrinterSpool.presentationReady();
-      if(shown==CbmPrinterSpool::unlimitedPreview())shown=g.cbmPrinterSpool.interpretedMarks();
-      const bool busy=g.cbmPrinterSoundEnabled&&updateCbmPrinterAudio(animate,&motion,&shown);
-      if(g.cbmPrinterSpool.setPreviewLimit(animate?(busy?shown:g.cbmPrinterSpool.interpretedMarks()):CbmPrinterSpool::unlimitedPreview()))
-        g.refreshCbmMftPrinterPreview();
-    } catch (...) { /* retain raw spool and retry; never enter a modal dialog */ }
-  }
+    // A native FLTK menu blocks updateDisplay; keep draining parallel
+    // capture here even with sound disabled. Never invoke the text/RAW
+    // file chooser from a timer. Explicit export/format transitions still
+    // flush synchronously through their existing drainEscpPrinter boundary.
+    if(!fenced && g.printerOutputFormat==2 &&
+       (g.printerCaptureEnabled || !g.escpPrinterPending.empty() ||
+        g.escpPrinterRejected!=g.escpPrinterLastCommitted))
+      g.drainEscpPrinter();
+    CbmPrinterSound::MotionBatch pacedMotion;
+    using namespace std::chrono;
+    const double now=duration<double>(steady_clock::now().time_since_epoch()).count();
+    if(g.escpPrinterSpool.advanceParallel(now,!fenced,&pacedMotion)&&g.escpPrinterPreview&&g.escpPrinterPreview->shown())g.escpPrinterPreview->refresh();
+    if(printerSoundRoute.tick(g.cbmPrinterSpool,g.escpPrinterSpool,source,
+                              printerSoundAllowed,updateCbmPrinterAudio,g.escpPrinterSpool.parallelMechanical()?&pacedMotion:nullptr))
+      g.refreshCbmMftPrinterPreview();
+  } catch (...) { /* retain raw spool and retry; never enter a modal dialog */ }
   // Re-arm only after finishing, so nested waits cannot re-enter this owner.
   if(!g.exitFlag) Fl::add_timeout(0.025,&cbmPrinterServiceTimeout,userData);
 }
@@ -9567,7 +9870,7 @@ void Ep128EmuGUI::applyCbmMftEnabled(bool enabled)
     vmThread.clearRewindHistoryLocked();
   } catch (...) { unlockVMThread(); throw; }
   unlockVMThread();
-  cbmMftEnabled = enabled;
+  cbmMftEnabled = cbmMftProfileEnabled = enabled;
 }
 
 void Ep128EmuGUI::menuCallback_CbmMftEnable(Fl_Widget *, void *v)
@@ -9867,28 +10170,76 @@ void Ep128EmuGUI::menuCallback_Options_InformationDialogs(Fl_Widget *o, void *v)
   gui_.updateMenu();
 }
 
+void Ep128EmuGUI::applyFloppyStepSoundLocked()
+{
+  if(typeid(vm)==typeid(Ep128::Ep128VM))
+    static_cast<Ep128::Ep128VM&>(vm).setFloppyStepSoundEnabled(
+      floppyStepSoundEnabled&&config.vm.speedPercentage==100U&&
+      !archiveAutoRunSpeedOverrideActive);
+}
+
+void Ep128EmuGUI::applyTapeRelaySoundLocked()
+{
+  if(typeid(vm)==typeid(Ep128::Ep128VM))
+    static_cast<Ep128::Ep128VM&>(vm).setTapeQuietRelaySoundEnabled(
+      tapeRelayClickEnabled && config.vm.speedPercentage==100U &&
+      !archiveAutoRunSpeedOverrideActive);
+}
+
+void Ep128EmuGUI::setFloppyStepTimingModel(int mode)
+{
+  if(typeid(vm)!=typeid(Ep128::Ep128VM)||mode<0||mode>2||mode==floppyStepTimingModel)return;
+  if(!lockVMThread()){updateMenu();return;}
+  const bool ok=static_cast<Ep128::Ep128VM&>(vm).setFloppyStepTimingModel(unsigned(mode));
+  if(ok){floppyStepTimingModel=mode;vmThread.clearRewindHistory();}
+  unlockVMThread();updateMenu();
+  if(!ok)errorMessage("Floppy drive is busy; timing unchanged.");
+}
+
+void Ep128EmuGUI::menuCallback_Options_FloppyTimingFast(Fl_Widget*,void* v)
+{static_cast<Ep128EmuGUI*>(v)->setFloppyStepTimingModel(0);}
+void Ep128EmuGUI::menuCallback_Options_FloppyTiming1770(Fl_Widget*,void* v)
+{static_cast<Ep128EmuGUI*>(v)->setFloppyStepTimingModel(1);}
+void Ep128EmuGUI::menuCallback_Options_FloppyTiming1772(Fl_Widget*,void* v)
+{static_cast<Ep128EmuGUI*>(v)->setFloppyStepTimingModel(2);}
+void Ep128EmuGUI::menuCallback_Options_FloppyStepSound(Fl_Widget*,void* v)
+{
+  Ep128EmuGUI& g=*static_cast<Ep128EmuGUI*>(v);
+  const Fl_Menu_Item* item=g.mainMenuBar->find_item("Options/Sound/Floppy step click (timed mode)");
+  if(!g.lockVMThread()){g.updateMenu();return;}
+  g.floppyStepSoundEnabled=item&&item->value();
+  g.applyFloppyStepSoundLocked();
+  g.unlockVMThread();g.updateMenu();
+}
+
 void Ep128EmuGUI::menuCallback_Options_TapeRelayClick(Fl_Widget *o, void *v)
 {
   (void) o;
   Ep128EmuGUI& gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
   const Fl_Menu_Item *m =
       gui_.mainMenuBar->find_item("Options/Sound/Tape remote relay click");
+  if(!gui_.lockVMThread()){gui_.updateMenu();return;}
   gui_.tapeRelayClickEnabled = (m && m->value() != 0);
+  gui_.applyTapeRelaySoundLocked();
+  gui_.unlockVMThread();
+  gui_.updateMenu();
 }
 
 void Ep128EmuGUI::menuCallback_Options_CbmPrinterSound(Fl_Widget *o, void *v)
 {
   (void)o;
   Ep128EmuGUI& g=*static_cast<Ep128EmuGUI*>(v);
-  const Fl_Menu_Item *m=g.mainMenuBar->find_item("Options/Sound/CBM-MFT printer sound");
+  const Fl_Menu_Item *m=g.mainMenuBar->find_item("Options/Sound/Printer sound (CBM-MFT and Epson)");
   g.cbmPrinterSoundEnabled=(m && m->value()!=0);
   if(g.cbmPrinterSoundEnabled && !prepareCbmPrinterAudio()){
     g.cbmPrinterSoundEnabled=false;
     g.updateMenu();
-    g.errorMessage("CBM-MFT: cannot open printer sound output device");
+    g.errorMessage("Cannot open printer sound output device");
   }
   if(!g.cbmPrinterSoundEnabled){
     g.cbmPrinterSpool.soundActivity(false,false);
+    g.escpPrinterSpool.soundActivity(false,false);
+    printerSoundRoute=CbmPrinterSound::PrinterSoundRoute();
     cbmPrinterAudio.close();
     if(g.cbmPrinterSpool.setPreviewLimit(CbmPrinterSpool::unlimitedPreview()))g.refreshCbmMftPrinterPreview();
   }
@@ -10398,6 +10749,10 @@ void Ep128EmuGUI::menuCallback_Debug_OpenDebugger(Fl_Widget *o, void *v)
 {
   (void) o;
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
+  if(gui_.cbm1541Debugger && gui_.cbm1541Debugger->active()){
+    gui_.errorMessage("Close the 1541 debugger before opening the main debugger");
+    return;
+  }
   if (!gui_.debugWindow->active()) {
     if (gui_.debugWindowShowFlag)
       return;
@@ -10406,6 +10761,25 @@ void Ep128EmuGUI::menuCallback_Debug_OpenDebugger(Fl_Widget *o, void *v)
     gui_.debugWindowOpenFlag = true;
   }
   gui_.debugWindow->show();
+}
+
+void Ep128EmuGUI::menuCallback_Debug_Cbm1541(Fl_Widget*,void* v)
+{
+  auto& g=*static_cast<Ep128EmuGUI*>(v);
+  if(g.debugWindow->active()||g.debugWindowShowFlag){
+    g.errorMessage("Close the main debugger before opening the 1541 debugger");return;
+  }
+  if(!g.cbmMftEnabled){g.errorMessage("Enable Enterprise CBM-MFT first");return;}
+  if(!g.cbm1541Debugger)g.cbm1541Debugger=new Cbm1541DebuggerWindow(g);
+  g.cbm1541Debugger->open();
+}
+void Ep128EmuGUI::shutdownCbm1541Debugger()
+{
+  if(cbm1541Debugger)cbm1541Debugger->shutdown();
+}
+void Ep128EmuGUI::destroyCbm1541Debugger()
+{
+  delete cbm1541Debugger;cbm1541Debugger=nullptr;
 }
 
 void Ep128EmuGUI::menuCallback_Help_About(Fl_Widget *o, void *v)

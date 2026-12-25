@@ -1,7 +1,7 @@
 
 
-#ifndef EP128EMU_SPECCYDOS_TRIAL_MEDIA_HPP
-#define EP128EMU_SPECCYDOS_TRIAL_MEDIA_HPP
+#ifndef EP128EMU_SPECCYDOS_MEDIA_HPP
+#define EP128EMU_SPECCYDOS_MEDIA_HPP
 #if defined(__APPLE__) || defined(__linux__)
 #include <cstdint>
 #include <cstdio>
@@ -18,7 +18,7 @@
 #include "c15_linux_host.hpp"
 #endif
 
-namespace Ep128EmuSpeccyTrial {
+namespace Ep128EmuSpeccyMedia {
 inline std::vector<uint8_t> readROM(const std::string& path) {
   std::FILE *f=std::fopen(path.c_str(),"rb");
   if (!f) throw std::runtime_error("SpeccyDOS: cannot open ROM file");
@@ -31,7 +31,7 @@ inline std::vector<uint8_t> readROM(const std::string& path) {
   return data;
 }
 // Resolve the ROM relative to the running .app, independent of CWD,
-// Downloads, Developer paths or per-user ROM preferences. ROM bytes are
+// user-specific paths or ROM preferences. ROM bytes are
 // provisioned locally in the bundle and MUST NOT be added to Git.
 #ifdef __linux__
 // Linux release layout: <root>/bin/ep128emu + <root>/SpeccyDOS/*
@@ -99,7 +99,7 @@ inline std::string stageSDDReadOnly(const std::string& source) {
   size_t n=std::fread(input.data(),1,input.size(),f);
   int err=std::ferror(f);std::fclose(f);
   if (err || n!=655360)
-    throw std::runtime_error("EF07F supports only 80 tracks x 2 sides x 16 sectors x 256 bytes SDD");
+    throw std::runtime_error("SpeccyDOS: supports only 80 tracks x 2 sides x 16 sectors x 256 bytes SDD");
 
 
   std::vector<uint8_t> clone(n);
@@ -110,7 +110,7 @@ inline std::string stageSDDReadOnly(const std::string& source) {
   const char *tmpdir=std::getenv("TMPDIR");
   std::string pattern=(tmpdir && *tmpdir ? tmpdir : "/tmp");
   if (pattern[pattern.size()-1]!='/')pattern+='/';
-  pattern+="ep128emu-ef07f-sdd-XXXXXX";
+  pattern+="ep128emu-sdd-XXXXXX";
   std::vector<char> path(pattern.begin(),pattern.end());path.push_back('\0');
   int fd=::mkstemp(path.data());
   if (fd<0) throw std::runtime_error("SpeccyDOS: cannot create private SDD copy");
@@ -125,7 +125,7 @@ inline std::string stageSDDReadOnly(const std::string& source) {
   }
   return output;
 }
-} // namespace Ep128EmuSpeccyTrial
+} // namespace Ep128EmuSpeccyMedia
 #elif defined(WIN32)
 
 
@@ -138,7 +138,7 @@ inline std::string stageSDDReadOnly(const std::string& source) {
 #include <string>
 #include <vector>
 
-namespace Ep128EmuSpeccyTrial {
+namespace Ep128EmuSpeccyMedia {
 inline std::wstring widePath(const std::string& path) {
   const int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path.c_str(),-1,0,0);
   if(n<=1) throw std::runtime_error("SpeccyDOS: invalid UTF-8 path");
@@ -216,7 +216,7 @@ inline std::string stageSDDReadOnly(const std::string& source) {
   DWORD sz=GetTempPathW(DWORD(tmp.size()),tmp.data());
   if(!sz || sz>=tmp.size()) throw std::runtime_error("SpeccyDOS: cannot locate temporary folder");
   wchar_t name[MAX_PATH]={0};
-  if(!GetTempFileNameW(tmp.data(),L"E7F",0,name)) throw std::runtime_error("SpeccyDOS: cannot reserve private SDD image");
+  if(!GetTempFileNameW(tmp.data(),L"SDD",0,name)) throw std::runtime_error("SpeccyDOS: cannot reserve private SDD image");
   const std::string path=utf8Path(name);
   HANDLE h=CreateFileW(name,GENERIC_WRITE,FILE_SHARE_READ,0,TRUNCATE_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
   if(h==INVALID_HANDLE_VALUE) {removeTemporary(path);throw std::runtime_error("SpeccyDOS: cannot open private SDD image");}
@@ -230,6 +230,6 @@ inline std::string stageSDDReadOnly(const std::string& source) {
   }
   return path;
 }
-} // namespace Ep128EmuSpeccyTrial
+} // namespace Ep128EmuSpeccyMedia
 #endif // __APPLE__ / WIN32 / __linux__
 #endif

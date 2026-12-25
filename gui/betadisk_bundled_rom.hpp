@@ -3,7 +3,7 @@
 #ifndef EP128EMU_GUI_BETADISK_BUNDLED_ROM_HPP
 #define EP128EMU_GUI_BETADISK_BUNDLED_ROM_HPP
 #if defined(__APPLE__) || defined(__linux__)
-#include "betadisk_trial_media.hpp"
+#include "betadisk_media.hpp"
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #include <CommonCrypto/CommonDigest.h>
@@ -16,7 +16,7 @@
 #include <string>
 #include <stdexcept>
 #include <vector>
-namespace Ep128EmuBetaTrial {
+namespace Ep128EmuBetaMedia {
 inline const char *bundledFileName(int variant) {
   switch(variant) {
   case 503: return "TRDOS-5.03.rom";
@@ -91,17 +91,17 @@ inline std::vector<uint8_t> readBundledROM(int variant) {
     throw std::runtime_error("Beta Disk: bundled TR-DOS ROM checksum mismatch");
   return rom;
 }
-} // namespace Ep128EmuBetaTrial
+} // namespace Ep128EmuBetaMedia
 #elif defined(WIN32)
-#include "betadisk_trial_media.hpp"
-#include "speccydos_trial_media.hpp"
+#include "betadisk_media.hpp"
+#include "speccydos_media.hpp"
 #include <windows.h>
 #include <wincrypt.h>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include <cstdio>
-namespace Ep128EmuBetaTrial {
+namespace Ep128EmuBetaMedia {
 inline const char *bundledFileName(int v) {
   switch(v){case 503:return "TRDOS-5.03.rom";case 504:return "TRDOS-5.04.rom";
             case 604:return "TRDOS-6.04.rom";default:throw std::runtime_error("Beta Disk: invalid TR-DOS preset");}
@@ -122,7 +122,7 @@ inline std::string bundledROMPath(int variant) {
   DWORD count=GetModuleFileNameW(0,executable,DWORD(sizeof(executable)/sizeof(executable[0])));
   if(!count || count>=sizeof(executable)/sizeof(executable[0]))
     throw std::runtime_error("Beta Disk: cannot locate executable");
-  return bundledROMPathFromExecutable(Ep128EmuSpeccyTrial::utf8Path(executable),variant);
+  return bundledROMPathFromExecutable(Ep128EmuSpeccyMedia::utf8Path(executable),variant);
 }
 inline std::string digestROM(const std::vector<uint8_t>& rom) {
   if(rom.size()!=16384)throw std::runtime_error("Beta Disk: firmware must be 16K");
@@ -150,10 +150,10 @@ inline std::vector<uint8_t> readBundledROM(int v) {
   if(digestROM(rom)!=bundledSHA256(v))throw std::runtime_error("Beta Disk: bundled TR-DOS SHA256 mismatch");
   return rom;
 }
-} // namespace Ep128EmuBetaTrial
+} // namespace Ep128EmuBetaMedia
 #endif // __APPLE__ || WIN32 || __linux__
 #if defined(__APPLE__) || defined(WIN32) || defined(__linux__)
-namespace Ep128EmuBetaTrial {
+namespace Ep128EmuBetaMedia {
 // Only guest-verified firmware can mount a persistent writable TRD clone.
 // Arbitrary external ROMs and the known-bad 5.04 dump remain read-only.
 inline bool writableROMApproved(const std::vector<uint8_t>& rom) {
@@ -161,6 +161,6 @@ inline bool writableROMApproved(const std::vector<uint8_t>& rom) {
   return sha==bundledSHA256(503) || sha==bundledSHA256(504) ||
          sha==bundledSHA256(604);
 }
-} // namespace Ep128EmuBetaTrial
+} // namespace Ep128EmuBetaMedia
 #endif
 #endif

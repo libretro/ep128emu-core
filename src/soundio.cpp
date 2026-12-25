@@ -845,7 +845,7 @@ namespace Ep128Emu {
 #endif
 #if defined(EP128EMU_WINPACING) && !defined(USING_OLD_PORTAUDIO_API)
     if (usingWinAudioFIFO)
-      target = "windows-kroy01-fifo";
+      target = "windows-audio-fifo";
 #endif
     switch (kind) {
     case 0: return winPerfMetrics.headline(target);

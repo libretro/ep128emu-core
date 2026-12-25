@@ -10,7 +10,7 @@
 
 // Win7 x86 callback code cannot tolerate library-level hidden atomic locks.
 static_assert(ATOMIC_INT_LOCK_FREE == 2,
-              "Kroy01 audio metrics requires lock-free 32-bit counters");
+              "Windows audio metrics requires lock-free 32-bit counters");
 
 namespace Ep128Emu {
 class WinPerfAudioMetrics {

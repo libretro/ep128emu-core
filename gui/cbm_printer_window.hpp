@@ -22,6 +22,13 @@ struct CbmPrinterCellDraw {
   CbmPrinterCellDraw(int a,int b,double s):x(a),y(b),scale(s){}
   void operator()(double a,double b,double w,double h){int l=x+int(a*scale),t=y+int(b*scale),r=x+int((a+w)*scale),d=y+int((b+h)*scale);fl_rectf(l,t,std::max(1,r-l),std::max(1,d-t));}
 };
+// Global edge rounding prevents one-pixel discontinuities between
+// neighboring full-width CP437 cells at fractional zoom.
+struct CbmPrinterJoinedCellDraw {
+  double x,y,scale;
+  CbmPrinterJoinedCellDraw(double a,double b,double s):x(a),y(b),scale(s){}
+  void operator()(double a,double b,double w,double h){int l=int(x+a*scale),t=int(y+b*scale),r=int(x+(a+w)*scale),d=int(y+(b+h)*scale);fl_rectf(l,t,std::max(1,r-l),std::max(1,d-t));}
+};
 // Decorative tractor feed only. Units are the existing 1/360 inch paper
 // coordinates; keep the printed content and its zoom transformation intact.
 inline void cbmPrinterDrawTractorMargins(int px,int py,int pw,int ph,double scale,double paperHeight){
@@ -65,26 +72,27 @@ struct CbmPrinterBitmapCoverage {
     if(!cr)cr=pw-1;if(!cb)cb=ph-1;
     cl=std::max(1,cl);ct=std::max(1,ct);cr=std::min(pw-1,cr);cb=std::min(ph-1,cb);
     rgba.clear();
-    const double halfW=2.2,halfH=2.2;
     int l=cr,t=cb,r=cl,b=ct;
     for(size_t i=first;i<end;++i){const PrinterPreview::Mark& m=marks[i];
-      if(!m.bitmap)return false;
-      if(!(m.value&127))continue;
-      l=std::min(l,std::max(cl,int(std::floor((93.0+m.x-halfW)*scale))));
-      r=std::max(r,std::min(cr,int(std::ceil((93.0+m.x+halfW)*scale))));
-      t=std::min(t,std::max(ct,int(std::floor((m.y-halfH)*scale))));
-      b=std::max(b,std::min(cb,int(std::ceil((m.y+30.0+halfH)*scale))));
+      if(!m.bitmap||m.solidRect()||m.style.color)return false;
+      if(!(m.value))continue;
+      const double halfW=m.dotWidth()/2,halfH=halfW;
+      l=std::min(l,std::max(cl,int(std::floor((m.dotX()-halfW)*scale))));
+      r=std::max(r,std::min(cr,int(std::ceil((m.dotX()+halfW)*scale))));
+      t=std::min(t,std::max(ct,int(std::floor((m.dotY()-halfH)*scale))));
+      b=std::max(b,std::min(cb,int(std::ceil((m.dotY()+(m.pins()-1)*m.pinStep()+halfH)*scale))));
     }
     x=l;y=t;w=std::max(0,r-l);h=std::max(0,b-t);
     if(!w||!h)return true;
     if(w>2048||h>2048)return false;
     try{rgba.assign(size_t(w)*size_t(h)*4,0);}catch(...){return false;}
     for(size_t i=first;i<end;++i){const PrinterPreview::Mark& m=marks[i];
-      if(!(m.value&127))continue;
-      const double left=(93.0+m.x-halfW)*scale,right=(93.0+m.x+halfW)*scale;
+      if(!(m.value))continue;
+      const double halfW=m.dotWidth()/2,halfH=halfW;
+      const double left=(m.dotX()-halfW)*scale,right=(m.dotX()+halfW)*scale;
       const int xl=std::max(x,int(std::floor(left))),xr=std::min(x+w,int(std::ceil(right)));
-      for(int pin=0;pin<7;++pin)if(m.value&(1<<pin)){
-        const double top=(m.y+pin*5-halfH)*scale,bottom=top+2.0*halfH*scale;
+      for(unsigned pin=0;pin<m.pins();++pin)if(m.value&(1U<<pin)){
+        const double top=(m.dotY()+pin*m.pinStep()-halfH)*scale,bottom=top+2.0*halfH*scale;
         const int yl=std::max(y,int(std::floor(top))),yr=std::min(y+h,int(std::ceil(bottom)));
         for(int yy=yl;yy<yr;++yy){const double dy=std::max(0.0,std::min(bottom,double(yy+1))-std::max(top,double(yy)));
           for(int xx=xl;xx<xr;++xx){const double dx=std::max(0.0,std::min(right,double(xx+1))-std::max(left,double(xx)));
@@ -118,9 +126,9 @@ class CbmPrinterPaperView : public Fl_Box {
     size_t fallbackEnd=0;
     for(std::size_t i=lo;i<std::min(marks.size(),markLimit_)&&marks[i].page==page_;++i){
       const PrinterPreview::Mark& m=marks[i];
-      if(m.bitmap&&i>=fallbackEnd){
+      if(m.bitmap&&!m.solidRect()&&!m.style.color&&i>=fallbackEnd){
         size_t end=i+1,limit=std::min(marks.size(),markLimit_);
-        while(end<limit&&marks[end].page==page_&&marks[end].bitmap)++end;
+        while(end<limit&&marks[end].page==page_&&marks[end].bitmap&&!marks[end].solidRect()&&!marks[end].style.color)++end;
         int cx,cy,cw,ch;
         fl_clip_box(px+1,py+1,pw-2,ph-2,cx,cy,cw,ch);
         bool ok=true;
@@ -136,15 +144,18 @@ class CbmPrinterPaperView : public Fl_Box {
         if(ok){i=end-1;continue;}
         fallbackEnd=end;
       }
-      int gx=px+int((90+m.x)*s),gy=py+int(m.y*s);
-      if(m.bitmap){for(int pin=0;pin<7;++pin)if(m.value&(1<<pin)){int d=std::max(1,int(4.4*s+0.5));fl_rectf(px+int((93+m.x)*s)-d/2,py+int((m.y+pin*5)*s)-d/2,d,d);}continue;}
+      int gx=px+int((90+m.textX())*s),gy=py+int(m.textY()*s);
+      fl_color(fl_rgb_color(PrinterPreview::escpRibbon(m.style.color,0),PrinterPreview::escpRibbon(m.style.color,1),PrinterPreview::escpRibbon(m.style.color,2)));
+      if(m.solidRect()){fl_rectf(gx,gy,std::max(1,int(m.rectW6*s/6.0+.5)),std::max(1,int(m.rectH6*s/6.0+.5)));continue;}
+      if(m.bitmap){for(unsigned pin=0;pin<m.pins();++pin)if(m.value&(1U<<pin)){int d=std::max(1,int(m.dotWidth()*s+0.5));fl_rectf(px+int(m.dotX()*s)-d/2,py+int((m.dotY()+pin*m.pinStep())*s)-d/2,d,d);}continue;}
       const PrinterPreview::Style& st=m.style;
-      int baseline=gy+int((38+(st.script<0?8:st.script>0?-12:0))*s);
-      if(st.reverse) {fl_color(FL_BLACK);fl_rectf(gx,gy,std::max(1,int((90+m.x+m.advance)*s)-int((90+m.x)*s)),std::max(1,int(45*s)));fl_color(FL_WHITE);}
-      else fl_color(FL_BLACK);
+      int baseline=gy+int(st.baseline()*s);
+      if(st.reverse) {fl_color(FL_BLACK);fl_rectf(gx,gy,std::max(1,int((90+m.textX()+m.advance)*s)-int((90+m.textX())*s)),std::max(1,int(45*s)));fl_color(FL_WHITE);}
+      else fl_color(fl_rgb_color(PrinterPreview::escpRibbon(st.color,0),PrinterPreview::escpRibbon(st.color,1),PrinterPreview::escpRibbon(st.color,2)));
       if(PrinterPreview::cbmCell(m.value)){CbmPrinterCellDraw d(gx,gy,s);PrinterPreview::cbmCellRuns(m.value,m.advance,d);}
+      else if(PrinterPreview::escpGraphicCell(m.value)){CbmPrinterJoinedCellDraw d(px+(90+m.textX())*s,py+m.textY()*s,s);PrinterPreview::textMatrixDots(m,d);}
       else if(m.value!=' '){CbmPrinterCellDraw d(gx,gy,s);PrinterPreview::textMatrixDots(m,d);}
-      if(st.underline)fl_line(gx,baseline+1,px+int((90+m.x+m.advance)*s),baseline+1);
+      if(st.underline)fl_line(gx,baseline+1,px+int((90+m.textX()+m.advance)*s),baseline+1);if(st.scored()){CbmPrinterCellDraw d(gx,gy,s);PrinterPreview::escpScoreDots(m,d);}
       fl_color(FL_BLACK);
     }
     fl_pop_clip();
@@ -258,20 +269,30 @@ class CbmPrinterPreviewWindow : public Fl_Double_Window {
   PrinterPreview::Paper paper_;
   CbmPrinterPaperView *view_;
   CbmPrinterPaperScroll* scroll_;
-  CbmPrinterInlineChoice *mode_,*zoom_;
+  CbmPrinterInlineChoice *mode_,*zoom_,*model_;
   Fl_Button *pdf_,*raw_,*newPaper_;
   typedef std::FILE* (*PdfDestination)(void*);
   typedef void (*PaperAction)(void*);
   typedef bool (*DrainAction)(void*);
   PdfDestination destination_; void* destinationOwner_; PaperAction rawAction_,newPaperAction_; DrainAction drainAction_; bool exporting_;
   Fl_Button *previous_,*next_;
-  Fl_Box *status_;
+  Fl_Box *status_,*pageCounter_;
   unsigned page_;
   uint64_t revision_,overflow_;
   int profile_; std::size_t recordCursor_,modeCursor_;
   bool valid_,layoutBusy_;
+  bool parallel_;
+  unsigned parallelInches_=11;
+  // Follow the latest visible ink, not a trailing blank form created by FF.
+  // Manual Previous is independent of the receiving paper position.
+  bool parallelFollowLatest_=true;
+  unsigned latestInkPage()const{
+    const size_t n=std::min(spool_.previewLimit(),paper_.marks.size());
+    return n?paper_.marks[n-1].page:visiblePages()-1;
+  }
   size_t presented_;unsigned presentedPages_;
   unsigned visiblePages()const{
+    if(parallel_&&spool_.parallelMechanical())return std::min(paper_.pages(),spool_.parallelVisiblePages());
     const size_t n=std::min(spool_.previewLimit(),paper_.marks.size());
     const unsigned pages=n==paper_.marks.size()?paper_.pages():n?paper_.marks[n-1].page+1:1;
     return std::min(paper_.pages(),std::max(pages,presentedPages_));
@@ -281,31 +302,53 @@ class CbmPrinterPreviewWindow : public Fl_Double_Window {
     if(layoutBusy_)return;
     layoutBusy_=true;
     if(changed->expanded()){
-      (changed==mode_?zoom_:mode_)->expanded(false);
+      if(changed!=mode_)mode_->expanded(false);
+      if(changed!=zoom_)zoom_->expanded(false);
+      if(model_&&changed!=model_)model_->expanded(false);
     }
     // Redraw the existing geometry; do not resize the scroll or status.
     redraw();layoutBusy_=false;
   }
-  void closeChoices(){mode_->expanded(false);zoom_->expanded(false);}
+  void closeChoices(){mode_->expanded(false);zoom_->expanded(false);if(model_)model_->expanded(false);}
 public:
   int handle(int e){
     if(e==FL_HIDE||(e==FL_KEYDOWN&&Fl::event_key()==FL_Escape)){
-      bool was=mode_->expanded()||zoom_->expanded();closeChoices();if(was&&e==FL_KEYDOWN)return 1;
+      bool was=mode_->expanded()||zoom_->expanded()||(model_&&model_->expanded());closeChoices();if(was&&e==FL_KEYDOWN)return 1;
     }
     if(e==FL_PUSH){
       const int x=Fl::event_x(),y=Fl::event_y();
       if(mode_->expanded()&&!mode_->contains(x,y)){mode_->expanded(false);return 1;}
       if(zoom_->expanded()&&!zoom_->contains(x,y)){zoom_->expanded(false);return 1;}
+      if(model_&&model_->expanded()&&!model_->contains(x,y)){model_->expanded(false);return 1;}
     }
     return Fl_Double_Window::handle(e);
   }
   void resize(int x,int y,int w,int h){
     Fl_Double_Window::resize(x,y,w,h);
-    mode_->placeOverlay();zoom_->placeOverlay();
+    mode_->placeOverlay();zoom_->placeOverlay();if(model_)model_->placeOverlay();
   }
 private:
+  static void modelChanged(Fl_Widget*,void* p){static_cast<CbmPrinterPreviewWindow*>(p)->changeModel();}
+  void changeModel(){
+    const int requested=model_->value();
+    model_->value(spool_.escpSelection());
+    if(exporting_||requested==spool_.escpSelection())return;
+    try{
+      if(drainAction_&&!drainAction_(destinationOwner_)){status_->copy_label("Printer busy; model unchanged.");return;}
+      if(requested==4)spool_.setEscpAuto();else spool_.setEscpModel(static_cast<PrinterPreview::EscpModel>(requested));refresh();
+    }catch(...){status_->copy_label("Printer model unchanged; raw bytes retained.");}
+  }
   static void changed(Fl_Widget*,void* p){static_cast<CbmPrinterPreviewWindow*>(p)->changeMode();}
   void changeMode(){
+    if(parallel_){
+      const unsigned inches=mode_->value()==1?12:11;
+      if(exporting_||inches==parallelInches_){mode_->value(parallelInches_==12?1:0);return;}
+      try{
+        if(drainAction_&&!drainAction_(destinationOwner_)){mode_->value(parallelInches_==12?1:0);status_->copy_label("Printer busy; paper length unchanged.");return;}
+        parallelInches_=inches;spool_.setParallelPaperLength(inches);valid_=false;refresh();
+      }catch(...){status_->copy_label("Paper length unavailable; raw bytes retained.");}
+      return;
+    }
     const int requested=mode_->value();mode_->value(spool_.mode());
     if(exporting_||requested==spool_.mode())return;
     try{
@@ -315,8 +358,8 @@ private:
       spool_.selectMode(requested);refresh();
     }catch(...){status_->copy_label("Input mode unchanged; raw bytes retained.");}
   }
-  static void prev(Fl_Widget*,void* p){CbmPrinterPreviewWindow& w=*static_cast<CbmPrinterPreviewWindow*>(p);if(w.page_)--w.page_;w.updateControls();}
-  static void next(Fl_Widget*,void* p){CbmPrinterPreviewWindow& w=*static_cast<CbmPrinterPreviewWindow*>(p);if(w.page_+1<w.presentedPages_)++w.page_;w.updateControls();}
+  static void prev(Fl_Widget*,void* p){CbmPrinterPreviewWindow& w=*static_cast<CbmPrinterPreviewWindow*>(p);if(w.page_){--w.page_;if(w.parallel_){w.parallelFollowLatest_=false;w.scroll_->scroll_to(0,0);}}w.updateControls();}
+  static void next(Fl_Widget*,void* p){CbmPrinterPreviewWindow& w=*static_cast<CbmPrinterPreviewWindow*>(p);if(w.page_+1<w.presentedPages_){++w.page_;if(w.parallel_){w.parallelFollowLatest_=w.page_>=w.latestInkPage();w.scroll_->scroll_to(0,0);}}w.updateControls();}
   static void zoomChanged(Fl_Widget*,void* p){CbmPrinterPreviewWindow& w=*static_cast<CbmPrinterPreviewWindow*>(p);const int values[]={0,100,150,200,300,400};int n=w.zoom_->value();if(n>=0&&n<6)w.scroll_->zoom(values[n]);}
   static void exportPdf(Fl_Widget*,void* p){static_cast<CbmPrinterPreviewWindow*>(p)->savePdf();}
   static void exportRaw(Fl_Widget*,void* p){CbmPrinterPreviewWindow& w=*static_cast<CbmPrinterPreviewWindow*>(p);w.runAction(w.rawAction_);}
@@ -329,45 +372,67 @@ private:
   }
   void savePdf(){
     if(exporting_||!destination_)return;
+    try{if(parallel_&&drainAction_&&!drainAction_(destinationOwner_)){status_->copy_label("Printer busy; retry PDF export.");return;}}catch(...){status_->copy_label("Printer data retained; retry PDF export.");return;}
     refresh();if(!valid_||paper_.raw.empty())return;
     exporting_=true;std::FILE* f=0;
     try {
       if((!paper_.issues.empty()||paper_.stopped()||paper_.incomplete()||spool_.overflow())&&fl_choice("Some print data is unsupported, incomplete or rejected. Export the current interpreted document anyway?","Cancel","Export PDF",0)!=1){exporting_=false;return;}
       // Export the full received document, independent of presentation delay, even if
       // the guest continues printing while the existing native chooser is open.
-      const PrinterPreview::Paper snapshot=paper_;
+      PrinterPreview::Paper snapshot=paper_;snapshot.finishPreviewLine();
       f=destination_(destinationOwner_);if(f){PrinterPreview::PdfWriter(f).write(snapshot);int rc=std::fclose(f);f=0;if(rc)throw std::runtime_error("PDF close failed");}
     }catch(const std::exception& e){if(f)std::fclose(f);fl_alert("%s. Raw print data retained.",e.what());}catch(...){if(f)std::fclose(f);fl_alert("PDF export failed. Raw print data retained.");}
     exporting_=false;
   }
   void updateControls(){
     presented_=spool_.previewLimit();presentedPages_=visiblePages();
-    char buf[256];std::snprintf(buf,sizeof(buf),"Page %u / %u | %lu bytes | %lu unsupported | %llu rejected%s%s%s",page_+1,presentedPages_,(unsigned long)spool_.bytes().size(),(unsigned long)paper_.issues.size(),(unsigned long long)spool_.overflow(),paper_.stopped()?" | stopped at unknown ESC":"",paper_.incomplete()?" | incomplete command":"",presented_<paper_.marks.size()?" | printing...":"");status_->copy_label(buf);
+    char pageLabel[48];std::snprintf(pageLabel,sizeof(pageLabel),"Page %u / %u",page_+1,presentedPages_);pageCounter_->copy_label(pageLabel);
+    const char* autoStatus="";
+    if(parallel_&&spool_.escpAuto()){
+      using namespace PrinterPreview;
+      autoStatus=spool_.overflow()?" | Auto: lost data (mixed)":spool_.escpAutoConflict()?" | Auto: conflicting (mixed)":spool_.escpModel()==ESCP_EP80?" | Auto: EP80+":spool_.escpModel()==ESCP_LQ24?" | Auto: LQ":spool_.escpModel()==ESCP_FX9?" | Auto: FX":" | Auto: uncertain (mixed)";
+    }
+    char buf[256];std::snprintf(buf,sizeof(buf),"%lu bytes | %lu unsupported | %llu rejected%s%s%s%s%s",(unsigned long)spool_.bytes().size(),(unsigned long)paper_.issues.size(),(unsigned long long)spool_.overflow(),paper_.stopped()?" | stopped at unknown ESC":"",paper_.incomplete()?" | incomplete command":"",presented_<paper_.marks.size()?" | printing...":"",autoStatus,paper_.pendingAlignedLine()?" | line buffered":"");status_->copy_label(buf);
     if(page_)previous_->activate();else previous_->deactivate();if(page_+1<presentedPages_)next_->activate();else next_->deactivate();scroll_->setPaperHeight(paper_.pageHeight(page_));view_->set(&paper_,page_,presented_);if(valid_&&!paper_.raw.empty()&&destination_)pdf_->activate();else pdf_->deactivate();
     if(!spool_.bytes().empty()&&rawAction_)raw_->activate();else raw_->deactivate();
     if((!spool_.records().empty()||spool_.overflow())&&newPaperAction_)newPaper_->activate();else newPaper_->deactivate();
   }
 public:
-  explicit CbmPrinterPreviewWindow(CbmPrinterSpool& spool,PdfDestination destination=0,void* owner=0,PaperAction raw=0,PaperAction newPaper=0,DrainAction drain=0):Fl_Double_Window(690,890,"CBM-MFT - Seikosha SP-180VC preview"),spool_(spool),paper_(PrinterPreview::ASCII,false,false),destination_(destination),destinationOwner_(owner),rawAction_(raw),newPaperAction_(newPaper),drainAction_(drain),exporting_(false),page_(0),revision_(0),overflow_(0),profile_(0),recordCursor_(0),modeCursor_(0),valid_(false),layoutBusy_(false),presented_(size_t(-1)),presentedPages_(1){
-    static const char* const modes[]={"ASCII (CR only)","ASCII (CR + LF)","CBM graphic (SA 0)","CBM business (SA 7)","CBM addressed (SET 202)","Auto (ASCII / CBM)"};mode_=new CbmPrinterInlineChoice(108,10,250,27,"Input mode:",modes,6,layoutChanged,this);mode_->value(spool_.mode());mode_->callback(changed,this);
-    previous_=new Fl_Button(373,10,85,27,"Previous");previous_->callback(prev,this);
-    next_=new Fl_Button(468,10,85,27,"Next");next_->callback(next,this);
-    status_=new Fl_Box(10,78,670,24);status_->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);status_->labelsize(11);
-    static const char* const zooms[]={"Fit page","100%","150%","200%","300%","400%"};zoom_=new CbmPrinterInlineChoice(108,43,160,27,"Zoom:",zooms,6,layoutChanged,this);zoom_->value(0);zoom_->callback(zoomChanged,this);
-    pdf_=new Fl_Button(388,43,108,27,"Save PDF...");pdf_->callback(exportPdf,this);pdf_->deactivate();
-    raw_=new Fl_Button(278,43,100,27,"Save RAW...");raw_->callback(exportRaw,this);raw_->deactivate();
-    newPaper_=new Fl_Button(506,43,112,27,"New paper");newPaper_->callback(clearPaper,this);newPaper_->deactivate();
-    scroll_=new CbmPrinterPaperScroll(10,107,670,773);view_=scroll_->paperView();mode_->createOverlay();zoom_->createOverlay();resizable(scroll_);size_range(635,500);end();
+  explicit CbmPrinterPreviewWindow(CbmPrinterSpool& spool,PdfDestination destination=0,void* owner=0,PaperAction raw=0,PaperAction newPaper=0,DrainAction drain=0,bool parallel=false):Fl_Double_Window(690,parallel?923:890,parallel?"Enterprise PRINTER - Printer Preview":"CBM-MFT - Seikosha SP-180VC preview"),spool_(spool),paper_(PrinterPreview::ASCII,false,false),model_(0),destination_(destination),destinationOwner_(owner),rawAction_(raw),newPaperAction_(newPaper),drainAction_(drain),exporting_(false),page_(0),revision_(0),overflow_(0),profile_(0),recordCursor_(0),modeCursor_(0),valid_(false),layoutBusy_(false),parallel_(parallel),presented_(size_t(-1)),presentedPages_(1){
+    static const char* const modes[]={"ASCII (CR only)","ASCII (CR + LF)","CBM graphic (SA 0)","CBM business (SA 7)","CBM addressed (SET 202)","Auto (ASCII / CBM)"};static const char* const lengths[]={"11 inch (Letter)","12 inch (continuous)"};mode_=new CbmPrinterInlineChoice(108,parallel_?43:10,250,27,parallel_?"Paper length:":"Input mode:",parallel_?lengths:modes,parallel_?2:6,layoutChanged,this);mode_->value(parallel_?0:spool_.mode());mode_->callback(changed,this);
+    if(parallel_){
+      static const char* const models[]={"ESC/P compatible (mixed)","Epson FX (9-pin)","Epson LQ (24-pin)","Enterprise EP80+ (9-pin)","Auto (recommended)"};
+      model_=new CbmPrinterInlineChoice(108,10,250,27,"Printer model:",models,5,layoutChanged,this);
+      model_->value(spool_.escpSelection());model_->callback(modelChanged,this);
+      model_->tooltip("Auto recognizes distinct supported commands; ambiguous jobs stay in mixed mode. Select a printer manually anytime. Changing model reinterprets retained RAW data. Text fonts are reconstructed.");
+      model_->trigger()->tooltip(model_->tooltip());
+    }
+    const int extra=parallel_?33:0;
+    previous_=new Fl_Button(373,10+extra,80,27,"Previous");previous_->callback(prev,this);
+    pageCounter_=new Fl_Box(457,10+extra,114,27,"Page 1 / 1");
+    pageCounter_->box(FL_THIN_DOWN_BOX);pageCounter_->align(FL_ALIGN_CENTER|FL_ALIGN_INSIDE|FL_ALIGN_CLIP);
+    pageCounter_->labelfont(FL_HELVETICA_BOLD);pageCounter_->labelsize(14);
+    pageCounter_->tooltip("Current preview page / available pages");
+    next_=new Fl_Button(575,10+extra,57,27,"Next");next_->callback(next,this);
+    status_=new Fl_Box(10,78+extra,670,24);status_->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE);status_->labelsize(11);
+    static const char* const zooms[]={"Fit page","100%","150%","200%","300%","400%"};zoom_=new CbmPrinterInlineChoice(108,43+extra,160,27,"Zoom:",zooms,6,layoutChanged,this);zoom_->value(0);zoom_->callback(zoomChanged,this);
+    pdf_=new Fl_Button(388,43+extra,108,27,"Save PDF...");pdf_->callback(exportPdf,this);pdf_->deactivate();
+    raw_=new Fl_Button(278,43+extra,100,27,"Save RAW...");raw_->callback(exportRaw,this);raw_->deactivate();
+    newPaper_=new Fl_Button(506,43+extra,112,27,"New paper");newPaper_->callback(clearPaper,this);newPaper_->deactivate();
+    scroll_=new CbmPrinterPaperScroll(10,107+extra,670,773);view_=scroll_->paperView();mode_->createOverlay();zoom_->createOverlay();if(model_)model_->createOverlay();resizable(scroll_);size_range(635,500);end();
   }
   void refresh(){
-    mode_->value(spool_.mode());
+    if(parallel_)parallelInches_=spool_.parallelPaperLength();
+    if(model_)model_->value(spool_.escpSelection());
+    mode_->value(parallel_?(parallelInches_==12?1:0):spool_.mode());
     const std::string& raw=spool_.bytes();const std::vector<uint16_t>& records=spool_.records();
     const std::vector<CbmPrinterSpool::ModeEvent>& events=spool_.modeEvents();
     bool reset=!valid_||revision_!=spool_.revision()||recordCursor_>records.size()||modeCursor_>events.size()||paper_.raw.size()>raw.size();
-    if(!reset&&recordCursor_==records.size()&&modeCursor_==events.size()&&overflow_==spool_.overflow()&&presented_==spool_.previewLimit())return;
+    if(!reset&&recordCursor_==records.size()&&modeCursor_==events.size()&&overflow_==spool_.overflow()&&presented_==spool_.previewLimit()&&presentedPages_==visiblePages())return;
     const bool follow=page_+1==presentedPages_;
+    const unsigned oldPage=page_;
     try{
-      if(reset){if(valid_&&revision_!=spool_.revision())scroll_->scroll_to(0,0);profile_=spool_.initialMode();paper_=PrinterPreview::Paper(profile_>=2&&profile_<=4?PrinterPreview::CBM:PrinterPreview::ASCII,profile_==1,profile_==3);if(profile_==5)paper_.selectMode(5);page_=0;presentedPages_=1;recordCursor_=modeCursor_=0;}
+      if(reset){if(valid_&&revision_!=spool_.revision())scroll_->scroll_to(0,0);profile_=spool_.initialMode();paper_=PrinterPreview::Paper(profile_>=2&&profile_<=4?PrinterPreview::CBM:PrinterPreview::ASCII,profile_==1,profile_==3);if(profile_>=5)paper_.selectMode(profile_);if(parallel_){paper_.setEscpModel(spool_.escpModel());paper_.setEscpPaperLength(parallelInches_);}page_=0;presentedPages_=1;recordCursor_=modeCursor_=0;}
       while(recordCursor_<records.size()||modeCursor_<events.size()){
         if(modeCursor_<events.size()&&events[modeCursor_].recordOffset==recordCursor_){
           const int nextMode=events[modeCursor_].mode;paper_.selectMode(nextMode);profile_=nextMode;++modeCursor_;continue;
@@ -377,11 +442,22 @@ public:
         else paper_.feedManualRecord(records[recordCursor_]);
         ++recordCursor_;
       }
-      revision_=spool_.revision();overflow_=spool_.overflow();valid_=true;mode_->value(spool_.mode());
+      revision_=spool_.revision();overflow_=spool_.overflow();valid_=true;mode_->value(parallel_?(parallelInches_==12?1:0):spool_.mode());
       const unsigned pages=visiblePages();
-      if(!reset&&follow)page_=pages-1;else if(page_>=pages)page_=pages-1;
+      if(parallel_){
+        // Reopening reconstructs the whole retained stream; select its newest
+        // visible ink. A trailing blank physical page is still navigable.
+        if(reset){parallelFollowLatest_=true;page_=latestInkPage();}
+        else if(parallelFollowLatest_){
+          const unsigned latest=latestInkPage();
+          // Keep an explicitly selected blank next sheet until it receives ink.
+          if(latest>=page_||page_>=pages)page_=latest;
+        }
+        if(page_>=pages)page_=pages-1;
+      }else if(!reset&&follow)page_=pages-1;else if(page_>=pages)page_=pages-1;
+      if(parallel_&&page_!=oldPage)scroll_->scroll_to(0,0);
       updateControls();
-    }catch(...){valid_=false;pdf_->deactivate();view_->set(0,0);status_->copy_label("Preview unavailable; raw bytes retained. Reopen to retry.");}
+    }catch(...){valid_=false;pdf_->deactivate();view_->set(0,0);pageCounter_->copy_label("Page - / -");status_->copy_label("Preview unavailable; raw bytes retained. Reopen to retry.");}
   }
 };
 #endif

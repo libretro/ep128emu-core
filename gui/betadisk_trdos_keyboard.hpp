@@ -4,7 +4,7 @@
 #define EP128EMU_GUI_BETADISK_TRDOS_KEYBOARD_HPP
 #include <cstdint>
 #include <cstddef>
-namespace Ep128EmuBetaTrial {
+namespace Ep128EmuBetaMedia {
 struct GuestKey {uint8_t first,second;};
 // Host scan numbers as in ZX128VM's keyboardConvTable. The original Sinclair
 // keyword tokens RANDOMIZE (T) and USR (CAPS+SYMBOL then L) are NOT ASCII.

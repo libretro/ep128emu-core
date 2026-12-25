@@ -323,6 +323,12 @@ namespace Ep128 {
           (n = vm.readMemory(uint16_t(R.PC.W.l + 3), true)) < 0x10)) {
       return;
     }
+    // Restoring FILE: as the default device may enable host file I/O.
+    // End the recording before returning the actual device selection.
+    // The existing deferred finalizer writes the demo stream outside this trap.
+    if (n == 0x0E && vm.fileIOEnabled && defaultDeviceIsFILE &&
+        vm.isRecordingDemo && !vm.isPlayingDemo)
+      vm.stopDemoRecording(false);
     if (vm.rewindRenderMode && vm.fileIOEnabled &&
         !vm.isRecordingDemo && !vm.isPlayingDemo) {
       throw Ep128Emu::Exception(
@@ -668,24 +674,24 @@ namespace Ep128 {
 
   void Ep128VM::Dave_::setRemote1State(int state)
   {
-    const bool previousRemoteOn = bool(vm.remoteControlState);
+    const uint8_t previousRemoteState = vm.remoteControlState;
     const bool previousMotorOn = vm.getIsTapeMotorOn();
     vm.remoteControlState =
         (vm.remoteControlState & 0x02) | uint8_t(bool(state));
     vm.setTapeMotorState(bool(vm.remoteControlState));
     vm.onTapeRemoteMotorTransition(previousMotorOn);
-    vm.onTapeRemoteCommandChange(previousRemoteOn);
+    vm.onTapeRemoteCommandChange(previousRemoteState);
   }
 
   void Ep128VM::Dave_::setRemote2State(int state)
   {
-    const bool previousRemoteOn = bool(vm.remoteControlState);
+    const uint8_t previousRemoteState = vm.remoteControlState;
     const bool previousMotorOn = vm.getIsTapeMotorOn();
     vm.remoteControlState =
         (vm.remoteControlState & 0x01) | (uint8_t(bool(state)) << 1);
     vm.setTapeMotorState(bool(vm.remoteControlState));
     vm.onTapeRemoteMotorTransition(previousMotorOn);
-    vm.onTapeRemoteCommandChange(previousRemoteOn);
+    vm.onTapeRemoteCommandChange(previousRemoteState);
   }
 
   void Ep128VM::Dave_::interruptRequest()
@@ -795,6 +801,9 @@ namespace Ep128 {
     stopDemoPlayback();         // changing configuration implies stopping
     stopDemoRecording(false);   // any demo playback or recording
     if (cbmIEC) cbmIEC->setSlotFrequency(unsigned(nickFrequency));
+    wd177x.setTimingClockFrequency(uint32_t(nickFrequency));
+    floppyStepSound.setClock(uint32_t(daveFrequency));
+    tapeQuietRelaySound.setClock(uint32_t(daveFrequency));
     cpuCyclesPerNickCycle =
         (int64_t(cpuFrequency) << 32) / int64_t(nickFrequency);
     nickCyclesPerCPUCycleD2 =
@@ -878,7 +887,7 @@ namespace Ep128 {
           soundOutputSignal = dave.runOneCycle();
           // Host audio represents the external stereo output, not the
           // internal speaker controlled by NICK port 80h bit 7.
-          sendAudioOutput(soundOutputSignal + externalDACOutput);
+          sendAudioOutput(mixMechanicalSound(soundOutputSignal + externalDACOutput));
         } while (EP128EMU_UNLIKELY(daveCyclesRemaining >= 0L));
       }
       cpuCyclesRemaining += cpuCyclesPerNickCycle;
@@ -1680,6 +1689,41 @@ namespace Ep128 {
                    | (vm.wd177x.getFloppyDrive().getIsReady() ? 0x00 : 0x01));
   }
 
+  void Ep128VM::syncFdcTimingCallback()
+  {
+    const bool pending=wd177x.needsTimingClock();
+    if(wd177x.getFloppyDrive().isPhysicalDevice()||!wd177x.getStepTimingModel())
+      floppyStepSound.clear();
+    else if(!wd177x.isTimedDriveBusy())floppyStepSound.setMotorActive(false);
+    if (pending==fdcTimingCallbackRegistered) return;
+    setCallback(&fdcTimingCallback,this,pending);
+    fdcTimingCallbackRegistered=pending;
+  }
+
+  void Ep128VM::fdcTimingCallback(void* userData)
+  {
+    Ep128VM& vm=*static_cast<Ep128VM*>(userData);
+    const uint64_t before=vm.wd177x.getStepPulseCount();
+    vm.wd177x.clockTiming();
+    if (before!=vm.wd177x.getStepPulseCount() &&
+        !vm.rewindRestoreMode && !vm.rewindRenderMode &&
+        !vm.isRecordingDemo && !vm.isPlayingDemo)
+      vm.floppyStepSound.pulse(vm.wd177x.isLongSeekSound());
+    vm.floppyStepSound.setMotorActive(vm.wd177x.isTimedDriveBusy() &&
+      !vm.rewindRestoreMode && !vm.rewindRenderMode &&
+      !vm.isRecordingDemo && !vm.isPlayingDemo);
+    if (!vm.wd177x.needsTimingClock()) vm.syncFdcTimingCallback();
+  }
+
+  bool Ep128VM::setFloppyStepTimingModel(unsigned model)
+  {
+    if (model==wd177x.getStepTimingModel()) return true;
+    if (!wd177x.setStepTimingModel(model)) return false;
+    floppyStepSound.clear();syncFdcTimingCallback();
+    ++rewindHostIOEpoch;
+    return true;
+  }
+
   void Ep128VM::exdosPortWriteCallback(void *userData,
                                        uint16_t addr, uint8_t value)
   {
@@ -1690,6 +1734,7 @@ namespace Ep128 {
     if (addr & 0x0008) {
       if (!(value & 0x0F)) {
         vm.wd177x.setFloppyDrive((Ep128Emu::FloppyDrive *) 0);
+        vm.syncFdcTimingCallback();
         return;
       }
       if (value & 0x01)
@@ -1703,11 +1748,13 @@ namespace Ep128 {
       if (value & 0x40)
         vm.wd177x.getFloppyDrive().setDiskChangeFlag(false);
       vm.wd177x.getFloppyDrive().setSide((value & 0x10) >> 4);
+      vm.syncFdcTimingCallback();
     }
     else {
       switch (addr) {
       case 0x00:
         vm.wd177x.writeCommandRegister(value);
+        vm.syncFdcTimingCallback();
         break;
       case 0x01:
         vm.wd177x.writeTrackRegister(value);
@@ -2161,18 +2208,31 @@ namespace Ep128 {
     vm.tapeRelaySoundArmed = (vm.remoteControlState == 0U);
   }
 
-  void Ep128VM::onTapeRemoteCommandChange(bool previousRemoteOn)
+  void Ep128VM::onTapeRemoteCommandChange(uint8_t previousRemoteState)
   {
+    const uint8_t changed = (remoteControlState ^ previousRemoteState) & 3U;
+    const bool soundAllowed = !getIsTapeMotorForcedOn() &&
+        !rewindRestoreMode && !rewindRenderMode && !snapshotLoadFlag &&
+        !isPlayingDemo && !getIsTemporaryFastLoadActive();
+    // STOP hears the electrical relay itself, not the combined motor signal.
+    // The two REM outputs can switch independently even when the motor stays on.
+    if (soundAllowed && !isRecordingDemo && getTapeButtonState()==0) {
+      if (changed & 1U) tapeQuietRelaySound.pulse();
+      if (changed & 2U) tapeQuietRelaySound.pulse();
+    }
     const bool remoteOn = bool(remoteControlState);
-    if (remoteOn == previousRemoteOn)
+    if (remoteOn == bool(previousRemoteState))
       return;  // REM1/REM2 overlap and unchanged combined motor command.
     if (remoteOn) {
       const bool audibleEngagement = tapeRelaySoundArmed &&
           !getIsTapeMotorForcedOn() && !rewindRestoreMode;
       cancelPendingTapeRelayRelease();
       tapeRelaySoundArmed = false;
-      if (audibleEngagement)
+      if (audibleEngagement) {
         ++tapeRelayEngagementCount;
+        if (soundAllowed && getTapeButtonState()!=0)
+          ++tapeMotorClickCount;
+      }
     }
     else {
 
@@ -2456,6 +2516,8 @@ namespace Ep128 {
   {
     wd177x.setFloppyDrive((Ep128Emu::FloppyDrive *) 0);
     wd177x.reset(isColdReset);
+    floppyStepSound.clear();
+    syncFdcTimingCallback();
     for (int i = 0; i < 4; i++) {
       floppyDrives[i].reset();
       if (isColdReset)
@@ -2556,6 +2618,7 @@ namespace Ep128 {
       tapeRelayReleaseDelayMs(0U),
       tapeRelayPendingNickCycles(0U),
       tapeRelayEngagementCount(0U),
+      tapeMotorClickCount(0U),
       tapeRelaySoundArmed(true),
       remoteControlState(0x00),
       printerDataLatch(0x00),
@@ -2816,7 +2879,7 @@ namespace Ep128 {
           soundOutputSignal = dave.runOneCycle();
           // Host audio represents the external stereo output, not the
           // internal speaker controlled by NICK port 80h bit 7.
-          sendAudioOutput(soundOutputSignal + externalDACOutput);
+          sendAudioOutput(mixMechanicalSound(soundOutputSignal + externalDACOutput));
         } while (EP128EMU_UNLIKELY(daveCyclesRemaining >= 0L));
       }
       cpuCyclesRemaining += cpuCyclesPerNickCycle;
@@ -2881,6 +2944,7 @@ namespace Ep128 {
     remoteControlState = 0x00;
     cancelPendingTapeRelayRelease();
     tapeRelayEngagementCount = 0U;
+    tapeQuietRelaySound.clear();
     tapeRelaySoundArmed = true;
     // Host printer FIFO is an external output stream, not guest RAM.
     // Preserve undrained output across reset, but reset physical latch pins.
@@ -3112,6 +3176,7 @@ namespace Ep128 {
     vmStatus_.floppyDriveLEDState = n | ideInterface->getLEDState();
     vmStatus_.tapeRemoteState = remoteControlState & 0x03U;
     vmStatus_.tapeMechanicalEngagementCount = tapeRelayEngagementCount;
+    vmStatus_.tapeMotorClickCount = tapeMotorClickCount;
     vmStatus_.videoCaptureDurationSeconds =
         (videoCapture ? videoCapture->getRecordedDurationSeconds() : 0.0);
     vmStatus_.isPlayingDemo = isPlayingDemo;
@@ -3278,9 +3343,12 @@ namespace Ep128 {
     // must not become rewindable simply because the medium was removed.
     ++rewindHostIOEpoch;
     if (n < 4) {
+      // A host media ownership change also invalidates cosmetic motor tails.
+      floppyStepSound.clear();
       if (&(wd177x.getFloppyDrive()) == &(floppyDrives[n])) {
         wd177x.setFloppyDrive((Ep128Emu::FloppyDrive *) 0);
         wd177x.setFloppyDrive(&(floppyDrives[n]));
+        syncFdcTimingCallback();
       }
       // Explicit .SDD/.TRD images are raw foreign media, not EXDOS FAT.
       // Inspect extension AND exact size: 640 KiB is ambiguous otherwise.
@@ -3301,6 +3369,7 @@ namespace Ep128 {
                                          nTracks_,nSides_,nSectorsPerTrack_,
                                          bytesPerSector_);
       }
+      syncFdcTimingCallback();
     }
 #ifdef ENABLE_SDEXT
     else if (n >= 8) {
@@ -3339,6 +3408,7 @@ namespace Ep128 {
     if (cbmQuickLoadUsingTape) cancelCbmMFTQuickLoad();
     ++rewindHostIOEpoch;  // new host tape/cursor invalidates past and future
     Ep128Emu::VirtualMachine::setTapeFileName(fileName);
+    tapeQuietRelaySound.clear();
     cancelPendingTapeRelayRelease();
     setTapeMotorState(bool(remoteControlState));
     // The sound engagement counter belongs to the VM session, not to the
@@ -3383,7 +3453,13 @@ namespace Ep128 {
   {
     if (cbmQuickLoadUsingTape) cancelCbmMFTQuickLoad();
     ++rewindHostIOEpoch;
+    const bool wasStopped = (getTapeButtonState()==0);
     Ep128Emu::VirtualMachine::tapePlay();
+    if (getTapeButtonState()!=0) tapeQuietRelaySound.clear();
+    if (wasStopped && getTapeButtonState()!=0 && getIsTapeMotorOn() &&
+        !getIsTapeMotorForcedOn() && !rewindRestoreMode && !rewindRenderMode &&
+        !snapshotLoadFlag && !isPlayingDemo && !getIsTemporaryFastLoadActive())
+      ++tapeMotorClickCount;
     if (haveTape() && getIsTapeMotorOn() && getTapeButtonState() != 0)
       stopDemo();
   }
@@ -3392,7 +3468,13 @@ namespace Ep128 {
   {
     if (cbmQuickLoadUsingTape) cancelCbmMFTQuickLoad();
     ++rewindHostIOEpoch;
+    const bool wasStopped = (getTapeButtonState()==0);
     Ep128Emu::VirtualMachine::tapeRecord();
+    if (getTapeButtonState()!=0) tapeQuietRelaySound.clear();
+    if (wasStopped && getTapeButtonState()!=0 && getIsTapeMotorOn() &&
+        !getIsTapeMotorForcedOn() && !rewindRestoreMode && !rewindRenderMode &&
+        !snapshotLoadFlag && !isPlayingDemo && !getIsTemporaryFastLoadActive())
+      ++tapeMotorClickCount;
     // Do not discard live samples when recording starts during motor spin-up.
 
     tapeSpinUpSamplesRemaining = 0U;

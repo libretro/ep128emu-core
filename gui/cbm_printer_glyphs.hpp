@@ -1,5 +1,6 @@
 #ifndef EP128EMU_CBM_PRINTER_GLYPHS_HPP
 #define EP128EMU_CBM_PRINTER_GLYPHS_HPP
+#include "cbm_printer_escp_charset.hpp"
 namespace PrinterPreview {
 // Reconstructed 8x8 silhouettes from SP-180VC manual Appendix D, pp61-62.
 // This is a semantic graphical cell font, NOT a dump of printer ROM dots.
@@ -202,7 +203,7 @@ inline unsigned textMatrixRow(unsigned value,unsigned row){
   static const unsigned char up[9]={0,4,14,21,4,4,4,4,0};
   static const unsigned char left[9]={0,0,4,8,31,8,4,0,0};
   if(value==0xa3)return pound[row];if(value==0x2191)return up[row];if(value==0x2190)return left[row];
-  return value>=32&&value<=126?rows[value-32][row]:0;
+  return value>=32&&value<=126?rows[value-32][row]:escpExtendedGlyphRow(value,row);
 }
 
 }

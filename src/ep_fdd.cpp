@@ -202,6 +202,8 @@ namespace Ep128Emu {
       currentSide(0),
       writeProtectFlag(false),
       userWriteProtected(false),
+      physicalDevice(false),
+      rotationPhase(0),
       sideMajorSDDReadOnly(false),
       nativeSDDWritable(false),
       nativeSDDWriteError(false),
@@ -340,6 +342,7 @@ namespace Ep128Emu {
     state.motorOnInput = motorOnInput;
     state.isMotorOn = isMotorOn;
     state.ledStateCounter = ledStateCounter;
+    state.rotationPhase = rotationPhase;
     return true;
   }
 
@@ -355,7 +358,8 @@ namespace Ep128Emu {
             nTracks == s.nTracks && nSides == s.nSides &&
             nSectorsPerTrack == s.nSectorsPerTrack &&
             bytesPerSector == s.bytesPerSector &&
-            getIsWriteProtected() == s.writeProtected);
+            getIsWriteProtected() == s.writeProtected &&
+            s.rotationPhase < rotationPeriod());
   }
 
   bool FloppyDrive::restoreRewindIdleState(const RewindIdleState& s)
@@ -368,6 +372,7 @@ namespace Ep128Emu {
     motorOnInput = s.motorOnInput;
     isMotorOn = s.isMotorOn;
     ledStateCounter = s.ledStateCounter;
+    rotationPhase = s.rotationPhase;
     // The disk is immutable within the write epoch: force the next read to
     // fetch from the host image. Never flush or replay a write on restore.
     bufferedTrack = 0xFF;
@@ -415,6 +420,7 @@ namespace Ep128Emu {
     bytesPerSector = 512;
     writeProtectFlag = false;
     userWriteProtected = false;
+    physicalDevice = false;
     sideMajorSDDReadOnly = false;
     nativeSDDWritable = false;
     nativeSDDWriteError = false;
@@ -474,6 +480,7 @@ namespace Ep128Emu {
     ++mediaMountEpoch;
     diskChangeFlag = true;
     closeDiskImage();
+    physicalDevice = false;
     this->reset();
     if (fileName_ == "")
       return;
@@ -492,6 +499,7 @@ namespace Ep128Emu {
         // currently supports only its native 512-byte sector devices.
         if (bytesPerSector_ != 512)
           throw Exception("FDD: non-512 sector size on physical device");
+        physicalDevice = true;
         writeProtectFlag = (diskType == 1);
         nTracksValid = true;
         nSidesValid = true;
@@ -774,12 +782,6 @@ namespace Ep128Emu {
   bool FloppyDrive::syncNativeSDDFile()
   {
     if (!imageFile) return false;
-#ifdef EP128EMU_SDD_RW_FAULT_TEST
-    // Only compiled into isolated host-media regression binaries, never the
-    // distributed emulator. Reproduces durable sync errors deterministically.
-    const char *fault = std::getenv("EP128EMU_TEST_SDD_SYNC_FAULT");
-    if (fault && *fault == '1') return false;
-#endif
 #ifdef WIN32
     // Win32 disk FILE* is a HANDLE in ep_fdd.cpp's historical adapter.
     return FlushFileBuffers(HANDLE(imageFile)) != FALSE;
@@ -1005,6 +1007,7 @@ namespace Ep128Emu {
       throw Exception("FDD: disk write failed during reset; retry");
     currentTrack = 0;
     currentSide = 0;
+    rotationPhase = 0;
     bufferedTrack = 0xFF;
     bufferedSide = 0xFF;
     if (imageFile) {

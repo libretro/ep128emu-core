@@ -1,10 +1,10 @@
 #ifndef EP128EMU_STANDARD_ROM_ARCHIVE_CATALOG_HPP
 #define EP128EMU_STANDARD_ROM_ARCHIVE_CATALOG_HPP
 
-// Original upstream HTTPS ep128emu_roms-2.0.11.bin (2.0.11.2), verified 2026-11-09.
+// Standard system ROM archive: ep128emu_roms-2.0.11.bin.
 // Compressed archive SHA-256: 775f65b46d8b857bce468e106c1216fc3acbdbd72d84878d8f5e6fb6bb460441
 // Metadata only: 72 filenames, NO firmware bytes in this source tree.
-// This restores EXOS 2.4, TVC and the complete original stock preset set.
+// Covers the complete standard preset set, including EXOS 2.4 and TVC.
 #include <string>
 #include <vector>
 #include <set>
@@ -120,7 +120,7 @@ namespace Ep128EmuStandardROMs {
    return false;
  }
  // Fail closed on obsolete, malformed or partial remotely fetched packages.
- // The data must contain the exact original 2.0.11.2 ROM filename set.
+ // The data must contain the complete standard ROM filename set.
  inline bool isCompleteROMPackage(const std::vector<unsigned char>& data) {
    if (data.size() < 4) return false;
    size_t n=(size_t(data[0]) << 24) | (size_t(data[1]) << 16)

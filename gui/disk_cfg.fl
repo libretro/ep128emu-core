@@ -13,6 +13,7 @@ decl {\#include "zx128vm.hpp"} {}
 
 decl {\#include <typeinfo>} {}
 decl {\#include "c09_disk_media.hpp"} {}
+decl {\#include "disk_geometry_preview.hpp"} {}
 decl {\#include <cstdio>} {}
 
 class Ep128EmuGUI_DiskConfigWindow {open
@@ -113,7 +114,7 @@ class Ep128EmuGUI_DiskConfigWindow {open
               tooltip {The legacy EP/TVC/CPC floppy controller does not expose a safe live write-protect toggle through the existing GUI API. This button is intentionally unavailable; read-only media remain protected.} xywh {605 55 75 25} deactivate
             }
             Fl_Box floppyAMediaInfo {
-              tooltip {Recognized ZX floppy image type. Geometry is displayed in the existing fields.} xywh {505 92 175 23} labelsize 11 align 16
+              tooltip {Detected image geometry (tracks/sides/sectors/bytes per sector).} xywh {505 92 175 23} labelsize 11 align 16
             }
             Fl_Value_Input floppyATracksValuator {
               label Tracks
@@ -228,7 +229,7 @@ class Ep128EmuGUI_DiskConfigWindow {open
               tooltip {The legacy EP/TVC/CPC floppy controller does not expose a safe live write-protect toggle through the existing GUI API. This button is intentionally unavailable; read-only media remain protected.} xywh {605 145 75 25} deactivate
             }
             Fl_Box floppyBMediaInfo {
-              tooltip {Recognized ZX floppy image type. Geometry is displayed in the existing fields.} xywh {505 182 175 23} labelsize 11 align 16
+              tooltip {Detected image geometry (tracks/sides/sectors/bytes per sector).} xywh {505 182 175 23} labelsize 11 align 16
             }
             Fl_Value_Input floppyBTracksValuator {
               label Tracks
@@ -326,7 +327,7 @@ class Ep128EmuGUI_DiskConfigWindow {open
               tooltip {The legacy EP/TVC/CPC floppy controller does not expose a safe live write-protect toggle through the existing GUI API. This button is intentionally unavailable; read-only media remain protected.} xywh {605 235 75 25} deactivate
             }
             Fl_Box floppyCMediaInfo {
-              tooltip {Recognized ZX floppy image type. Geometry is displayed in the existing fields.} xywh {505 272 175 23} labelsize 11 align 16
+              tooltip {Detected image geometry (tracks/sides/sectors/bytes per sector).} xywh {505 272 175 23} labelsize 11 align 16
             }
             Fl_Value_Input floppyCTracksValuator {
               label Tracks
@@ -424,7 +425,7 @@ class Ep128EmuGUI_DiskConfigWindow {open
               tooltip {The legacy EP/TVC/CPC floppy controller does not expose a safe live write-protect toggle through the existing GUI API. This button is intentionally unavailable; read-only media remain protected.} xywh {605 325 75 25} deactivate
             }
             Fl_Box floppyDMediaInfo {
-              tooltip {Recognized ZX floppy image type. Geometry is displayed in the existing fields.} xywh {505 362 175 23} labelsize 11 align 16
+              tooltip {Detected image geometry (tracks/sides/sectors/bytes per sector).} xywh {505 362 175 23} labelsize 11 align 16
             }
             Fl_Value_Input floppyDTracksValuator {
               label Tracks
@@ -1030,14 +1031,72 @@ class Ep128EmuGUI_DiskConfigWindow {open
   const bool legacyGeometry=(typeid(gui.vm)==typeid(Ep128::Ep128VM) ||
                              typeid(gui.vm)==typeid(TVC64::TVC64VM));
   for(int n=0;n<4;++n) {
-    const Ep128Emu::C09DiskMedia media=
-        Ep128Emu::inspectC09DiskMedia(*paths[n]);
-    infos[n]->copy_label(media.type==Ep128Emu::C09DiskMedia::SpeccySDD?
-                          "SpeccyDOS SDD":
-                          media.type==Ep128Emu::C09DiskMedia::BetaTRD?
-                          "TR-DOS TRD":
-                          media.type==Ep128Emu::C09DiskMedia::Invalid?
-                          "Invalid SDD/TRD":"");
+    // Keep mount dispatch and manual CHS values independent of this preview.
+    const Ep128Emu::DiskGeometryPreview detected=
+        Ep128Emu::previewDiskGeometry(*paths[n]);
+    const Ep128Emu::C09DiskMedia media=detected.regular?
+        Ep128Emu::inspectC09DiskMedia(*paths[n]):Ep128Emu::C09DiskMedia();
+    typedef Ep128Emu::DiskGeometryPreview P;
+    std::string label, tip;
+    if (detected.known() && legacyGeometry) {
+      const bool foreign=detected.type==P::SDD || detected.type==P::TRD;
+      const bool match=media.identified() &&
+          ((media.type==Ep128Emu::C09DiskMedia::SpeccySDD && detected.type==P::SDD) ||
+           (media.type==Ep128Emu::C09DiskMedia::BetaTRD && detected.type==P::TRD)) &&
+          media.tracks==int(detected.tracks) && media.sides==int(detected.sides);
+      label=detected.type==P::ExdosFAT?"EXDOS FAT":
+            detected.type==P::SDD?"SDD":
+            detected.type==P::TRD?"TRD":detected.name();
+      label+=" "+detected.displayGeometry();
+      tip=std::string(detected.name())+": "+detected.displayGeometry()+
+          " (tracks/sides/sectors/bytes per sector).";
+      if (detected.tracks>80)
+        tip+=" Total tracks: "+detected.geometry().substr(0,detected.geometry().find('/'))+".";
+      if (foreign && match && typeid(gui.vm)==typeid(Ep128::Ep128VM))
+        tip+=" This Enterprise mount route is read-only.";
+      else if (foreign && match)
+        tip+=" Guest filesystem and drive compatibility depend on the machine.";
+      else if (!foreign && !media.identified())
+        tip+=" Image access depends on drive settings and file permissions.";
+      if (detected.type==P::ApricotFAT || detected.type==P::EarlyFAT)
+        tip+=" Manual geometry may be required.";
+      if (detected.type==P::SDD)
+        tip+=" Expected side-major order.";
+      if (foreign && !match) {
+        label+=" ?";
+        tip+=" Name or geometry does not match the existing mount route.";
+      } else if (!foreign && media.identified()) {
+        label+=" ?";
+        tip+=" Content conflicts with the existing SDD/TRD mount route.";
+      }
+      if (!foreign && !media.identified() &&
+          ((originalTracks[n]>0 && originalTracks[n]!=int(detected.tracks)) ||
+           (originalSides[n]>0 && originalSides[n]!=int(detected.sides)) ||
+           (originalSectors[n]>0 && originalSectors[n]!=int(detected.sectors)) ||
+           (originalBytes[n]>0 && originalBytes[n]!=int(detected.bytes)))) {
+        label+=" ?";
+        tip+=" Manual geometry differs from content.";
+      }
+
+    }
+    else if (media.identified()) {
+      label=media.sideMajor()?"SDD (size only)":"TRD (size only)";
+      tip="Filename and size agree; filesystem header not verified.";
+      if (detected.type==P::Uncertain) {
+        label=media.sideMajor()?"SDD: header uncertain":"TRD: header uncertain";
+        tip="Header or geometry is inconsistent; existing mount policy unchanged.";
+      }
+    }
+    else if (media.type==Ep128Emu::C09DiskMedia::Invalid) {
+      label="Invalid SDD/TRD";
+      tip="Image length incompatible with existing mount route.";
+    }
+    else if (legacyGeometry && detected.type==P::Uncertain) {
+      label="Geometry uncertain";
+      tip="Header, FAT signature or image length inconsistent; use manual settings.";
+    }
+    infos[n]->copy_label(label.c_str());
+    infos[n]->copy_tooltip(tip.empty()?0:tip.c_str());
     if(!legacyGeometry)continue;
     const bool recognized=media.identified();
     tracks[n]->value(double(recognized?media.tracks:originalTracks[n]));

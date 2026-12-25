@@ -46,7 +46,7 @@
 
 #if defined(MAKECFG_USE_CURL) || defined(WIN32)
 #  ifndef MAKECFG_ROM_URL_1
-// Restore the exact ROM package used by original EP128emu 2.0.11.2.
+// Standard system ROM archive.
 #    define MAKECFG_ROM_URL_1   "https://ep128.hu/Emu/ep128emu_roms-2.0.11.bin"
 #  endif
 #  ifndef MAKECFG_ROM_URL_2
@@ -1352,14 +1352,12 @@ bool Ep128EmuConfigInstallerGUI::unpackROMFiles(const std::string& romDir,
     size_t  offs = nFiles * 32 + 4;
     if (offs > buf.size())
       throw Ep128Emu::Exception("unexpected end of packed ROM data");
-    // A transport-successful response must NOT be accepted if an obsolete
-    // 46-ROM archive (or an incomplete/modified package) was served instead
-    // of the genuine 2.0.11.2 package. Check all names and lengths BEFORE
+    // Accept only a complete standard ROM package. Check all names and lengths BEFORE
     // writing any ROM. Locally supplied archives remain user controlled.
     if (enableROMDownload && !usingLocalFile &&
         !Ep128EmuStandardROMs::isCompleteROMPackage(buf))
       throw Ep128Emu::Exception(
-          "Downloaded ROM package does not match EP128emu 2.0.11.2");
+          "Downloaded ROM package is incomplete or invalid");
     // extract and write all ROM files
     bool    err = false;        // true if there are any write errors
     for (size_t i = 0; i < nFiles; i++) {

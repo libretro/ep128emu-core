@@ -1,7 +1,7 @@
 
 
-#ifndef EP128EMU_BETADISK_TRIAL_MEDIA_HPP
-#define EP128EMU_BETADISK_TRIAL_MEDIA_HPP
+#ifndef EP128EMU_BETADISK_MEDIA_HPP
+#define EP128EMU_BETADISK_MEDIA_HPP
 #if defined(__APPLE__) || defined(__linux__)
 #include <cerrno>
 #include <cstdint>
@@ -14,7 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace Ep128EmuBetaTrial {
+namespace Ep128EmuBetaMedia {
 struct StagedTRD {
   std::string path;
   int tracks;
@@ -70,7 +70,7 @@ inline StagedTRD stageTRDReadOnly(const std::string& source) {
   const char *tmpdir=std::getenv("TMPDIR");
   std::string prefix=(tmpdir && *tmpdir ? tmpdir : "/tmp");
   if(prefix[prefix.size()-1]!='/')prefix+='/';
-  prefix+="ep128emu-ef08k-trd-XXXXXX";
+  prefix+="ep128emu-trd-XXXXXX";
   std::vector<char> p(prefix.begin(),prefix.end());p.push_back('\0');
   int fd=::mkstemp(p.data());
   if(fd<0)throw std::runtime_error("Beta Disk: cannot create private TRD copy");
@@ -147,16 +147,16 @@ inline StagedTRD stageTRDWritableCopy(const std::string& source,
   result.path=destination;
   return result;
 }
-} // namespace Ep128EmuBetaTrial
+} // namespace Ep128EmuBetaMedia
 #elif defined(WIN32)
-#include "speccydos_trial_media.hpp"
+#include "speccydos_media.hpp"
 #include <windows.h>
 #include <cstdio>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
-namespace Ep128EmuBetaTrial {
+namespace Ep128EmuBetaMedia {
 struct StagedTRD {
   std::string path;
   int tracks,sides;
@@ -164,12 +164,12 @@ struct StagedTRD {
 };
 inline void removeTemporary(const std::string& path) {
   if(path.empty()) return;
-  std::wstring w=Ep128EmuSpeccyTrial::widePath(path);
+  std::wstring w=Ep128EmuSpeccyMedia::widePath(path);
   (void) SetFileAttributesW(w.c_str(),FILE_ATTRIBUTE_NORMAL);
   (void) DeleteFileW(w.c_str());
 }
 inline std::vector<uint8_t> readExactRegularFile(const std::string& path,size_t maxBytes) {
-  const std::wstring name=Ep128EmuSpeccyTrial::widePath(path);
+  const std::wstring name=Ep128EmuSpeccyMedia::widePath(path);
   HANDLE h=CreateFileW(name.c_str(),GENERIC_READ,FILE_SHARE_READ,0,OPEN_EXISTING,
                        FILE_FLAG_OPEN_REPARSE_POINT,0);
   if(h==INVALID_HANDLE_VALUE)
@@ -206,8 +206,8 @@ inline StagedTRD stageTRDReadOnly(const std::string& source) {
   DWORD n=GetTempPathW(DWORD(sizeof(dir)/sizeof(dir[0])),dir);
   if(!n || n>=sizeof(dir)/sizeof(dir[0]))throw std::runtime_error("Beta Disk: no temp directory");
   wchar_t name[MAX_PATH]={0};
-  if(!GetTempFileNameW(dir,L"E8K",0,name))throw std::runtime_error("Beta Disk: cannot create temporary TRD");
-  result.path=Ep128EmuSpeccyTrial::utf8Path(name);
+  if(!GetTempFileNameW(dir,L"TRD",0,name))throw std::runtime_error("Beta Disk: cannot create temporary TRD");
+  result.path=Ep128EmuSpeccyMedia::utf8Path(name);
   HANDLE h=CreateFileW(name,GENERIC_WRITE,FILE_SHARE_READ,0,TRUNCATE_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
   if(h==INVALID_HANDLE_VALUE){removeTemporary(result.path);throw std::runtime_error("Beta Disk: cannot open private TRD");}
   DWORD written=0;
@@ -242,7 +242,7 @@ inline StagedTRD stageTRDWritableCopy(const std::string& source,
   if(bytes.size()==655360U) {result.tracks=80;result.sides=2;}
   else if(bytes.size()==163840U) {result.tracks=40;result.sides=1;}
   else throw std::runtime_error("Beta Disk: unsupported writable TRD geometry");
-  const std::wstring name=Ep128EmuSpeccyTrial::widePath(destination);
+  const std::wstring name=Ep128EmuSpeccyMedia::widePath(destination);
   HANDLE h=CreateFileW(name.c_str(),GENERIC_WRITE,0,0,CREATE_NEW,
                         FILE_ATTRIBUTE_NORMAL|FILE_FLAG_WRITE_THROUGH,0);
   if(h==INVALID_HANDLE_VALUE)
@@ -262,6 +262,6 @@ inline StagedTRD stageTRDWritableCopy(const std::string& source,
   result.path=destination;
   return result;
 }
-} // namespace Ep128EmuBetaTrial
+} // namespace Ep128EmuBetaMedia
 #endif // __APPLE__ || WIN32 || __linux__
 #endif

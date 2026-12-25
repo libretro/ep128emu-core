@@ -31,7 +31,7 @@ namespace ZX128 {
   {
     if (speccyDOS || betaDisk)
       throw Ep128Emu::Exception(
-          "SpeccyDOS trial: snapshots disabled until expansion state is serializable");
+          "Snapshots are unavailable while a Spectrum disk expansion is enabled");
     memory.saveState(f);
     ula.saveState(f);
     ay3.saveState(f);
@@ -55,7 +55,7 @@ namespace ZX128 {
   {
     if (speccyDOS || betaDisk)
       throw Ep128Emu::Exception(
-          "SpeccyDOS trial: snapshots disabled until expansion state is serializable");
+          "Snapshots are unavailable while a Spectrum disk expansion is enabled");
     Ep128Emu::File::Buffer  buf;
     buf.setPosition(0);
     buf.writeUInt32(0x01000000);        // version number
@@ -75,7 +75,7 @@ namespace ZX128 {
     saveMachineConfiguration(f);
     saveState(f);
     demoBuffer.clear();
-    demoBuffer.writeUInt32(0x0002000B); // version 2.0.11
+    demoBuffer.writeUInt32(0x0002000B); // demo format identifier
     demoFile = &f;
     isRecordingDemo = true;
     setCallback(&demoRecordCallback, this, true);
@@ -164,7 +164,7 @@ namespace ZX128 {
   {
     if (speccyDOS || betaDisk)
       throw Ep128Emu::Exception(
-          "SpeccyDOS trial: cannot load a snapshot while expansion active");
+          "Disable the Spectrum disk expansion before loading a snapshot");
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();

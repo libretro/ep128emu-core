@@ -28,6 +28,8 @@ class Ep128EmuGUI {open
   }
   decl {friend class Ep128EmuGUI_DebugWindow;} {public
   }
+  decl {friend class Cbm1541DebuggerWindow;} {public
+  }
   decl {friend class Ep128EmuGUIMonitor;} {public
   }
   decl {friend class Ep128EmuGUI_AboutWindow;} {public
@@ -67,18 +69,27 @@ class Ep128EmuGUI {open
   decl {bool oldPauseFlag;} {}
   decl {bool runtimeHUDEnabled;} {}
   decl {bool a02Enabled;} {}
+  decl {bool a02ProfileEnabled;} {}
+  decl {bool a02StartupDemoOverride;} {}
   decl {bool a02ShowSprites;} {}
   decl {bool a02ShowNative, a02ShowBack, a02ShowFront;} {}
   decl {bool cbmMftEnabled;} {}
+  decl {bool cbmMftProfileEnabled;} {}
   decl {bool cbmMftEOI;} {}
   decl {bool cbmMftPrinterEnabled;} {}
   decl {bool cbmPrinterSoundEnabled;} {}
+  decl {bool escpPrinterFast;} {}
   decl {std::string cbmMftPrinterDirectory;} {}
   decl {void toggleCbmMftPrinter();} {}
   decl {void saveCbmMftPrinterOutput();} {}
   decl {void newCbmMftPrinterPaper();} {}
   decl {CbmPrinterSpool cbmPrinterSpool;} {}
   decl {CbmPrinterPreviewWindow* cbmPrinterPreview;} {}
+  decl {Cbm1541DebuggerWindow* cbm1541Debugger;} {}
+  decl {static void menuCallback_Debug_Cbm1541(Fl_Widget*, void*);} {}
+  decl {void shutdownCbm1541Debugger();} {}
+  decl {void destroyCbm1541Debugger();} {}
+
   decl {Ep128Emu::Timer cbmPrinterPollTimer;} {}
   decl {bool drainCbmMftPrinter();} {}
   decl {void pollCbmMftPrinter();} {}
@@ -118,12 +129,28 @@ class Ep128EmuGUI {open
   decl {int betaDOSAutoEnterPolls;} {}
   decl {std::string runtimeStatusText;} {}
   decl {bool tapeRelayClickEnabled;} {}
+  decl {int floppyStepTimingModel;} {}
+  decl {bool floppyStepSoundEnabled;} {}
+  decl {void applyFloppyStepSoundLocked();} {}
+  decl {void applyTapeRelaySoundLocked();} {}
+  decl {void setFloppyStepTimingModel(int mode);} {}
+
   decl {bool printerCaptureEnabled;} {}
   decl {int printerCaptureOptInVersion;} {}
   decl {int printerOutputFormat;} {}
   decl {std::string printerOutputDirectory;} {}
   decl {std::FILE *printerOutputFile;} {}
   decl {uint64_t printerOverflowReported;} {}
+  decl {CbmPrinterSpool escpPrinterSpool;} {}
+  decl {CbmPrinterPreviewWindow* escpPrinterPreview;} {}
+  decl {std::string escpPrinterPending;} {}
+  decl {uint64_t escpPrinterRejected, escpPrinterLastCommitted;} {}
+  decl {bool drainEscpPrinter();} {}
+  decl {void showEscpPrinterPreview();} {}
+  decl {void closeEscpPrinterPreview();} {}
+  decl {void saveEscpPrinterRaw();} {}
+  decl {void newEscpPrinterPaper();} {}
+  decl {static void menuCallback_Machine_PrinterPreview(Fl_Widget *o, void *v);} {}
   decl {int tapeMotorSpinUpDelayMs;} {}
   decl {bool largeMenuEnabled;} {}
   decl {int rewindHistoryLimitMiB;} {}
@@ -139,12 +166,13 @@ class Ep128EmuGUI {open
   decl {uint32_t oldFloppyDriveLEDState;} {}
   decl {uint8_t oldCbmDriveLEDState;} {}
   decl {uint8_t oldTapeRemoteState;} {}
-  decl {uint32_t oldTapeMechanicalEngagementCount;} {}
+  decl {uint32_t oldTapeMotorClickCount;} {}
   decl {bool oldForceTapeMotorOn;} {}
   decl {bool oldTapeReadOnlyFlag;} {}
   decl {long oldTapePosition;} {}
   decl {uint32_t functionKeyState;} {}
   decl {int functionKeyOwner[4];} {}
+  decl {std::map<int, int> guestAltKeyOwners;} {}
   decl {int tapeButtonState;} {}
   decl {int oldTapeButtonState;} {}
   decl {std::string demoRecordFileName;} {}
@@ -317,6 +345,8 @@ class Ep128EmuGUI {open
   decl {void refreshApplicationShortcutMenus();} {}
   decl {void syncTimelineKeyState(int shortcutIndex, bool pressed);} {}
   decl {bool handleApplicationShortcut(int keyCode, bool isKeyPress);} {}
+  decl {bool isGuestAltKey(int key);} {}
+  decl {bool guestAltChord();} {}
   decl {static void nextFrameRepeatCallback(void *userData);} {}
   decl {static void previousFrameRepeatCallback(void *userData);} {}
   decl {static void errorMessageCallback(void *userData, const char *msg);} {}
@@ -376,6 +406,7 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_File_ScreenshotAs(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_ScreenshotSound(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_CbmPrinterSound(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_PrinterFast(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_AutoScreenshotFolder(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_AutoScreenshotDefault(Fl_Widget *o, void *v);} {}
   decl {static void screenshotNoticeTimeout(void *userData);} {}
@@ -505,6 +536,11 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_Options_SndDecVol(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_SndConfig(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_TapeRelayClick(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyStepSound(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyTimingFast(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyTiming1770(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyTiming1772(Fl_Widget *o, void *v);} {}
+
   decl {static void menuCallback_Options_FloppyRmA(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_FloppyRmB(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_FloppyRmC(Fl_Widget *o, void *v);} {}
@@ -522,7 +558,7 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_Options_FileIODir(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Debug_OpenDebugger(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Help_About(Fl_Widget *o, void *v);} {}
-  Function {Ep128EmuGUI(Ep128Emu::VideoDisplay& display_, Ep128Emu::AudioOutput& audioOutput_, Ep128Emu::VirtualMachine& vm_, Ep128Emu::VMThread& vmThread_, Ep128Emu::EmulatorConfiguration& config_) : display(display_), audioOutput(audioOutput_), vm(vm_), vmThread(vmThread_), config(config_), joystickInput(true)} {open
+  Function {Ep128EmuGUI(Ep128Emu::VideoDisplay& display_, Ep128Emu::AudioOutput& audioOutput_, Ep128Emu::VirtualMachine& vm_, Ep128Emu::VMThread& vmThread_, Ep128Emu::EmulatorConfiguration& config_) : display(display_), audioOutput(audioOutput_), vm(vm_), vmThread(vmThread_), config(config_), joystickInput(true), escpPrinterSpool(true,true)} {open
   } {
     code {{
   this->init_();
@@ -665,10 +701,12 @@ class Ep128EmuGUI {open
   } {
     code {{
   Fl::remove_timeout(&screenshotNoticeTimeout, (void *) this);
+  shutdownCbm1541Debugger();
   debugWindow->hide();
   ep128emuShutdownBetaPre(*this);
   vmThread.quit(true);
   ep128emuShutdownBetaPost(*this);
+  destroyCbm1541Debugger();
   // VM has stopped: flush any last acknowledged output before closing.
   if (printerOutputFile && typeid(vm) == typeid(Ep128::Ep128VM)) {
     std::string remaining;
@@ -678,6 +716,7 @@ class Ep128EmuGUI {open
   }
   closePrinterOutputFile();
   closeCbmMftPrinterPreview();
+  closeEscpPrinterPreview();
   errorMessageWindow->hide();
   diskConfigWindow->hide();
   displaySettingsWindow->hide();

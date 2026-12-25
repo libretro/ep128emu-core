@@ -78,7 +78,7 @@ namespace CPC464 {
     saveMachineConfiguration(f);
     saveState(f);
     demoBuffer.clear();
-    demoBuffer.writeUInt32(0x0002000B); // version 2.0.11
+    demoBuffer.writeUInt32(0x0002000B); // demo format identifier
     demoFile = &f;
     isRecordingDemo = true;
     setCallback(&demoRecordCallback, this, true);

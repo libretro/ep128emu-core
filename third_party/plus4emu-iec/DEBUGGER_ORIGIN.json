@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/istvan-v/plus4emu",
+  "commit": "939e65233b227a47e5523eca149de8247176e28f",
+  "license": "GPL-2.0-or-later per original source headers, COPYING retained",
+  "original": {
+    "disasm.cpp": "bd7bc455baaea07b8ace6dc6180e7656553d35fe28b0483f6b90a39534f8cdc9",
+    "disasm.hpp": "bdae79fab6b4699204b0de452ba23786d7296237f09f8ae51037b93a6816752b"
+  },
+  "adapted": {
+    "disasm1541.cpp": "e01d8aec5558443ae71f582c8a72e42c6e7dd95b349e0782736771656ea15be6",
+    "disasm1541.hpp": "b34dc6302759c483cc868568a8fb3eaa44b25b9a6301c0b654ece5305f8f1722"
+  },
+  "notes": "Original opcode, operand addressing and formatting tables unchanged. VC1541 readMemoryDebug and 16-bit address context replace Plus4Emu::VirtualMachine dependency."
+}

@@ -123,7 +123,7 @@ template<class Read,class IsRAM> inline uint32_t unitOwner(Read read,IsRAM isRAM
   if(resident(read,isRAM,&p)!=Present || !knownUnitVariable(read,p)) return 0;
   return p;
 }
-// Optional CBMKEEP 1.3–1.6, exact private ROM in its qualified slot 05h.
+// Recognise supported CBMKEEP firmware in ROM slot 05h.
  // Never infer its state from a signature, a fixed RAM address, or a filename.
 template<class Read> inline bool knownKeepROM(Read read)
 {

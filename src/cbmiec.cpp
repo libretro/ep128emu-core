@@ -1,6 +1,7 @@
 #include "cbmiec.hpp"
 #include "system.hpp"
 #include "../third_party/plus4emu-iec/src/vc1541.hpp"
+#include "../third_party/plus4emu-iec/src/disasm1541.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include "../gui/c15_sha256.hpp"
@@ -131,6 +132,38 @@ namespace Ep128 {
   CbmIEC::CbmIEC(const uint8_t *rom,size_t size,unsigned hz)
     : p(new Impl(hz)) { attachDrive(8,rom,size); }
   CbmIEC::~CbmIEC() {}
+  void CbmIEC::debugSetCallback(unsigned unit,DebugCallback cb,void* value) {
+    p->at(unit).setBreakPointCallback(cb,value);
+  }
+  CbmIEC::DebugRegisters CbmIEC::debugRegisters(unsigned unit) const {
+    Plus4::M7501Registers r; p->at(unit).debugGetRegisters(r);
+    DebugRegisters out;out.pc=r.reg_PC;out.a=r.reg_AC;out.x=r.reg_XR;
+    out.y=r.reg_YR;out.sp=r.reg_SP;out.p=r.reg_SR;return out;
+  }
+  uint8_t CbmIEC::debugRead(unsigned unit,uint16_t address) const {
+    return p->at(unit).readMemoryDebug(address);
+  }
+  bool CbmIEC::debugWriteRAM(unsigned unit,uint16_t address,uint8_t value) {
+    if(address>=0x0800) return false;
+    p->at(unit).writeMemoryDebug(address,value);return true;
+  }
+  uint16_t CbmIEC::debugDisassemble(unsigned unit,uint16_t address,std::string& line) const {
+    return uint16_t(Plus4::M7501Disassembler::disassembleInstruction(line,p->at(unit),address,true));
+  }
+  void CbmIEC::debugStepMode(unsigned unit,int mode) {
+    if(mode!=0 && mode!=1) throw std::invalid_argument("1541 debug step mode");
+    p->at(unit).debugSetSingleStep(mode);
+  }
+  void CbmIEC::debugSetBreakpoint(unsigned unit,int type,uint16_t address,int priority) {
+    if(type<1 || type>7 || priority < -1 || priority > 3)
+      throw std::invalid_argument("1541 breakpoint type or priority");
+    p->at(unit).debugSetBreakPoint(type,address,priority);
+  }
+  void CbmIEC::debugClear(unsigned unit) {
+    auto& d=p->at(unit);
+    d.debugSetSingleStep(0);d.debugClearBreakPoints();d.setBreakPointCallback(nullptr,nullptr);
+  }
+
   void CbmIEC::setSlotFrequency(unsigned hz) { p->setFrequency(hz); }
   void CbmIEC::setEOICompatibility(bool enabled) {
     p->compatibility=enabled;

@@ -55,6 +55,8 @@ namespace Ep128Emu {
     uint8_t     currentSide;
     bool        writeProtectFlag;
     bool        userWriteProtected;
+    bool        physicalDevice;
+    uint64_t    rotationPhase; // Q20 virtual microseconds within 200ms
     // Explicit SpeccyDOS-only raw side-major media; always host read-only.
     bool        sideMajorSDDReadOnly;
     bool        nativeSDDWritable;
@@ -94,6 +96,7 @@ namespace Ep128Emu {
       uint8_t nTracks, nSides, nSectorsPerTrack;
       uint16_t bytesPerSector;
       bool mounted, writeProtected, diskChangeFlag;
+      uint64_t rotationPhase;
       bool motorOnInput, isMotorOn;
       uint32_t ledStateCounter;
     };
@@ -122,6 +125,14 @@ namespace Ep128Emu {
     {
       currentSide = uint8_t(n & 1);
     }
+    inline bool isPhysicalDevice() const { return physicalDevice; }
+    static uint64_t rotationPeriod() { return UINT64_C(200000)<<20; }
+    inline uint64_t getRotationPhase() const { return rotationPhase; }
+    inline void advanceRotation(uint64_t delta) {
+      rotationPhase+=delta;
+      if(rotationPhase>=rotationPeriod())rotationPhase-=rotationPeriod();
+    }
+
     inline bool haveDisk() const
     {
       return (imageFile != (std::FILE *) 0);

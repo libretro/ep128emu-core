@@ -90,8 +90,8 @@ inline bool compatibleROM(const Family& f,unsigned family,const std::string& has
 }
 }
 #if defined(__APPLE__) || defined(WIN32) || defined(__linux__)
-#include "speccydos_trial_media.hpp"
-#include "betadisk_trial_media.hpp"
+#include "speccydos_media.hpp"
+#include "betadisk_media.hpp"
 #include "betadisk_bundled_rom.hpp"
 #include "c09_disk_file_identity.hpp"
 #include "c09_disk_media.hpp"
@@ -118,7 +118,7 @@ inline Media inspect(const std::string& path,unsigned family) {
   if(suffix!=(family?".trd":".sdd"))throw std::runtime_error("wrong disk format");
   std::vector<uint8_t> bytes;
 #ifdef WIN32
-  const std::wstring w=Ep128EmuSpeccyTrial::widePath(path);
+  const std::wstring w=Ep128EmuSpeccyMedia::widePath(path);
   HANDLE h=CreateFileW(w.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,
       0,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,0);
   if(h==INVALID_HANDLE_VALUE)throw std::runtime_error("disk unavailable");

@@ -1,8 +1,8 @@
-; EP128EMU 2.2.4 public source installer entrypoint.
+; EP128EMU 2.2.5 public source installer entrypoint.
 ; Exact same component list, directory selector and upgrade-cleanup policy
-; as the audited native 2.2.4 NSIS build. Never include local build paths.
+; as the audited native 2.2.5 NSIS build. Never include local build paths.
 ; Example (Windows cmd):
-;   makensis /DWIN64 /DEP128EMU_STAGE=C:\stage\ep128emu /DEP128EMU_OUTFILE=C:\output\ep128emu-2.2.4-win64.exe ep128emu.nsi
+;   makensis /DWIN64 /DEP128EMU_STAGE=C:\stage\ep128emu /DEP128EMU_OUTFILE=C:\output\ep128emu-2.2.5-win64.exe ep128emu.nsi
 ; WIN32 uses /DWIN32 and an x86 stage.
 !ifndef EP128EMU_STAGE
   !error "Supply /DEP128EMU_STAGE=<directory of staged payload>."

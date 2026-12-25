@@ -1,16 +1,8 @@
 // Shared, source-identical platform identity for the current unified release builds.
 #ifndef EP128EMU_BUILD_IDENTITY_HPP
 #define EP128EMU_BUILD_IDENTITY_HPP
-#define EP128EMU_BASE_VERSION "2.2.4"
-#if defined(EP128EMU_PRIVATE_TRIAL_ID)
-// Present only in opt-in private tester builds, never in a public release.
-// Stringify the identifier to avoid shell/compiler argument quote stripping.
-# define EP128EMU_TRIAL_ID_STR_1(x) #x
-# define EP128EMU_TRIAL_ID_STR(x) EP128EMU_TRIAL_ID_STR_1(x)
-# define EP128EMU_CUSTOM_VERSION EP128EMU_BASE_VERSION " / TEST " EP128EMU_TRIAL_ID_STR(EP128EMU_PRIVATE_TRIAL_ID)
-#else
-# define EP128EMU_CUSTOM_VERSION EP128EMU_BASE_VERSION
-#endif
+#define EP128EMU_BASE_VERSION "2.2.5"
+#define EP128EMU_CUSTOM_VERSION EP128EMU_BASE_VERSION
 #if defined(_WIN64) || defined(__MINGW64__)
 # define EP128EMU_BUILD_PLATFORM "Windows x64"
 #elif defined(_WIN32) || defined(WIN32) || defined(__MINGW32__)

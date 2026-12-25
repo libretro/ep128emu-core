@@ -207,7 +207,7 @@ namespace Ep128 {
     saveMachineConfiguration(f);
     saveState(f);
     demoBuffer.clear();
-    demoBuffer.writeUInt32(0x0002000B); // version 2.0.11
+    demoBuffer.writeUInt32(0x0002000B); // demo format identifier
     demoFile = &f;
     isRecordingDemo = true;
     setCallback(&demoRecordCallback, this, true);
@@ -280,7 +280,8 @@ namespace Ep128 {
       if (!floppyDrives[i].restoreRewindIdleState(s.drives[i]))
         return false; // invariant failure: VMThread lock is required
     }
-    return wd177x.restoreRewindIdleState(s.controller, floppyDrives, 4);
+    if(!wd177x.restoreRewindIdleState(s.controller, floppyDrives, 4))return false;
+    floppyStepSound.clear();syncFdcTimingCallback();return true;
   }
 
   bool Ep128VM::getIsRewindDirectFrameRequired() const
@@ -354,6 +355,7 @@ namespace Ep128 {
     if (enabled && cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before rewind");
     rewindRenderMode = enabled;
+    if (enabled) tapeQuietRelaySound.clear();
     for (int i = 0; i < 4; ++i)
       floppyDrives[i].setRewindWriteGuard(enabled);
   }
@@ -394,7 +396,7 @@ namespace Ep128 {
       const std::vector<unsigned char>& v,
       Ep128VM::RewindDiskState& out)
   {
-    if (v.size() < 14U || v[0] != 3U || v.size() > 4608U)
+    if (v.size() < 14U || (v[0] != 3U && v[0] != 4U) || v.size() > 4640U)
       return false;
     size_t pos = 14U;
     uint64_t n = 0U;
@@ -425,6 +427,11 @@ namespace Ep128 {
       if (!diskRewindGet(v, pos, n, 4))
         return false;
       d.ledStateCounter = uint32_t(n);
+      d.rotationPhase=0;
+      if(v[0]==4U){
+        if(!diskRewindGet(v,pos,d.rotationPhase,8) ||
+           d.rotationPhase>=Ep128Emu::FloppyDrive::rotationPeriod())return false;
+      }
       if (!diskRewindGet(v, pos, n, 2) || n > 1024U ||
           pos > v.size() || size_t(n) > v.size() - pos)
         return false;
@@ -486,7 +493,7 @@ namespace Ep128 {
       RewindDiskState d;
       if (!getRewindDiskState(d))
         return false;  // no checkpoint from an in-flight controller
-      state.machineData[0] = 3U;
+      state.machineData[0] = wd177x.getStepTimingModel()?4U:3U;
       diskRewindPut(state.machineData, d.hostIOEpoch, 8);
       for (int i = 0; i < 4; ++i) {
         const Ep128Emu::FloppyDrive::RewindIdleState& f = d.drives[i];
@@ -504,6 +511,7 @@ namespace Ep128 {
         for (size_t k = 0; k < 5U; ++k)
           diskRewindPut(state.machineData, flags[k] ? 1U : 0U, 1);
         diskRewindPut(state.machineData, f.ledStateCounter, 4);
+        if(state.machineData[0]==4U)diskRewindPut(state.machineData,f.rotationPhase,8);
         diskRewindPut(state.machineData, f.imageFileName.size(), 2);
         state.machineData.insert(state.machineData.end(),
                                  f.imageFileName.begin(), f.imageFileName.end());
@@ -556,7 +564,7 @@ namespace Ep128 {
     if (!canRestoreRewindRuntimeState(state))
       return false;
     const bool diskEnvelope = (state.machineData.size() >= 14U &&
-                               state.machineData[0] == 3U);
+                               (state.machineData[0] == 3U || state.machineData[0] == 4U));
     if (diskEnvelope) {
       RewindDiskState d;
       if (!diskRewindDecode(state.machineData, d) ||
@@ -628,6 +636,7 @@ namespace Ep128 {
     if (enabled && cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before rewind");
     rewindRestoreMode = enabled;
+    if (enabled) tapeQuietRelaySound.clear();
     dave.setRewindRestoreMode(enabled);
     if (enabled)
       snapshotLoadFlag = false;
@@ -645,6 +654,7 @@ namespace Ep128 {
       buf.setPosition(buf.getDataSize());
       throw Ep128Emu::Exception("incompatible ep128 snapshot version");
     }
+    tapeQuietRelaySound.clear();
     if (!rewindRestoreMode) {
       remoteControlState = 0x00;
       cancelPendingTapeRelayRelease();

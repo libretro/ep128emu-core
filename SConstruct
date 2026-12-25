@@ -34,8 +34,6 @@ officialRelease = int(ARGUMENTS.get('officialrelease', 0))
 if officialRelease not in (0, 1):
     Exit('OFFICIAL_RELEASE_INVALID_MODE')
 if officialRelease:
-    if ARGUMENTS.get('trialid', '').strip():
-        Exit('OFFICIAL_RELEASE_FORBIDS_TRIAL_ID')
     if not buildRelease or not enableA02HW or not buildUtilities or disableLua or disableSDL or not enableGLShaders or not enableSDExt or not enableReSID:
         Exit('OFFICIAL_RELEASE_REQUIRES_COMPLETE_FEATURE_PROFILE')
 
@@ -49,9 +47,7 @@ if winPerfMode != 'off':
         Exit('WINPERF_WIN7_REQUIRES_WIN32_X86')
     if winPerfMode == 'modern' and not win64CrossCompile:
         Exit('WINPERF_MODERN_REQUIRES_WIN64')
-    if not officialRelease and not ARGUMENTS.get('trialid','').strip():
-        Exit('WINPERF_REQUIRES_PRIVATE_TRIAL_ID_OR_OFFICIAL_RELEASE')
-# Separate implementation switch; the legacy diagnostic profiles remain valid.
+# Optional Windows audio/video pacing.
 winPacingMode = int(ARGUMENTS.get('winpacing', 0))
 if winPacingMode not in (0, 1):
     Exit('WINPACING_INVALID_MODE')
@@ -157,7 +153,7 @@ macPinnedFLTKConfig = None
 macPinnedFLTKFluid = None
 if hostMacBuild:
     # The prebuilt pinned FLTK 1.4.5 installation is an external build input,
-    # never a developer-specific absolute path embedded in released sources.
+    # configured via environment variables.
     # Universal builds use the fat FLTK libraries but still require the native
     # 1.4.5 'fluid' executable, supplied explicitly by the builder.
     nativeFLTK = (os.environ.get('EP128EMU_FLTK_NATIVE_PREFIX') or
@@ -505,13 +501,6 @@ ep128emuGUIEnvironment = copyEnvironment(ep128emuLibEnvironment)
 
 
 
-trialBuildID = ARGUMENTS.get('trialid', '').strip()
-if trialBuildID:
-    import re
-    if not re.fullmatch(r't[0-9]{3,}', trialBuildID) or int(trialBuildID[1:]) == 0:
-        Exit('INVALID_PRIVATE_TRIAL_ID: expected t001, t002, ...')
-    ep128emuGUIEnvironment.Append(
-        CPPDEFINES = [('EP128EMU_PRIVATE_TRIAL_ID', trialBuildID)])
 if mingwCrossCompile:
     ep128emuGUIEnvironment.Prepend(LINKFLAGS = ['-mwindows'])
 else:
@@ -813,6 +802,7 @@ if '-fno-inline-functions' in cbmHotEnvironment['CCFLAGS']:
 cbmHotObjects = cbmHotEnvironment.Object(Split('''
     src/cbmiec.cpp
     third_party/plus4emu-iec/src/vc1541.cpp
+    third_party/plus4emu-iec/src/disasm1541.cpp
     third_party/plus4emu-iec/src/cpu.cpp
     third_party/plus4emu-iec/src/cpuoptbl.cpp
     third_party/plus4emu-iec/src/via6522.cpp
@@ -934,13 +924,22 @@ ep128emuSources += fluidCompile(['gui/gui.fl', 'gui/disk_cfg.fl',
                                  'gui/debug.fl', 'gui/about.fl'])
 ep128emuSources += ['gui/debugger.cpp', 'gui/monitor.cpp', 'gui/main.cpp']
 if mingwCrossCompile:
+    windowsVersionHeader = ep128emuEnvironment.Command(
+        'resource/build_version.h',
+        ['gui/build_identity.hpp', 'tools/win_version.py'],
+        '"' + sys.executable + '" tools/win_version.py $SOURCE generate $TARGET')
     ep128emuResourceObject = ep128emuEnvironment.Command(
         'resource/resource.o',
         ['resource/ep128emu.rc', 'resource/cpc464emu.ico',
          'resource/ep128emu.ico', 'resource/tvc64emu.ico',
-         'resource/zx128emu.ico'],
+         'resource/zx128emu.ico'] + windowsVersionHeader,
         toolNamePrefix + 'windres -v -o $TARGET resource/ep128emu.rc')
     ep128emuSources += [ep128emuResourceObject]
+# The 1541 debugger's synchronization and scoped UI callbacks use C++11.
+# Compile the debugger with C++11.
+cbmDebugEnvironment = copyEnvironment(ep128emuEnvironment)
+cbmDebugEnvironment.Append(CXXFLAGS = ['-std=gnu++11'])
+ep128emuSources += cbmDebugEnvironment.Object('gui/cbm1541_debugger.cpp')
 ep128emu = ep128emuEnvironment.Program('ep128emu', ep128emuSources)
 
 if hostMacBuild:
@@ -968,7 +967,7 @@ tapeeditSources += ['tapeutil/tapeio.cpp']
 if mingwCrossCompile:
     tapeeditResourceObject = tapeeditEnvironment.Command(
         'resource/te_resrc.o',
-        ['resource/tapeedit.rc', 'resource/tapeedit.ico'],
+        ['resource/tapeedit.rc', 'resource/tapeedit.ico'] + windowsVersionHeader,
         toolNamePrefix + 'windres -v -o $TARGET resource/tapeedit.rc')
     tapeeditSources += [tapeeditResourceObject]
 tapeedit = tapeeditEnvironment.Program('tapeedit', tapeeditSources)
@@ -982,6 +981,20 @@ if hostMacBuild:
 
 if buildUtilities:
 
+    # SjASMep is an independent Z80 cross-assembler, not an emulator library.
+    sjasmepEnvironment = copyEnvironment(ep128emuLibEnvironment)
+    sjasmepEnvironment.Replace(LIBS = [])
+    sjasmepEnvironment.Replace(LINKFLAGS = [flag for flag in sjasmepEnvironment['LINKFLAGS']
+                                             if not str(flag).startswith('-Wl,-rpath,')])
+    sjasmepEnvironment.Append(CCFLAGS = ['-fno-exceptions', '-fno-rtti'])
+    if mingwCrossCompile:
+        sjasmepEnvironment.Append(CPPDEFINES = ['MINGW'])
+        sjasmepEnvironment.Append(LINKFLAGS = ['-static'])
+    else:
+        sjasmepEnvironment.Append(CPPDEFINES = [('MAX_PATH', 'MAXPATHLEN')])
+    sjasmep = sjasmepEnvironment.Program('sjasmep',
+        ['third_party/sjasmep/' + name + '.cpp' for name in
+         ('direct', 'loose', 'parser', 'piz80', 'reader', 'sjasm', 'sjio', 'tables')])
 
     tapeconvEnvironment = copyEnvironment(ep128emuLibEnvironment)
     configurePackage(tapeconvEnvironment, 'sndfile')
@@ -1115,9 +1128,14 @@ if hostMacBuild:
 # Include all native utility executables in SCons-built Mac app bundles.
 if hostMacBuild and buildUtilities:
     for utilityName in ('epcompress', 'epimgconv', 'iview2png',
-                        'tapeconv', 'epdoc2txt'):
+                        'tapeconv', 'epdoc2txt', 'sjasmep'):
         Command('ep128emu.app/Contents/MacOS/' + utilityName, utilityName,
                 'mkdir -p ep128emu.app/Contents/MacOS ; cp -pf $SOURCES $TARGET')
+
+    for filename in ('LICENSE', 'sjasm.txt', 'ORIGIN.json'):
+        Command('ep128emu.app/Contents/Resources/licenses/sjasmep/' + filename,
+                'third_party/sjasmep/' + filename,
+                'mkdir -p ep128emu.app/Contents/Resources/licenses/sjasmep ; cp -pf $SOURCES $TARGET')
 
 # -----------------------------------------------------------------------------
 
@@ -1130,7 +1148,9 @@ if not mingwCrossCompile:
                                    ['ln -s -f ep128emu "' + prgName + '"'])
     if buildUtilities:
         makecfgEnvironment.Install(instBinDir,
-                                   [epcompress, epimgconv, iview2png, tapeconv, epdoc2txt])
+                                   [epcompress, epimgconv, iview2png, tapeconv, epdoc2txt, sjasmep])
+        makecfgEnvironment.Install(instDataDir + "/licenses/sjasmep",
+                                   ["third_party/sjasmep/" + n for n in ("LICENSE", "sjasm.txt", "ORIGIN.json")])
     makecfgEnvironment.Install(instPixmapDir,
                                ["resource/cpc464emu.png",
                                 "resource/ep128emu.png",

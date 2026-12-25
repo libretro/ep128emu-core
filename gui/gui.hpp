@@ -36,8 +36,8 @@
 #include "emucfg.hpp"
 #include "script.hpp"
 #if defined(__APPLE__) || defined(WIN32)
-#  include "speccydos_trial_media.hpp"
-#  include "betadisk_trial_media.hpp"
+#  include "speccydos_media.hpp"
+#  include "betadisk_media.hpp"
 #  include "betadisk_bundled_rom.hpp"
 #  include "betadisk_trdos_keyboard.hpp"
 #endif
@@ -78,8 +78,10 @@ class Ep128EmuGUI_ScrollableOutput;
 #include "debugger.hpp"
 #include "shortcut_cfg.hpp"
 #include <atomic>
+#include <map>
 #include "cbm_printer_spool.hpp"
 class CbmPrinterPreviewWindow;
+class Cbm1541DebuggerWindow;
 #include "gui_fl.hpp"
 #include "disk_cfg_fl.hpp"
 #include "disp_cfg_fl.hpp"
