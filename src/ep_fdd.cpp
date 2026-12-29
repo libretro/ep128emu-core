@@ -222,7 +222,10 @@ namespace Ep128Emu {
       trackDirtyFlag(false),
       mediaWriteEpoch(0U),
       mediaMountEpoch(0U),
-      rewindWriteGuard(false)
+      rewindWriteGuard(false),
+      rewindIdentityScopeActive(false),
+      rewindIdentitySampleValid(false),
+      rewindIdentitySample(0U)
   {
     buf_.resize(0);
     this->reset();
@@ -249,6 +252,32 @@ namespace Ep128Emu {
   }
 
   uint64_t FloppyDrive::getRewindImageIdentity() const
+  {
+    if (!rewindIdentityScopeActive)
+      return queryRewindImageIdentity();
+    if (!rewindIdentitySampleValid) {
+      rewindIdentitySample = queryRewindImageIdentity();
+      rewindIdentitySampleValid = true;
+    }
+    return rewindIdentitySample;
+  }
+
+  void FloppyDrive::beginRewindIdentityScope()
+  {
+    rewindIdentityScopeActive = true;
+    rewindIdentitySampleValid = false;
+  }
+
+  bool FloppyDrive::endRewindIdentityScope(bool verify)
+  {
+    const bool sampled = rewindIdentityScopeActive && rewindIdentitySampleValid;
+    const uint64_t identity = rewindIdentitySample;
+    rewindIdentityScopeActive = false;
+    rewindIdentitySampleValid = false;
+    return !verify || !sampled || queryRewindImageIdentity() == identity;
+  }
+
+  uint64_t FloppyDrive::queryRewindImageIdentity() const
   {
     if (!imageFile)
       return 0U;

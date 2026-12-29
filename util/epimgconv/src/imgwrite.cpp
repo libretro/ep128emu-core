@@ -21,13 +21,18 @@
 // distributed without any restrictions.
 
 #include "epimgconv.hpp"
+#include <stdexcept>
+#include "ch_edit.hpp"
 #include "imgwrite.hpp"
+#include "modern.hpp"
+#include "video.hpp"
 #include "pngwrite.hpp"
 #include "compress.hpp"
 #include "decompm2.hpp"
 #include "system.hpp"
 
 #include <vector>
+#include <memory>
 
 static const unsigned char imageDisplayCode[] = {
   0x00, 0x05, 0x9C, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -70,14 +75,15 @@ static const unsigned char imageDisplayCode[] = {
 
 namespace Ep128ImgConv {
 
-  bool writeEPImageAsProgram(std::FILE *f,
-                             const Ep128ImgConv::ImageData& imgData,
-                             bool noCompress,
-      void (*progressMessageCallback)(void *userData, const char *msg),
-      bool (*progressPercentageCallback)(void *userData, int n),
-      void *progressCallbackUserData)
+  int programStart()
   {
-    std::vector< unsigned char >  buf;
+    return 256 + int(sizeof(imageDisplayCode)) - 16 + 4;
+  }
+
+  static void planProgram(const ImageData &imgData, std::vector<unsigned char> &buf,
+                          std::vector<unsigned char> *lptOnly, bool &noCompress, int *fileBytes=nullptr,
+                          const std::vector<unsigned char> *layout=nullptr)
+  {
     int     nLines = int(imgData[6]) | (int(imgData[7]) << 8);
     int     nChars = imgData[8];
     if (nLines < 1 || nLines > 288 || nChars < 1 || nChars > 46)
@@ -100,7 +106,25 @@ namespace Ep128ImgConv {
     else if ((videoMode & 0x60) == 0x20) {
       paletteColors = 4;
     }
-    int     lpbCnt = (fixedPalette ? (nLines <= 256 ? 1 : 2) : nLines);
+    // Global interlaced ATTR has one palette per field, not one per row.
+    const int paletteBytes = (fixedPalette ? 1 : nLines) * paletteColors;
+    std::vector<int> modernRuns;
+    const bool compact = imgData.glyphCount || imgData.blockAttr ||
+                         imgData.repeatLines || (videoMode & 14) == 14;
+    std::vector<unsigned char> display, planes;
+    std::vector<unsigned char> attributes;
+    if (compact) {
+      auto files = makeModernBundle("screen", imgData,true,layout);
+      for (auto &file : files) {
+        if (file.path == "screen.lpt") display.swap(file.data);
+        else if (file.path == "screen.bin") planes.swap(file.data);
+        else if (file.path == "screen.atr") attributes.swap(file.data);
+      }
+      size_t fieldBytes = display.size() / (interlaceMode ? 2 : 1);
+      for (size_t i = 0; i < fieldBytes; i += 16)
+        modernRuns.push_back(256 - display[i]);
+    } else if (imgData.isModern()) modernRuns = modernProgramRuns(imgData);
+    int     lpbCnt = modernRuns.empty() ? (fixedPalette ? (nLines <= 256 ? 1 : 2) : nLines) : int(modernRuns.size());
     unsigned int  lptSize = (unsigned int) (lpbCnt + 5) * 16U;
     if (nLines < 288)
       lptSize += 16U;
@@ -114,6 +138,52 @@ namespace Ep128ImgConv {
         (unsigned int) (sizeof(imageDisplayCode) / sizeof(unsigned char)) - 16U;
     unsigned int  uncompressedProgramSize =
         16U + imageDisplayCodeSize + 4U + imageDataSize;
+    if (compact) {
+      unsigned int start = unsigned(programStart()) + lptSize;
+      unsigned int second = start + unsigned(planes.size());
+      int count = imgData.glyphCount;
+      if (count) {
+        second = (second + count - 1) & ~(unsigned(count) - 1);
+        planes.resize(second - start);
+        planes.insert(planes.end(), imgData.glyphs.begin(), imgData.glyphs.end());
+      } else if (imgData.blockAttr) {
+        planes.insert(planes.end(), attributes.begin(), attributes.end());
+      }
+      imageDataSize = lptSize + unsigned(planes.size());
+      uncompressedProgramSize = 16U + imageDisplayCodeSize + 4U + imageDataSize;
+      std::vector<unsigned> mapOffsets;
+      if(count){
+        unsigned offset=0;
+        bool alternate=interlaceMode && imgData.cellHeight==1;
+        for(int r=0;r<lpbCnt*(alternate?2:1);r++){
+          int block=alternate ? (r&1)*lpbCnt+r/2 : r;
+          mapOffsets.push_back(offset);
+          offset+=(display[16*block+3]&63)-display[16*block+2];
+        }
+      }
+      int row = 0;
+      for (size_t i = 0; i < display.size(); i += 16) {
+        int f = int(i / 16) / lpbCnt, j = int(i / 16) % lpbCnt;
+        if (!j) row = 0;
+        unsigned a = start + (f * nLines + row) * nChars *
+                     ((videoMode & 14) == 14 ? 1 : 2) / (imgData.repeatLines ? 2 : 1);
+        unsigned b = 0;
+        if (count) {
+          // A one-line character occurs in only one of the two fields.
+          int cell = imgData.cellHeight;
+          int mapRow = interlaceMode && cell == 1 ? j * 2 + f : j;
+          int parity = interlaceMode ? (mapRow * cell + f) & 1 : 0;
+          a = start + mapOffsets[mapRow];
+          b = second / count + VideoMode::fontLine(cell, parity);
+        } else if (imgData.blockAttr) {
+          a = second + j * nChars;
+          b = start + (f * nLines + row) * nChars;
+        }
+        display[i+4] = a & 255; display[i+5] = (a >> 8) & 255;
+        display[i+6] = b & 255; display[i+7] = (b >> 8) & 255;
+        row += 256 - display[i];
+      }
+    }
     noCompress = noCompress || (uncompressedProgramSize <= 0xBF10U);
     if (uncompressedProgramSize > 0xFD30U) {
       throw Ep128Emu::Exception("image data size is too large for "
@@ -132,9 +202,12 @@ namespace Ep128ImgConv {
         buf.push_back(0x00);
       // LPT / display area
       int     lineNum = 0;
-      for (int yc = 0; yc < lpbCnt; yc++) {
-        int     lineCnt = 1;
-        if (fixedPalette)
+      if (compact) {
+        auto first = display.begin() + fieldNum * lpbCnt * 16;
+        buf.insert(buf.end(), first, first + lpbCnt * 16);
+      } else for (int yc = 0; yc < lpbCnt; yc++) {
+        int     lineCnt = modernRuns.empty() ? 1 : modernRuns[size_t(yc)];
+        if (fixedPalette && modernRuns.empty())
           lineCnt = ((yc + 1) < lpbCnt ? 256 : (nLines & 0xFF));
         unsigned int  offs = (unsigned int) lineNum * (unsigned int) nChars;
         unsigned int  ld1Addr =
@@ -155,9 +228,9 @@ namespace Ep128ImgConv {
         }
         if (fieldNum > 0 && (imgData[5] & 0x04) != 0) {
           if (ld1Addr != 0U)
-            ld1Addr -= (unsigned int) (nLines * paletteColors);
+            ld1Addr -= (unsigned int) paletteBytes;
           if (ld2Addr != 0U)
-            ld2Addr -= (unsigned int) (nLines * paletteColors);
+            ld2Addr -= (unsigned int) paletteBytes;
         }
         if (ld1Addr != 0U)
           ld1Addr += (0x0100U + imageDisplayCodeSize + 4U);
@@ -183,7 +256,7 @@ namespace Ep128ImgConv {
         for (int i = 0; i < paletteColors; i++)
           buf.push_back(imgData[readPos + i]);
         if ((yc + 1) >= lpbCnt || !fixedPalette)
-          readPos = readPos + size_t(paletteColors);
+          readPos = readPos + size_t(paletteColors) * (modernRuns.empty() || fixedPalette ? 1 : size_t(lineCnt));
         for (int i = paletteColors; i < 8; i++)
           buf.push_back(0x00);
         lineNum = lineNum + lineCnt;
@@ -231,8 +304,18 @@ namespace Ep128ImgConv {
       for (int i = 0; i < 12; i++)      // LD1, LD2, palette: unused
         buf.push_back(0x00);
     }
+    if (buf.size()!=lptSize)
+      throw Ep128Emu::Exception("Inconsistent display list size");
+    if (lptOnly) {
+      if (fileBytes) *fileBytes=int(uncompressedProgramSize);
+      lptOnly->swap(buf);
+      return;
+    }
     // video data
-    if (!attributeMode)
+    if (compact) {
+      buf.insert(buf.end(), planes.begin(), planes.end());
+      readPos = imgData.size();
+    } else if (!attributeMode)
       readPos = imgData.getVideoDataOffset(0);
     else
       readPos = imgData.getAttributeDataOffset(0);
@@ -240,7 +323,7 @@ namespace Ep128ImgConv {
       buf.push_back((unsigned char) imgData[readPos]);
       readPos++;
       if (readPos == imgData.getPaletteDataOffset(1))
-        readPos += size_t(nLines * paletteColors);
+        readPos += size_t(paletteBytes);
     }
     {
       std::vector< unsigned char >  tmpBuf;
@@ -259,33 +342,128 @@ namespace Ep128ImgConv {
       tmpBuf.push_back((unsigned char) (imageDataSize & 0xFFU));
       buf.insert(buf.begin(), tmpBuf.begin(), tmpBuf.end());
     }
-    if (!noCompress) {
-      // compress large (> 3*16K segments) program files
-      buf.erase(buf.begin(), buf.begin() + 16);
-      std::vector< unsigned char >  tmpBuf;
-      Ep128Compress::Compressor *compressor =
-          Ep128Compress::createCompressor(3, tmpBuf);
-      try {
-        if (progressMessageCallback && progressPercentageCallback) {
-          compressor->setProgressMessageCallback(progressMessageCallback,
-                                                 progressCallbackUserData);
-          compressor->setProgressPercentageCallback(progressPercentageCallback,
-                                                    progressCallbackUserData);
+    if (buf.size()!=uncompressedProgramSize)
+      throw Ep128Emu::Exception("Inconsistent EP program size");
+  }
+
+#include "ch_import.inc"
+
+  std::vector<unsigned char> programLPT(const ImageData &image, int *fileBytes)
+  {
+    std::vector<unsigned char> tmp, lpt;
+    bool plain=true;
+    planProgram(image,tmp,&lpt,plain,fileBytes);
+    return lpt;
+  }
+
+  // Pixels are stored by field. A block attribute belongs to the whole
+  // woven cell, including the alternating extra row of odd-height cells.
+  static bool flipAttributes(std::vector<unsigned char>& data,
+                             const ImageData& img, bool firstBit)
+  {
+    const int w=img[8], fields=(img[5]&128) ? 2 : 1;
+    const int h=img[6]+256*img[7], rows=h*fields;
+    const int cell=img.blockAttr ? img.cellHeight : 1;
+    if (cell<1 || rows%cell || data.size()<size_t(w*(rows+rows/cell)))
+      throw Ep128Emu::Exception("Invalid SFX attribute layout");
+    // 8x1 stores [attributes, pixels] per field. Larger cells use
+    // both pixel fields followed by one shared attribute map.
+    auto pixel=[&](int y) {
+      return img.blockAttr ? w*((y%fields)*h+y/fields)
+                           : w*((y%fields)*2*h+h+y/fields);
+    };
+    unsigned char *base=data.data()+data.size()-w*(rows+rows/cell);
+    bool changed=false;
+    for (int y=0;y<rows;y+=cell) {
+      int attr=img.blockAttr ? w*(rows+y/cell) : pixel(y)-w*h;
+      for (int x=0;x<w;x++) {
+        bool flip=bool(base[pixel(y)+x]&128);
+        if (!firstBit) {
+          int ones=0;
+          for (int i=0;i<cell;i++) {
+            unsigned b=base[pixel(y+i)+x];
+            b-=(b>>1)&0x55;
+            b=(b&0x33)+((b>>2)&0x33);
+            ones+=(b+(b>>4))&15;
+          }
+          flip=ones>4*cell;
         }
-        compressor->setCompressionLevel(10);
-        if (!(compressor->compressData(buf, 0x0100U, true, true))) {
-          delete compressor;
-          return false;
-        }
+        if (!flip) continue;
+        unsigned char &a=base[attr+x];
+        a=static_cast<unsigned char>((a>>4)|(a<<4));
+        for (int i=0;i<cell;i++) base[pixel(y+i)+x]^=255;
+        changed=true;
       }
-      catch (...) {
-        delete compressor;
-        throw;
-      }
-      delete compressor;
-      buf.clear();
-      Ep128Compress::addSFXModule(buf, tmpBuf, 3, false, true, false);
     }
+    return changed;
+  }
+
+  static bool packM3(std::vector<unsigned char>& buf,
+                     void (*message)(void *,const char *),
+                     bool (*percent)(void *,int),void *user)
+  {
+    std::vector<unsigned char> packed;
+    std::unique_ptr<Ep128Compress::Compressor> compressor(
+        Ep128Compress::createCompressor(3,packed));
+    if (message && percent) {
+      compressor->setProgressMessageCallback(message,user);
+      compressor->setProgressPercentageCallback(percent,user);
+    }
+    compressor->setCompressionLevel(10);
+    if (!compressor->compressData(buf,0x0100U,true,true)) return false;
+    buf.swap(packed);
+    return true;
+  }
+
+  static bool buildProgram(std::vector<unsigned char>& buf,
+                           const ImageData& imgData, bool noCompress, bool forceSFX,
+      void (*progressMessageCallback)(void *userData, const char *msg),
+      bool (*progressPercentageCallback)(void *userData, int n),
+      void *progressCallbackUserData, bool optimize=false)
+  {
+    planProgram(imgData,buf,nullptr,noCompress);
+    if (!forceSFX && noCompress) return true;
+    buf.erase(buf.begin(),buf.begin()+16);
+    const bool attr=forceSFX && optimize && imgData.isModern() &&
+                    !imgData.glyphCount && (imgData[16]&14)==4;
+    std::vector<unsigned char> original;
+    if (attr) original=buf;
+    if (!packM3(buf,progressMessageCallback,progressPercentageCallback,
+                progressCallbackUserData)) return false;
+    if (attr) {
+      // The M3 wrapper is identical for each stream. Preserve the
+      // original byte layout on ties and never modify the preview.
+      for (int i=0;i<2;i++) {
+        auto candidate=original;
+        if (!flipAttributes(candidate,imgData,i!=0)) continue;
+        if (!packM3(candidate,progressMessageCallback,progressPercentageCallback,
+                    progressCallbackUserData)) return false;
+        if (candidate.size()<buf.size()) buf.swap(candidate);
+      }
+    }
+    std::vector<unsigned char> packed;
+    packed.swap(buf);
+    Ep128Compress::addSFXModule(buf,packed,3,false,true,false);
+    return true;
+  }
+
+  bool prepareSFX(std::vector<unsigned char>& out,const ImageData& img,
+                  bool optimize,void (*message)(void *,const char *),
+                  bool (*percent)(void *,int),void *user)
+  {
+    if (!img.isModern()) throw Ep128Emu::Exception("Enterprise SFX requires Modern mode");
+    std::vector<unsigned char> program;
+    if (!buildProgram(program,img,false,true,message,percent,user,optimize)) return false;
+    out.swap(program);
+    return true;
+  }
+
+  bool writeEPImageAsProgram(std::FILE *f, const ImageData& imgData,
+      bool noCompress, void (*message)(void *, const char *),
+      bool (*percent)(void *, int), void *user)
+  {
+    std::vector<unsigned char> buf;
+    if (!buildProgram(buf,imgData,noCompress,false,message,percent,user)) return false;
     for (size_t i = 0; i < buf.size(); i++) {
       if (std::fputc(buf[i], f) == EOF)
         throw Ep128Emu::Exception("error writing output file");
@@ -978,13 +1156,26 @@ namespace Ep128ImgConv {
       int outputFormat, bool noCompress,
       void (*progressMessageCallback)(void *userData, const char *msg),
       bool (*progressPercentageCallback)(void *userData, int n),
-      void *progressCallbackUserData)
+      void *progressCallbackUserData, long *savedBytes, bool optimizeAttributes,
+      const std::vector<unsigned char> *preparedSFX)
   {
-    if (!((outputFormat >= 0 && outputFormat <= 6) ||
+    if (savedBytes) *savedBytes=-1;
+    // Check size and finish cancellable compression before opening the destination.
+    std::vector<unsigned char> sfx;
+    if (outputFormat==61 && !preparedSFX) {
+      if (!prepareSFX(sfx,imgData,optimizeAttributes,progressMessageCallback,
+                      progressPercentageCallback,progressCallbackUserData)) return false;
+      preparedSFX=&sfx;
+    }
+    if (outputFormat == 60) return writeModernBundle(fileName, imgData, false);
+    if (imgData.isModern() && outputFormat >= 3 && outputFormat <= 6 && imgData[4] != 0)
+      throw Ep128Emu::Exception("Choose a global palette or use Raw image + LPT / IVIEW");
+    if (!(outputFormat==61 || (outputFormat >= 0 && outputFormat <= 6) ||
           (outputFormat >= 11 && outputFormat <= 59 &&
            outputFormat != 20 && outputFormat != 30 && outputFormat != 40))) {
       throw Ep128Emu::Exception("invalid output format");
     }
+    if (outputFormat==0 && imgData.isModern()) programLPT(imgData);
     std::FILE *f = (std::FILE *) 0;
     try {
       if (fileName == (char *) 0 || fileName[0] == '\0')
@@ -994,6 +1185,11 @@ namespace Ep128ImgConv {
         throw Ep128Emu::Exception("error opening output file");
       bool    writeSuccessful = false;
       switch (outputFormat) {
+      case 61:
+        if (std::fwrite(preparedSFX->data(),1,preparedSFX->size(),f)!=preparedSFX->size())
+          throw Ep128Emu::Exception("error writing Enterprise SFX program");
+        writeSuccessful=true;
+        break;
       case 0:
         writeSuccessful = writeEPImageAsProgram(f, imgData, noCompress,
                                                 progressMessageCallback,
@@ -1038,6 +1234,7 @@ namespace Ep128ImgConv {
       }
       if (std::fflush(f) != 0)
         throw Ep128Emu::Exception("error writing output file");
+      if (savedBytes) *savedBytes=std::ftell(f);
       std::fclose(f);
       f = (std::FILE *) 0;
     }
@@ -1052,4 +1249,3 @@ namespace Ep128ImgConv {
   }
 
 }       // namespace Ep128ImgConv
-

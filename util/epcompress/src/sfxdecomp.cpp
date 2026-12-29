@@ -210,6 +210,27 @@ namespace Ep128Compress {
       outBuf.push_back(sfxCodePtr[i]);
   }
 
+  bool unpackM3Program(std::vector<unsigned char>& payload,
+                       const std::vector<unsigned char>& file)
+  {
+    const unsigned char *code=epSFXModule_M3_2+2;
+    const size_t loader=epSFXModule_M3_2[0]+256U*epSFXModule_M3_2[1];
+    const size_t fixed=sizeof(epSFXModule_M3_2)-2;
+    if(file.size()<16+fixed+4 || file.size()>0xBF10 || file[0] || file[1]!=5 ||
+       file.size()!=16U+file[2]+256U*file[3])return false;
+    const unsigned char *data=file.data()+16;
+    size_t bytes=file.size()-16-fixed;
+    for(size_t i=4;i<16;i++)if(file[i])return false;
+    for(size_t i=0;i<fixed;i++){
+      if(i>=loader-4 && i<loader)continue;
+      if(code[i]!=data[i+(i>=loader?bytes:0)])return false;
+    }
+    if(bytes!=data[loader-2]+256U*data[loader-1])return false;
+    std::vector<unsigned char> packed(data+loader,data+loader+bytes);
+    decompressData(payload,packed,3);
+    return payload.size()+256U==data[loader-4]+256U*data[loader-3];
+  }
+
   int decompressSFXProgram(std::vector< unsigned char >& outBuf,
                            const std::vector< unsigned char >& inBuf,
                            int compressionType, bool isExtension)

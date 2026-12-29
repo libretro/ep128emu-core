@@ -130,6 +130,7 @@ namespace Ep128ImgConv {
         imgData.setPixel(xc, yc, convertedImage[yc][xc]);
     }
     setProgressPercentage(100);
+    if (report) report->measure(imgData,config,&inputImage);
     progressMessage("");
     return true;
   }

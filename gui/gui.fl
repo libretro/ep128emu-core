@@ -68,8 +68,11 @@ class Ep128EmuGUI {open
   decl {int32_t oldSpeedPercentage;} {}
   decl {bool oldPauseFlag;} {}
   decl {bool runtimeHUDEnabled;} {}
+  decl {bool tapeREMDisplayEnabled;} {}
   decl {bool a02Enabled;} {}
   decl {bool a02ProfileEnabled;} {}
+  decl {bool a02Profile122;} {}
+  decl {bool a02Model122;} {}
   decl {bool a02StartupDemoOverride;} {}
   decl {bool a02ShowSprites;} {}
   decl {bool a02ShowNative, a02ShowBack, a02ShowFront;} {}
@@ -193,6 +196,7 @@ class Ep128EmuGUI {open
   decl {std::string snapshotDirectory;} {}
   decl {std::string demoDirectory;} {}
   decl {std::string soundFileDirectory;} {}
+  decl {std::string videoFileDirectory;} {}
   decl {std::string videoCaptureOutputFileName;} {}
   decl {std::string videoCaptureTempFileName;} {}
   decl {int activeVideoCaptureFormat;} {}
@@ -305,6 +309,7 @@ class Ep128EmuGUI {open
   decl {void createMenus();} {}
   decl {int getMenuBarHeight() const;} {}
   decl {void applyMenuSize();} {}
+  decl {void applyTapeREMDisplay();} {}
   decl {void applyRewindHistoryLimit();} {}
   decl {void requestMachineRestart(int machineType);} {}
   decl {void requestMachineRestartAndLoad(int machineType, int loadType, const std::string& fileName);} {}
@@ -327,13 +332,13 @@ class Ep128EmuGUI {open
   }
   decl {void unlockVMThread();} {public
   }
-  decl {bool browseFile(std::string& fileName, std::string& dirName, const char *pattern, int type, const char *title);} {public
+  decl {bool browseFile(std::string& fileName, std::string& dirName, const char *pattern, int type, const char *title, bool confirmOverwrite = true);} {public
   }
   decl {bool browseAudioOutputFile(std::string& fileName);} {public
   }
   decl {void writeFile(Ep128Emu::File& f, const char *fileName);} {public
   }
-  decl {void applyEmulatorConfiguration(bool updateWindowFlag_ = false);} {public
+  decl {void applyEmulatorConfiguration(bool updateWindowFlag_ = false, bool explicitFileIOChange = false, bool preserveRuntimeFileIO = false);} {public
   }
   decl {void setSnapshotRuntimeMemoryActive(bool active);} {public
   }
@@ -397,6 +402,8 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_File_QSSave(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_SaveSnapshot(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_RecordDemo(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_RecordDemoSeries(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_LoadDemoSeries(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_StopDemo(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_RecordSound(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_File_StopSndRecord(Fl_Widget *o, void *v);} {}
@@ -427,6 +434,8 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_Machine_RewindHistory16(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_RewindHistory32(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_RewindHistory64(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RewindHistory128(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RewindHistory256(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_RestartAsEP(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_RestartAsZX(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_RestartAsCPC(Fl_Widget *o, void *v);} {}
@@ -523,7 +532,11 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_Options_MenuSizeLarge(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_DpyConfig(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_RuntimeHUD(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_TapeREMDisplay(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_TwoDFX(Fl_Widget *o, void *v);} {}
+  decl {void selectA02Model(bool newer);} {}
+  decl {static void menuCallback_A02Model114(Fl_Widget *, void *);} {}
+  decl {static void menuCallback_A02Model122(Fl_Widget *, void *);} {}
   decl {static void menuCallback_Machine_TwoDFXSprites(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_TwoDFXNative(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_TwoDFXBack(Fl_Widget *o, void *v);} {}

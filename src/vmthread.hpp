@@ -149,6 +149,7 @@ namespace Ep128Emu {
     void rewindClearHistory_();
     void rewindClearForwardHistory_();
     void rewindCaptureFrame_();
+    void rewindPublishedFrame_();
     bool rewindRestoreFrame_(bool forward, bool renderFrame);
     bool rewindRestorePreviousFrameImpl_(bool renderFrame);
     bool rewindRestoreNextFrameImpl_(bool renderFrame);

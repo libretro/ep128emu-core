@@ -399,7 +399,7 @@ if winPerfMode != 'off':
          else 'EP128EMU_WINPERF_TARGET_MODERN')])
 
 
-    ep128emuLibEnvironment.Append(CXXFLAGS = ['-std=gnu++11'])
+ep128emuLibEnvironment.Append(CXXFLAGS = ['-std=gnu++11'])
 if winPacingMode:
     ep128emuLibEnvironment.Append(CPPDEFINES = ['EP128EMU_WINPACING'])
 if userFlags:
@@ -776,8 +776,20 @@ if enableA02HW or int(ARGUMENTS.get('a02core', 0)):
         'third_party/2dfxemu/src/demos/egg_D5_public_mesh.c',
         'third_party/2dfxemu/src/demos/firmware_page.c',
     ]
+    # Independent firmware models, with private symbols for the newer core.
+    a02Core122Environment = copyEnvironment(a02CoreEnvironment)
+    a02Core122Environment.Replace(CPPPATH = [
+        str(x).replace('third_party/2dfxemu/', 'third_party/2dfxemu122/')
+        for x in a02CoreEnvironment['CPPPATH']])
+    a02Core122Environment.Append(CCFLAGS = [
+        '-include', 'twodfx_symbol_prefix.h'])
+    a02Core122Objects = a02Core122Environment.Object([
+        source.replace('third_party/2dfxemu/', 'third_party/2dfxemu122/')
+        for source in a02CoreSources])
+    a02Core122Environment.Depends(a02Core122Objects,
+        'third_party/2dfxemu122/src/include/twodfx_symbol_prefix.h')
     a02CoreLibrary = a02CoreEnvironment.StaticLibrary(
-        'build/a02/a02_2dfx', a02CoreSources)
+        'build/a02/a02_2dfx', a02CoreSources + a02Core122Objects)
     Alias('a02core', a02CoreLibrary)
 
 # -----------------------------------------------------------------------------
@@ -1056,6 +1068,8 @@ if buildUtilities:
                            util/epimgconv/src/attr16.cpp
                            util/epimgconv/src/epimgconv.cpp
                            util/epimgconv/src/imageconv.cpp
+                           util/epimgconv/src/modern.cpp
+                           util/epimgconv/src/modern_export.cpp
                            util/epimgconv/src/img_cfg.cpp
                            util/epimgconv/src/imgwrite.cpp
                            util/epimgconv/src/pixel16_1.cpp
@@ -1071,6 +1085,15 @@ if buildUtilities:
                                          ep128Lib, ep128emuLib])
     if enableA02HW:
         epimgconvEnvironment.Append(LIBS = [a02CoreLibrary])
+    epimgconvResourceObjects = []
+    if mingwCrossCompile:
+        epimgconvResourceObjects = [epimgconvEnvironment.Command(
+            'resource/ic_resrc.o', ['resource/epimgconv.rc', 'resource/epimgconv.ico'],
+            toolNamePrefix + 'windres -v -o $TARGET resource/epimgconv.rc')]
+    epimgconvGUISources = ['util/epimgconv/src/imgconvgui.cpp',
+                           'util/epimgconv/src/img_disp.cpp']
+    if hostMacBuild:
+        epimgconvGUISources += ['util/epimgconv/src/macos_icon.mm']
     if mingwCrossCompile and not disableOpenGL:
         epimgconvCLIEnvironment = copyEnvironment(epimgconvEnvironment)
         epimgconvCLIEnvironment['LINKFLAGS'].remove('-mwindows')
@@ -1078,15 +1101,13 @@ if buildUtilities:
         epimgconvCLIMain = epimgconvCLIEnvironment.Object(
                                'main_cli', 'util/epimgconv/src/main.cpp')
         epimgconvCLI = epimgconvCLIEnvironment.Program(
-                           'epimgconv', [epimgconvCLIMain])
+                           'epimgconv', [epimgconvCLIMain] + epimgconvResourceObjects)
         Depends(epimgconvCLI, epimgconvLib)
         Depends(epimgconvCLI, compressLib)
         Depends(epimgconvCLI, ep128emuLib)
-    epimgconvSources = ['util/epimgconv/src/main.cpp']
+    epimgconvSources = ['util/epimgconv/src/main.cpp'] + epimgconvResourceObjects
     if not disableOpenGL:
-        epimgconvSources += ['util/epimgconv/src/imgconvgui.cpp',
-                             'util/epimgconv/src/img_disp.cpp',
-                             fluidCompile(['util/epimgconv/src/epimgconv.fl'])]
+        epimgconvSources += epimgconvGUISources + fluidCompile(['util/epimgconv/src/epimgconv.fl'])
     elif mingwCrossCompile:
         epimgconvEnvironment['LINKFLAGS'].remove('-mwindows')
     if mingwCrossCompile and not disableOpenGL:
@@ -1127,6 +1148,9 @@ if hostMacBuild:
 
 # Include all native utility executables in SCons-built Mac app bundles.
 if hostMacBuild and buildUtilities:
+    Command('ep128emu.app/Contents/Resources/epimgconv.icns',
+            'resource/epimgconv.icns',
+            'mkdir -p ep128emu.app/Contents/Resources ; cp -pf $SOURCES $TARGET')
     for utilityName in ('epcompress', 'epimgconv', 'iview2png',
                         'tapeconv', 'epdoc2txt', 'sjasmep'):
         Command('ep128emu.app/Contents/MacOS/' + utilityName, utilityName,
@@ -1147,6 +1171,8 @@ if not mingwCrossCompile:
         makecfgEnvironment.Command(prgName, ep128emu,
                                    ['ln -s -f ep128emu "' + prgName + '"'])
     if buildUtilities:
+        makecfgEnvironment.Install(instPixmapDir, ["resource/epimgconv.png"])
+        makecfgEnvironment.Install(instDesktopDir, ["resource/epimgconv.desktop"])
         makecfgEnvironment.Install(instBinDir,
                                    [epcompress, epimgconv, iview2png, tapeconv, epdoc2txt, sjasmep])
         makecfgEnvironment.Install(instDataDir + "/licenses/sjasmep",

@@ -243,6 +243,8 @@ namespace TVC64 {
     bool getA02EngineActive() const { return a02Device.engineActive(); }
     uint8_t getA02StatusSnapshot() const { return a02Device.statusSnapshot(); }
     void setA02Enabled(bool enabled);
+    bool getA02Model122() const { return a02Device.newer(); }
+    void setA02Model122(bool newer);
     void setA02ShowSprites(bool show) { a02Device.setShowSprites(show); }
     bool getA02ShowSprites() const { return a02Device.showSprites(); }
     void setA02ShowLayer(unsigned layer, bool show) { a02Device.setShowLayer(layer, show); }

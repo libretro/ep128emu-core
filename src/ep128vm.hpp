@@ -30,6 +30,7 @@
 #include "snd_conv.hpp"
 #include "soundio.hpp"
 #include "vm.hpp"
+#include "demo_series.hpp"
 #include "ep_fdd.hpp"
 #include "wd177x.hpp"
 #include "floppy_step_sound.hpp"
@@ -93,6 +94,7 @@ namespace Ep128 {
      public:
       void closeAllFiles();
       bool hasOpenFiles() const { return !fileChannels.empty(); }
+      bool getDefaultDeviceIsFILE() const { return defaultDeviceIsFILE; }
       void setDefaultDeviceIsFILE(bool isFILE)
       {
         defaultDeviceIsFILE = isFILE;
@@ -241,6 +243,14 @@ namespace Ep128 {
     uint32_t  externalDACOutput;
     Ep128Emu::File  *demoFile;
     Ep128Emu::File  *demoRecordPendingFile;
+    bool seriesRecording, seriesPlayback, seriesInternal, seriesOverwrite, seriesReplacePending;
+    bool demoPartMode, demoPartEnded, demoPartDefaultFILE, demoPartFileIOEnabled;
+    std::string seriesPath;
+    std::unique_ptr<Ep128Emu::File> seriesPart;
+    std::vector<Ep128Emu::DemoSeriesEntry> seriesEntries;
+    size_t seriesPlayIndex;
+    unsigned int seriesPartNumber;
+    uint64_t seriesStartFrame, seriesPartTicks;
     // contains demo data, which is the emulator version number as a 32-bit
     // integer ((MAJOR << 16) + (MINOR << 8) + PATCHLEVEL), followed by a
     // sequence of events in the following format:
@@ -416,6 +426,9 @@ namespace Ep128 {
     static void sidCallback(void *userData);
 #endif
     void startDemoRecording(Ep128Emu::File& f);
+    void startSeriesPart();
+    void finishSeriesPart(bool beforeHostIO = false);
+    void serviceDemoSeries();
     void stopDemoPlayback();
 #ifdef ENABLE_A02_2DFX
     void a02ConnectPorts();
@@ -442,6 +455,8 @@ namespace Ep128 {
     bool getA02EngineActive() const { return a02Device.engineActive(); }
     uint8_t getA02StatusSnapshot() const { return a02Device.statusSnapshot(); }
     void setA02Enabled(bool enabled);
+    bool getA02Model122() const { return a02Device.newer(); }
+    void setA02Model122(bool newer);
     void setA02ShowSprites(bool show) { a02Device.setShowSprites(show); }
     bool getA02ShowSprites() const { return a02Device.showSprites(); }
     void setA02ShowLayer(unsigned layer, bool show) { a02Device.setShowLayer(layer, show); }
@@ -525,6 +540,7 @@ namespace Ep128 {
      * Reset emulated machine; if 'isColdReset' is true, RAM is cleared.
      */
     virtual void reset(bool isColdReset = false);
+    virtual void resetForUser(bool isColdReset = false);
     /*!
      * Delete all ROM segments, and resize RAM to 'memSize' kilobytes;
      * implies calling reset(true).
@@ -581,6 +597,7 @@ namespace Ep128 {
      */
     virtual void setFileIODefaultDevice(bool isFILE)
     {
+      if (seriesRecording && isFILE != z80.getDefaultDeviceIsFILE()) stopDemo();
       z80.setDefaultDeviceIsFILE(isFILE);
     }
     /*!
@@ -836,11 +853,18 @@ namespace Ep128 {
      * frequency and timing settings, tape and disk state, and breakpoint list
      * are not saved.
      */
+    virtual void recordDemoSeries(const std::string& path, bool replace = false,
+                                  bool append = false);
+    virtual void playDemoSeries(const std::string& path);
+    virtual bool getDemoPlaybackBoundary() const;
+    virtual void acknowledgeDemoPlaybackBoundary();
+    void restoreDemoPartMetadata(const Ep128Emu::File::Buffer& data);
     virtual void saveState(Ep128Emu::File&);
     virtual void saveRewindState(Ep128Emu::File&);
     virtual size_t getRewindDeviceMemoryUsage() const;
+    virtual void releaseRewindMemory();
    private:
-    void saveState_(Ep128Emu::File&, bool includeDevice);
+    void saveState_(Ep128Emu::File&, bool includeDevice, bool includeMemory = true);
    public:
     /*!
      * Save clock frequency and timing settings.
@@ -895,6 +919,8 @@ namespace Ep128 {
     virtual unsigned int getRewindUnavailableReason() const;
     virtual bool getIsRewindDirectFrameRequired() const;
     virtual uint64_t getRewindHostIOEpoch() const;
+    virtual void beginRewindFrameMediaCheck();
+    virtual bool endRewindFrameMediaCheck(bool verify);
     virtual void setRewindRenderMode(bool enabled);
     virtual void setWorkingDirectory(const std::string& dirName_);
     virtual void setEnableFileIO(bool enabled);

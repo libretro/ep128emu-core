@@ -94,11 +94,18 @@ namespace Ep128Emu {
                             bool oddFrame_);
     void copyFrameToRingBuffer();
 #if defined(WIN32) && defined(EP128EMU_WINPACING)
-    void updateHostPresentationRate();
+    void updatePresentationSync();
     Timer presentationTimer;
     double nextPresentationTime;
     double presentationInterval;
-    void *presentationMonitor;
+    bool presentationVSync;
+    void *swapControlContext;
+    void *swapControlWindow;
+    void *swapControlMonitor;
+    unsigned long lastDisplayQuery = 0;
+    int swapControlMode;
+    int savedSwapInterval;
+    bool swapIntervalChanged;
 #endif
     static void fltkIdleCallback(void *userData_);
     // ----------------

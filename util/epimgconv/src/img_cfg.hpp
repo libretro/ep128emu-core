@@ -28,8 +28,9 @@
 
 namespace Ep128ImgConv {
 
-  class ImageConvConfig : public Ep128Emu::ConfigurationDB {
-   public:
+  // Snapshot only the values. The configuration database owns callbacks
+  // and references bound to its original instance.
+  struct ImageConvSettings {
     int     outputFormat;       // 0: EP program, 1: IVIEW uncompressed,
                                 // 2-5: IVIEW compressed, 6: Agsys CRF,
                                 // 7: ZozoTools VL/VS, 8: PaintBox, 9: Zaxial,
@@ -44,10 +45,11 @@ namespace Ep128ImgConv {
     int     borderColor;
     int     paletteResolution;  // in lines; 0: fixed palette
     int     conversionQuality;  // 1 to 9
+    double  oddColorErrorScale; // 0 links both fields to colorErrorScale
     double  colorErrorScale;    // 0.0 to 1.0
     int     ditherType;         // 0: none, 1: FS, 2: Stucki, 3: Jarvis,
                                 // 4: ordered (Bayer), 5: ordered (randomized)
-    double  ditherDiffusion;    // 0.0 to 1.0
+    double  ditherDiffusion;    // 0..1, also Bayer strength in Modern mode
     int     scaleMode;          // 0: no clipping, 1: no empty areas
     double  scaleX;
     double  scaleY;
@@ -62,7 +64,35 @@ namespace Ep128ImgConv {
     bool    noInterpolation;    // disable interpolation if true
     bool    noCompress;         // no automatic compression of large programs
     bool    configChangeFlag;
+    unsigned long revision=0;
+    void markChanged() { configChangeFlag=true; ++revision; }
+    bool modern;
+    bool halfWidth, halfHeight;
+    bool skipBiasColors;
+    bool optimizeAttributes;
+    int bayerSize;             // 0: automatic, otherwise 2, 4, 8
+    int modernDither() const {
+      return modern && ditherDiffusion<=0 ? 0 : ditherType;
+    }
+    int characterHeight, blockHeight;
+    int characterReserve;       // Editor slots, distributed across physical 64-glyph blocks
+    int modernFilter;           // -1: inherit; 0 nearest, 1 area, 2 bilinear, 3 Lanczos3, 4 bilinear + sharpen
+    int modernFit;              // -1: inherit; 0 fit, 1 fill, 2 native pixels
+    int modernPalette;          // -1: inherit; 0 global, 1 every N, 2 custom, 3 auto
+    int modernStep;
+    int modernBudget;
+    int modernWorkers;          // 0: bounded automatic worker count
+    std::string modernRanges;   // 1-based inclusive ranges: 1-96:0;97-288:1
+    bool modernOverwrite;       // CLI-only permission for multi-file replacement
+  };
+
+  class ImageConvConfig : public Ep128Emu::ConfigurationDB, public ImageConvSettings {
+   public:
+    void copySettings(const ImageConvSettings &s) {
+      ImageConvSettings::operator=(s);
+    }
    private:
+    static void configChangeCallbackString(void *, const std::string&, const std::string&);
     static void configChangeCallbackBoolean(void *userData_,
                                             const std::string& name_,
                                             bool value_);
@@ -95,4 +125,3 @@ namespace Ep128ImgConv {
 }       // namespace Ep128ImgConv
 
 #endif  // EPIMGCONV_IMG_CFG_HPP
-

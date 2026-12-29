@@ -58,8 +58,11 @@ private:
   int32_t oldSpeedPercentage;
   bool oldPauseFlag;
   bool runtimeHUDEnabled;
+  bool tapeREMDisplayEnabled;
   bool a02Enabled;
   bool a02ProfileEnabled;
+  bool a02Profile122;
+  bool a02Model122;
   bool a02StartupDemoOverride;
   bool a02ShowSprites;
   bool a02ShowNative, a02ShowBack, a02ShowFront;
@@ -180,6 +183,7 @@ private:
   std::string snapshotDirectory;
   std::string demoDirectory;
   std::string soundFileDirectory;
+  std::string videoFileDirectory;
   std::string videoCaptureOutputFileName;
   std::string videoCaptureTempFileName;
   int activeVideoCaptureFormat;
@@ -288,6 +292,7 @@ private:
   void createMenus();
   int getMenuBarHeight() const;
   void applyMenuSize();
+  void applyTapeREMDisplay();
   void applyRewindHistoryLimit();
   void requestMachineRestart(int machineType);
   void requestMachineRestartAndLoad(int machineType, int loadType, const std::string& fileName);
@@ -308,10 +313,10 @@ private:
 public:
   bool lockVMThread(size_t t = 2000);
   void unlockVMThread();
-  bool browseFile(std::string& fileName, std::string& dirName, const char *pattern, int type, const char *title);
+  bool browseFile(std::string& fileName, std::string& dirName, const char *pattern, int type, const char *title, bool confirmOverwrite = true);
   bool browseAudioOutputFile(std::string& fileName);
   void writeFile(Ep128Emu::File& f, const char *fileName);
-  void applyEmulatorConfiguration(bool updateWindowFlag_ = false);
+  void applyEmulatorConfiguration(bool updateWindowFlag_ = false, bool explicitFileIOChange = false, bool preserveRuntimeFileIO = false);
   void setSnapshotRuntimeMemoryActive(bool active);
   bool getSnapshotRuntimeMemoryActive() const { return snapshotRuntimeMemoryActive; }
 private:
@@ -374,6 +379,8 @@ private:
   static void menuCallback_File_QSSave(Fl_Widget *o, void *v);
   static void menuCallback_File_SaveSnapshot(Fl_Widget *o, void *v);
   static void menuCallback_File_RecordDemo(Fl_Widget *o, void *v);
+  static void menuCallback_File_RecordDemoSeries(Fl_Widget *o, void *v);
+  static void menuCallback_File_LoadDemoSeries(Fl_Widget *o, void *v);
   static void menuCallback_File_StopDemo(Fl_Widget *o, void *v);
   static void menuCallback_File_RecordSound(Fl_Widget *o, void *v);
   static void menuCallback_File_StopSndRecord(Fl_Widget *o, void *v);
@@ -404,6 +411,8 @@ private:
   static void menuCallback_Machine_RewindHistory16(Fl_Widget *o, void *v);
   static void menuCallback_Machine_RewindHistory32(Fl_Widget *o, void *v);
   static void menuCallback_Machine_RewindHistory64(Fl_Widget *o, void *v);
+  static void menuCallback_Machine_RewindHistory128(Fl_Widget *o, void *v);
+  static void menuCallback_Machine_RewindHistory256(Fl_Widget *o, void *v);
   static void menuCallback_Machine_RestartAsEP(Fl_Widget *o, void *v);
   static void menuCallback_Machine_RestartAsZX(Fl_Widget *o, void *v);
   static void menuCallback_Machine_RestartAsCPC(Fl_Widget *o, void *v);
@@ -500,7 +509,11 @@ private:
   static void menuCallback_Options_MenuSizeLarge(Fl_Widget *o, void *v);
   static void menuCallback_Options_DpyConfig(Fl_Widget *o, void *v);
   static void menuCallback_Options_RuntimeHUD(Fl_Widget *o, void *v);
+  static void menuCallback_Options_TapeREMDisplay(Fl_Widget *o, void *v);
   static void menuCallback_Machine_TwoDFX(Fl_Widget *o, void *v);
+  void selectA02Model(bool newer);
+  static void menuCallback_A02Model114(Fl_Widget *, void *);
+  static void menuCallback_A02Model122(Fl_Widget *, void *);
   static void menuCallback_Machine_TwoDFXSprites(Fl_Widget *o, void *v);
   static void menuCallback_Machine_TwoDFXNative(Fl_Widget *o, void *v);
   static void menuCallback_Machine_TwoDFXBack(Fl_Widget *o, void *v);

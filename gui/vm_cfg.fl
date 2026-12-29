@@ -9,13 +9,15 @@ decl {\#include "gui.hpp"} {selected
 class Ep128EmuGUI_MachineConfigWindow {open
 } {
   decl {Ep128EmuGUI& gui;} {}
-  Function {Ep128EmuGUI_MachineConfigWindow(Ep128EmuGUI& gui_) : gui(gui_)} {open
+  decl {bool fileIOInitialSetting;} {}
+  decl {bool fileIOSelectionDirty;} {}
+  Function {Ep128EmuGUI_MachineConfigWindow(Ep128EmuGUI& gui_) : gui(gui_), fileIOInitialSetting(gui_.config.vm.enableFileIO), fileIOSelectionDirty(false)} {open
   } {
     Fl_Window window {
       label {Machine configuration}
       callback {{
   try {
-    gui.applyEmulatorConfiguration();
+    applyChanges();
   }
   catch (std::exception& e) {
     gui.errorMessage(e.what());
@@ -29,7 +31,7 @@ class Ep128EmuGUI_MachineConfigWindow {open
         label Apply
         callback {{
   try {
-    gui.applyEmulatorConfiguration();
+    applyChanges();
   }
   catch (std::exception& e) {
     gui.errorMessage(e.what());
@@ -42,7 +44,7 @@ class Ep128EmuGUI_MachineConfigWindow {open
         label OK
         callback {{
   try {
-    gui.applyEmulatorConfiguration();
+    applyChanges();
   }
   catch (std::exception& e) {
     gui.errorMessage(e.what());
@@ -121,10 +123,9 @@ class Ep128EmuGUI_MachineConfigWindow {open
             Fl_Light_Button vmEnableFileIOValuator {
               label {Enable virtual file I/O}
               callback {{
-  gui.config.vm.enableFileIO = (o->value() != 0);
-  gui.config.vmConfigurationChanged = true;
+  fileIOSelectionDirty = ((o->value() != 0) != fileIOInitialSetting);
 }}
-              tooltip {If enabled, the emulated machine can directly access files in the working directory if the ROM module for this function is loaded (epfileio.rom to segment 10)} xywh {30 248 165 25} color 50 selection_color 3
+              tooltip {If enabled, the emulated machine can directly access files in the working directory if the ROM module for this function is loaded (epfileio.rom to segment 10). Changing this setting on Enterprise causes a cold reset when applied.} xywh {30 248 165 25} color 50 selection_color 3
             }
             Fl_Light_Button vmEnableSDExtValuator {
               label {Enable SD card}
@@ -1173,9 +1174,37 @@ Below: base/reset machine configuration}
   delete window;
 }} {}
   }
+  Function {applyChanges()} {open return_type void
+  } {
+    code {{
+  const bool explicitChange = fileIOSelectionDirty;
+  const bool previousFILE = gui.config.vm.enableFileIO;
+  const bool previousVMChanged = gui.config.vmConfigurationChanged;
+  if (explicitChange) {
+    gui.config.vm.enableFileIO = (vmEnableFileIOValuator->value() != 0);
+    gui.config.vmConfigurationChanged = true;
+  }
+  try {
+    gui.applyEmulatorConfiguration(false, explicitChange, true);
+  }
+  catch (...) {
+    if (explicitChange) {
+      gui.config.vm.enableFileIO = previousFILE;
+      gui.config.vmConfigurationChanged = previousVMChanged;
+    }
+    throw;
+  }
+  fileIOInitialSetting = gui.config.vm.enableFileIO;
+  fileIOSelectionDirty = false;
+}} {}
+  }
   Function {show()} {open return_type void
   } {
     code {{
+  if (!window->shown()) {
+    fileIOInitialSetting = gui.config.vm.enableFileIO;
+    fileIOSelectionDirty = false;
+  }
   updateWindow();
   if (!window->shown())
     gui.positionAuxiliaryWindow(window);
@@ -1231,7 +1260,10 @@ Below: base/reset machine configuration}
   vmVideoFrequencyValuator->value(double(gui.config.vm.videoClockFrequency));
   vmSoundClockFrequencyValuator->value(double(gui.config.vm.soundClockFrequency));
   enableMemoryTimingValuator->value(gui.config.vm.enableMemoryTimingEmulation ? 1 : 0);
-  vmEnableFileIOValuator->value(gui.config.vm.enableFileIO ? 1 : 0);
+  if (!fileIOSelectionDirty) {
+    fileIOInitialSetting = gui.config.vm.enableFileIO;
+    vmEnableFileIOValuator->value(fileIOInitialSetting ? 1 : 0);
+  }
   vmEnableSDExtValuator->value(gui.config.sdext.enabled ? 1 : 0);
   videoCaptureFrameRateValuator->value(double(gui.config.videoCapture.frameRate));
   videoCaptureYUVFormatValuator->value(gui.config.videoCapture.format);

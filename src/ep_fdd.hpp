@@ -83,6 +83,12 @@ namespace Ep128Emu {
     uint64_t    mediaWriteEpoch;
     uint64_t    mediaMountEpoch;
     bool        rewindWriteGuard;
+    // The VM owner may reuse one identity sample within a completed
+    // frame checkpoint. A fresh sample is required when the scope closes.
+    mutable bool rewindIdentityScopeActive;
+    mutable bool rewindIdentitySampleValid;
+    mutable uint64_t rewindIdentitySample;
+    uint64_t queryRewindImageIdentity() const;
     // ----------------
     void closeDiskImage();
     uint8_t getLEDState_();
@@ -147,6 +153,8 @@ namespace Ep128Emu {
     inline bool isWritableTRDCopy() const { return writableTRDCopy; }
     inline uint64_t getMediaWriteEpoch() const { return mediaWriteEpoch; }
     uint64_t getRewindImageIdentity() const;
+    void beginRewindIdentityScope();
+    bool endRewindIdentityScope(bool verify);
     bool isRewindRegularImageEligible() const;
     inline void setRewindWriteGuard(bool enabled) { rewindWriteGuard = enabled; }
     inline bool requiresDurableWrite() const

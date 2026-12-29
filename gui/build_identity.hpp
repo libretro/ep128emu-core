@@ -1,7 +1,7 @@
 // Shared, source-identical platform identity for the current unified release builds.
 #ifndef EP128EMU_BUILD_IDENTITY_HPP
 #define EP128EMU_BUILD_IDENTITY_HPP
-#define EP128EMU_BASE_VERSION "2.2.5"
+#define EP128EMU_BASE_VERSION "2.2.6"
 #define EP128EMU_CUSTOM_VERSION EP128EMU_BASE_VERSION
 #if defined(_WIN64) || defined(__MINGW64__)
 # define EP128EMU_BUILD_PLATFORM "Windows x64"

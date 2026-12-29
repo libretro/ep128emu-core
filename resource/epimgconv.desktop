@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=epimgconv
+Comment=Enterprise 128 image converter
+Comment[hu]=Enterprise 128 képkonvertáló
+Exec=epimgconv
+Icon=epimgconv
+Terminal=false
+StartupWMClass=epimgconv
+Categories=Graphics;RasterGraphics;

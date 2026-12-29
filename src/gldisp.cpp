@@ -40,6 +40,8 @@
 #include "omniscale_shader.hpp"
 #endif
 
+#include "scanline_filter.hpp"
+
 #ifdef WIN32
 #  include <wingdi.h>
 #  include "gui/gl_compatibility_gate.hpp"
@@ -171,6 +173,7 @@ static bool queryGLShaderFunctions()
 #ifdef ENABLE_GL_SHADERS
 
 static const char *shaderSourceQ3[1] = {
+  EP128EMU_SCANLINE_GLSL
   "uniform sampler2D textureHandle;\n"
   "uniform float lineShade;\n"
   "void main()\n"
@@ -178,12 +181,13 @@ static const char *shaderSourceQ3[1] = {
   "  float txc = gl_TexCoord[0][0];\n"
   "  float tyc = gl_TexCoord[0][1] + 0.015625;\n"
   "  vec4 p0  = texture2D(textureHandle, vec2(txc, tyc));\n"
-  "  p0 = p0 * mix(cos(tyc * 100.531) * -0.5 + 0.5, 1.0, lineShade);\n"
+  "  p0 = p0 * mix(epScanline(tyc * 100.531), 1.0, lineShade);\n"
   "  gl_FragColor = vec4(p0.r, p0.g, p0.b, 1.0);\n"
   "}\n"
 };
 
 static const char *shaderSourcePAL[1] = {
+  EP128EMU_SCANLINE_GLSL
   "uniform sampler2D textureHandle;\n"
   "uniform float lineShade;\n"
   "const mat4 yuv2rgbMatrix = mat4( 1.21433,  0.00000,  0.38046, -1.95146,\n"
@@ -211,7 +215,7 @@ static const char *shaderSourcePAL[1] = {
   "              + (pp1.br * 0.92) + p0.br + (pm1.br * 1.04)\n"
   "              + (pm2.br * 0.96) + (pm3.br * 0.80) + (pm4.br * 0.57)\n"
   "              + (pm5.br * 0.37);\n"
-  "  float f = mix(cos(tyc * 100.531) * -0.5 + 0.5, 1.0, lineShade);\n"
+  "  float f = mix(epScanline(tyc * 100.531), 1.0, lineShade);\n"
   "  gl_FragColor = (vec4(ytmp, ctmp[0], ctmp[1], 1.0) * yuv2rgbMatrix) * f;\n"
   "}\n"
 };
@@ -301,6 +305,17 @@ namespace Ep128Emu {
     glCompileShader_(GLuint(shaderHandle));
     GLint   compileStatus = GL_FALSE;
     glGetShaderiv_(GLuint(shaderHandle), GL_COMPILE_STATUS, &compileStatus);
+    if (compileStatus == GL_FALSE && shaderMode_ != 3) {
+      // Some old drivers accept the original shader but reject derivatives.
+      const char *src = shaderMode_ == 2 ? shaderSourcePAL[0] : shaderSourceQ3[0];
+      const char *legacy[2] = {
+        "float epScanline(float phase) { return cos(phase) * -0.5 + 0.5; }\n",
+        src + std::strlen(EP128EMU_SCANLINE_GLSL)
+      };
+      glShaderSource_(GLuint(shaderHandle), GLsizei(2), legacy, (GLint *) 0);
+      glCompileShader_(GLuint(shaderHandle));
+      glGetShaderiv_(GLuint(shaderHandle), GL_COMPILE_STATUS, &compileStatus);
+    }
     if (compileStatus == GL_FALSE) {
       deleteShader();
       return false;
@@ -489,7 +504,13 @@ namespace Ep128Emu {
 #if defined(WIN32) && defined(EP128EMU_WINPACING)
       nextPresentationTime(0.0),
       presentationInterval(1.0 / 60.0),
-      presentationMonitor((void *) 0),
+      presentationVSync(false),
+      swapControlContext((void *) 0),
+      swapControlWindow((void *) 0),
+      swapControlMonitor((void *) 0),
+      swapControlMode(-1),
+      savedSwapInterval(1),
+      swapIntervalChanged(false),
 #endif
       colormap(),
       linesChanged((bool *) 0),
@@ -912,18 +933,42 @@ namespace Ep128Emu {
   }
 
 #if defined(WIN32) && defined(EP128EMU_WINPACING)
-  void OpenGLDisplay::updateHostPresentationRate()
+  void OpenGLDisplay::updatePresentationSync()
   {
-
-
-
+    // Swap control is window state; resolve entry points in the current context.
     HDC dc = wglGetCurrentDC();
+    HGLRC rc = wglGetCurrentContext();
     HWND window = dc ? WindowFromDC(dc) : (HWND) 0;
     HMONITOR monitor = window ? MonitorFromWindow(window,
-        MONITOR_DEFAULTTONEAREST) : (HMONITOR) 0;
-    if (presentationMonitor == (void *) monitor)
+                                        MONITOR_DEFAULTTONEAREST) : (HMONITOR) 0;
+    int requestedMode = videoResampleEnabled ? 1 : 0;
+    if (valid() && swapControlContext == (void *) rc &&
+        swapControlWindow == (void *) window &&
+        swapControlMonitor == (void *) monitor &&
+        swapControlMode == requestedMode &&
+        GetTickCount() - lastDisplayQuery < 2000UL)
       return;
-    presentationMonitor = (void *) monitor;
+    lastDisplayQuery = GetTickCount();
+    if (!dc || !rc || !window) {
+      presentationVSync = false;
+      return;
+    }
+    const bool identityChanged = swapControlContext != (void *) rc ||
+        swapControlWindow != (void *) window || swapControlMonitor != (void *) monitor ||
+        swapControlMode != requestedMode;
+    const bool oldVSync = presentationVSync;
+    const double oldInterval = presentationInterval;
+    if (swapControlWindow != (void *) window) {
+      // A recreated window has its own original swap interval.
+      swapIntervalChanged = false;
+      savedSwapInterval = 1;
+    }
+    swapControlContext = (void *) rc;
+    swapControlWindow = (void *) window;
+    swapControlMonitor = (void *) monitor;
+    swapControlMode = requestedMode;
+    presentationVSync = false;
+    if (identityChanged) nextPresentationTime = 0.0;
     presentationInterval = 1.0 / 60.0;
     MONITORINFOEXA info;
     std::memset(&info, 0, sizeof(info));
@@ -935,8 +980,45 @@ namespace Ep128Emu {
         EnumDisplaySettingsExA(info.szDevice, ENUM_CURRENT_SETTINGS, &mode, 0) &&
         mode.dmDisplayFrequency >= 20 && mode.dmDisplayFrequency <= 500)
       presentationInterval = 1.0 / double(mode.dmDisplayFrequency);
-    nextPresentationTime = presentationTimer.getRealTime();
+    if (oldInterval != presentationInterval) nextPresentationTime = 0.0;
+    typedef const char *(WINAPI *GetExtensionsARB)(HDC);
+    typedef const char *(WINAPI *GetExtensionsEXT)();
+    typedef BOOL (WINAPI *SetInterval)(int);
+    typedef int (WINAPI *GetInterval)();
+    // Some WGL implementations use 1, 2, 3 or -1 as failure sentinels.
+    const auto lookup = [](const char *name) -> PROC {
+      PROC p = wglGetProcAddress(name);
+      return Ep128EmuGLCompat::validProc(p) ? p : (PROC) 0;
+    };
+    GetExtensionsARB getARB = (GetExtensionsARB)
+        lookup("wglGetExtensionsStringARB");
+    GetExtensionsEXT getEXT = (GetExtensionsEXT)
+        lookup("wglGetExtensionsStringEXT");
+    const char *extensions = getARB ? getARB(dc) : (const char *) 0;
+    if (!extensions && getEXT)
+      extensions = getEXT();
+    if (!Ep128EmuGLCompat::hasExtension(extensions, "WGL_EXT_swap_control"))
+      return;
+    SetInterval setInterval = (SetInterval) lookup("wglSwapIntervalEXT");
+    GetInterval getInterval = (GetInterval) lookup("wglGetSwapIntervalEXT");
+    if (!setInterval || !getInterval)
+      return;
+    if (videoResampleEnabled) {
+      if (!swapIntervalChanged)
+        savedSwapInterval = getInterval();
+      if (getInterval() == 1 || setInterval(1)) {
+        swapIntervalChanged = (savedSwapInterval != 1);
+        presentationVSync = (getInterval() == 1);
+      }
+    }
+    else if (swapIntervalChanged) {
+      if (getInterval() == savedSwapInterval ||
+          (setInterval(savedSwapInterval) && getInterval() == savedSwapInterval))
+        swapIntervalChanged = false;
+    }
+    if (oldVSync != presentationVSync) nextPresentationTime = 0.0;
   }
+
 #endif
 
   void OpenGLDisplay::fltkIdleCallback(void *userData_)
@@ -944,7 +1026,8 @@ namespace Ep128Emu {
 #if defined(WIN32) && defined(EP128EMU_WINPACING)
     if (winPacingEnabled()) {
       OpenGLDisplay *d = static_cast<OpenGLDisplay *>(userData_);
-      double wait = d->nextPresentationTime - d->presentationTimer.getRealTime();
+      double wait = d->presentationVSync ? 0.001 :
+          d->nextPresentationTime - d->presentationTimer.getRealTime();
       // Never block the FLTK event loop for a full refresh period.
       if (d->hostPresentationPaused || wait <= 0.0) wait = 0.001;
       if (wait > 0.002) wait = 0.002;
@@ -1568,7 +1651,9 @@ namespace Ep128Emu {
     // resources whenever FLTK reports a new context.
     if (!this->context_valid()) {
 #if defined(WIN32) && defined(EP128EMU_WINPACING)
-      presentationMonitor = (void *) 0;
+      swapControlContext = (void *) 0;
+      swapControlMode = -1;
+      presentationVSync = false;
       nextPresentationTime = 0.0;
 #endif
       textureID = 0UL;
@@ -1582,8 +1667,8 @@ namespace Ep128Emu {
       redrawFlag = true;
     }
 #if defined(WIN32) && defined(EP128EMU_WINPACING)
-    if (winPacingEnabled() && videoResampleEnabled)
-      updateHostPresentationRate();
+    if (winPacingEnabled())
+      updatePresentationSync();
 #endif
     if (!textureID)
       initializeGLDisplay();
@@ -1805,6 +1890,16 @@ namespace Ep128Emu {
             textureID = 0UL;
             if (oldTextureID)
               glDeleteTextures(1, &oldTextureID);
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+            // Return the previous interval before FLTK replaces the drawable.
+            if (winPacingEnabled() && swapIntervalChanged) {
+              const bool wasResampling = videoResampleEnabled;
+              videoResampleEnabled = false;
+              swapControlMode = -1;
+              updatePresentationSync();
+              videoResampleEnabled = wasResampling;
+            }
+#endif
             this->mode(FL_RGB
                        | (msg->dp.bufferingMode != 0 ? FL_DOUBLE : FL_SINGLE));
             // mode() may recreate/invalidate the native GL context.
@@ -1821,7 +1916,9 @@ namespace Ep128Emu {
 #if defined(WIN32) && defined(EP128EMU_WINPACING)
             presentationTimer.reset();
             nextPresentationTime = 0.0;
-            presentationMonitor = (void *) 0;
+            swapControlContext = (void *) 0;
+            swapControlMode = -1;
+            presentationVSync = false;
 #endif
             if (!hostPresentationPaused)
               Fl::add_idle(&fltkIdleCallback, (void *) this);
@@ -1830,6 +1927,12 @@ namespace Ep128Emu {
           }
           else {
             videoResampleEnabled = false;
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+            if (winPacingEnabled() && swapIntervalChanged) {
+              swapControlMode = -1;
+              updatePresentationSync();
+            }
+#endif
             for (size_t n = 0; n < 4; n++) {
               for (size_t yc = 0; yc < 578; yc++) {
                 Message *m_ = frameRingBuffer[n][yc];
@@ -1889,6 +1992,14 @@ namespace Ep128Emu {
 #if defined(WIN32) && defined(EP128EMU_WINPACING)
     if (winPacingEnabled() && videoResampleEnabled && !hostPresentationPaused) {
       const double now = presentationTimer.getRealTime();
+      if (presentationVSync) {
+        // A driver can report swap interval 1 without actually blocking.
+        // Leave a small margin below one refresh for genuine VSync, but
+        // bound the rate if the driver returns immediately.
+        if (now < nextPresentationTime) return false;
+        nextPresentationTime = now + presentationInterval * 0.9;
+        return true;
+      }
       if (now < nextPresentationTime)
         return false;
       nextPresentationTime += presentationInterval;

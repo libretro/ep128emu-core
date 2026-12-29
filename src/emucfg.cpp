@@ -529,7 +529,29 @@ namespace Ep128Emu {
     }
   }
 
-  void EmulatorConfiguration::applySettings()
+  // Quick profiles own only clocks, speed and memory timing. Load into
+  // separate values before changing the live configuration.
+  void EmulatorConfiguration::loadQuickTimingProfile(const char *fileName,
+                                                     bool useHomeDirectory)
+  {
+    unsigned int cpu = vm.cpuClockFrequency, video = vm.videoClockFrequency,
+                 sound = vm.soundClockFrequency, speed = vm.speedPercentage;
+    bool timing = vm.enableMemoryTimingEmulation;
+    ConfigurationDB timingConfig;
+    timingConfig.createKey("vm.cpuClockFrequency", cpu);
+    timingConfig.createKey("vm.videoClockFrequency", video);
+    timingConfig.createKey("vm.soundClockFrequency", sound);
+    timingConfig.createKey("vm.speedPercentage", speed);
+    timingConfig.createKey("vm.enableMemoryTimingEmulation", timing);
+    timingConfig.loadState(fileName, useHomeDirectory);
+    (*this)["vm.cpuClockFrequency"] = cpu;
+    (*this)["vm.videoClockFrequency"] = video;
+    (*this)["vm.soundClockFrequency"] = sound;
+    (*this)["vm.speedPercentage"] = speed;
+    (*this)["vm.enableMemoryTimingEmulation"] = timing;
+  }
+
+  void EmulatorConfiguration::applySettings(bool preserveRuntimeFileIO)
   {
     const bool floppyChanged[4] = {floppyAChanged, floppyBChanged,
                                    floppyCChanged, floppyDChanged};
@@ -561,7 +583,8 @@ namespace Ep128Emu {
       vm_.setVideoFrequency(vm.videoClockFrequency);
       vm_.setSoundClockFrequency(vm.soundClockFrequency);
       vm_.setEnableMemoryTimingEmulation(vm.enableMemoryTimingEmulation);
-      vm_.setEnableFileIO(vm.enableFileIO);
+      if (!preserveRuntimeFileIO)
+        vm_.setEnableFileIO(vm.enableFileIO);
       vmConfigurationChanged = false;
     }
     if (vmProcessPriorityChanged) {

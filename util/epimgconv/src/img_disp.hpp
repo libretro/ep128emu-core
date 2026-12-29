@@ -88,10 +88,17 @@ class Ep128ImgConvGUI_Display : public Ep128Emu::OpenGLDisplay {
   bool crtFailed, crtTimeoutActive;
   Ep128Emu::Timer crtTimer, crtMonitorTimer;
   double crtRefreshRate, crtNextRefresh;
-  int crtField, crtHeldFrames, crtFieldDivisor, crtSavedInterval;
+  int crtField, crtSavedInterval;
+  double crtFraction;
+  unsigned int crtRefreshCount = 0;
+  unsigned int fieldTextures[2] = {0, 0};
+  bool awaitingSync = false;
+  uint64_t syncFrame = 0;
+  bool fieldsDirty = true;
+  bool fieldsCached = false;
+  bool cacheFields(const unsigned char *pixels, int width, int height);
   void *crtSwapContext, *crtMonitor;
   bool crtSwapSynchronized;
-  static int chooseFieldDivisor(double refreshRate);
   void configureCRTPresentation();
   void completeCRTPresentation();
   bool initializeCRT();
@@ -105,6 +112,9 @@ class Ep128ImgConvGUI_Display : public Ep128Emu::OpenGLDisplay {
                           const char *lbl = (char *) 0,
                           bool isDoubleBuffered = false);
   virtual ~Ep128ImgConvGUI_Display();
+  void invalidateFields() { fieldsDirty = true; }
+  void beginTVCPreview();
+  void vsyncStateChange(bool newState, unsigned int currentSlot_) override;
   // Read and process messages sent by the child thread. Returns true if
   // redraw() needs to be called to update the display.
   virtual bool checkEvents();
@@ -112,6 +122,7 @@ class Ep128ImgConvGUI_Display : public Ep128Emu::OpenGLDisplay {
   virtual int handle(int event);
   void setZoom(int level, int anchorX = -1, int anchorY = -1);
   void resetView();
+  bool editingCharacters = false;
   bool crtSupported() const { return !crtFailed || crtContext != context(); }
  protected:
   virtual void draw();

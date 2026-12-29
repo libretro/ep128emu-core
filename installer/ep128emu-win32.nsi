@@ -1,8 +1,8 @@
-; Current ep128emu 2.2.5 canonical installer payload, source-maintained.
+; Current ep128emu 2.2.6 canonical installer payload, source-maintained.
 ; Requires explicit stage and output definitions (see ep128emu.nsi).
 Unicode True
 Target x86-unicode
-Name "EP128emu 2.2.5 x86"
+Name "EP128emu 2.2.6 x86"
 OutFile "${EP128EMU_OUTFILE}"
 InstallDir "$PROGRAMFILES\ep128emu-custom-x86"
 RequestExecutionLevel admin
@@ -220,9 +220,10 @@ Section "EP128emu, ROMs and tools" SecMain
   CreateShortcut "$SMPROGRAMS\EP128emu x86\Amstrad CPC.lnk" "$INSTDIR\ep128emu.exe" "-cpc"
   CreateShortcut "$SMPROGRAMS\EP128emu x86\Videoton TVC.lnk" "$INSTDIR\ep128emu.exe" "-tvc"
   CreateShortcut "$SMPROGRAMS\EP128emu x86\Tape editor.lnk" "$INSTDIR\tapeedit.exe"
+  CreateShortcut "$SMPROGRAMS\EP128emu x86\Image converter.lnk" "$INSTDIR\epimgconv_gui.exe"
   CreateShortcut "$SMPROGRAMS\EP128emu x86\Configuration utility.lnk" "$INSTDIR\makecfg.exe"
   CreateShortcut "$SMPROGRAMS\EP128emu x86\Uninstall.lnk" "$INSTDIR\uninstall.exe"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x86" "DisplayName" "EP128emu 2.2.5 x86"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x86" "DisplayName" "EP128emu 2.2.6 x86"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x86" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x86" "InstallLocation" "$INSTDIR"
 SectionEnd

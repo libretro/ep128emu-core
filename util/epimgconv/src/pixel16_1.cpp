@@ -23,6 +23,7 @@
 #include "epimgconv.hpp"
 #include "imageconv.hpp"
 #include "pixel16_1.hpp"
+#include <memory>
 
 #include <vector>
 
@@ -521,7 +522,9 @@ namespace Ep128ImgConv {
     progressMessage("Converting image");
     setProgressPercentage(0);
     preDitherImage();
+    std::unique_ptr<YUVImage> original;
     if (config.conversionType == 2) {
+      if (report) original.reset(new YUVImage(inputImage));
       for (int yc = 0; yc < height; yc++) {
         for (int xc = 0; xc < width; xc++) {
           inputImage.y(xc, yc) = paletteY[ditheredImage[yc][xc]];
@@ -616,6 +619,10 @@ namespace Ep128ImgConv {
     setProgressPercentage(100);
     progressMessage("");
     double  totalError = calculateTotalError();
+    if (report) {
+      report->measure(imgData,config,original ? original.get() : &inputImage);
+      report->paletteRMS=std::sqrt(totalError/(double(width)*height));
+    }
     char    tmpBuf[96];
     if (config.paletteResolution != 0) {
       std::sprintf(&(tmpBuf[0]), "Done; RMS error = %.4f, bias = %d",

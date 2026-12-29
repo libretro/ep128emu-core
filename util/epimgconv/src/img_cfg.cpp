@@ -42,7 +42,9 @@ namespace Ep128ImgConv {
     "TVC KEP+ (epcompress -m2)",        // 13
     "TVC KEP+ (epcompress -m0)",        // 14
     "TVC KEP+ (epcompress -m3)",        // 15
-    "TVC KEP+ (ZLib)"                   // 16
+    "TVC KEP+ (ZLib)",                  // 16
+    "Raw image + LPT",                  // 17 (Modern only)
+    "Enterprise SFX program"            // 18 (Modern only)
   };
 
   static const char *videoModeNames[] = {
@@ -77,13 +79,16 @@ namespace Ep128ImgConv {
     "Ordered (randomized)"              // 5
   };
 
+  void ImageConvConfig::configChangeCallbackString(void *p, const std::string&, const std::string&)
+  { static_cast<ImageConvConfig *>(p)->markChanged(); }
+
   void ImageConvConfig::configChangeCallbackBoolean(void *userData_,
                                                     const std::string& name_,
                                                     bool value_)
   {
     (void) name_;
     (void) value_;
-    reinterpret_cast<ImageConvConfig *>(userData_)->configChangeFlag = true;
+    reinterpret_cast<ImageConvConfig *>(userData_)->markChanged();
   }
 
   void ImageConvConfig::configChangeCallbackInteger(void *userData_,
@@ -92,7 +97,7 @@ namespace Ep128ImgConv {
   {
     (void) name_;
     (void) value_;
-    reinterpret_cast<ImageConvConfig *>(userData_)->configChangeFlag = true;
+    reinterpret_cast<ImageConvConfig *>(userData_)->markChanged();
   }
 
   void ImageConvConfig::configChangeCallbackFloat(void *userData_,
@@ -101,19 +106,59 @@ namespace Ep128ImgConv {
   {
     (void) name_;
     (void) value_;
-    reinterpret_cast<ImageConvConfig *>(userData_)->configChangeFlag = true;
+    reinterpret_cast<ImageConvConfig *>(userData_)->markChanged();
   }
 
   ImageConvConfig::ImageConvConfig()
     : Ep128Emu::ConfigurationDB()
   {
     resetDefaultSettings();
+    createKey("modern", modern);
+    (*this)["modern"].setCallback(&configChangeCallbackBoolean, this, true);
+    createKey("modernFilter", modernFilter);
+    (*this)["modernFilter"].setRange(-1, 4);
+    (*this)["modernFilter"].setCallback(&configChangeCallbackInteger, this, true);
+    createKey("modernFit", modernFit);
+    (*this)["modernFit"].setRange(-1, 2);
+    (*this)["modernFit"].setCallback(&configChangeCallbackInteger, this, true);
+    createKey("modernPalette", modernPalette);
+    (*this)["modernPalette"].setRange(-1, 3);
+    (*this)["modernPalette"].setCallback(&configChangeCallbackInteger, this, true);
+    createKey("bayerSize",bayerSize);
+    (*this)["bayerSize"].setRange(0,8);
+    (*this)["bayerSize"].setCallback(&configChangeCallbackInteger,this,true);
+    createKey("skipBiasColors", skipBiasColors);
+    (*this)["skipBiasColors"].setCallback(&configChangeCallbackBoolean, this, true);
+    createKey("halfWidth", halfWidth);
+    createKey("halfHeight", halfHeight);
+    (*this)["halfWidth"].setCallback(&configChangeCallbackBoolean, this, true);
+    (*this)["halfHeight"].setCallback(&configChangeCallbackBoolean, this, true);
+    createKey("blockHeight", blockHeight);
+    (*this)["blockHeight"].setRange(1, 256);
+    (*this)["blockHeight"].setCallback(&configChangeCallbackInteger, this, true);
+    createKey("characterReserve", characterReserve);
+    (*this)["characterReserve"].setRange(0, 64);
+    (*this)["characterReserve"].setCallback(&configChangeCallbackInteger, this, true);
+    createKey("characterHeight", characterHeight);
+    (*this)["characterHeight"].setRange(1, 256);
+    (*this)["characterHeight"].setCallback(&configChangeCallbackInteger, this, true);
+    createKey("modernStep", modernStep);
+    (*this)["modernStep"].setRange(1, 16384);
+    (*this)["modernStep"].setCallback(&configChangeCallbackInteger, this, true);
+    createKey("modernBudget", modernBudget);
+    (*this)["modernBudget"].setRange(1, 512);
+    (*this)["modernBudget"].setCallback(&configChangeCallbackInteger, this, true);
+    createKey("modernWorkers", modernWorkers);
+    (*this)["modernWorkers"].setRange(0, 16);
+    (*this)["modernWorkers"].setCallback(&configChangeCallbackInteger, this, true);
+    createKey("modernRanges", modernRanges);
+    (*this)["modernRanges"].setCallback(&configChangeCallbackString, this, true);
     createKey("outputFormat", outputFormat);
-    (*this)["outputFormat"].setRange(0.0, 16.0);
+    (*this)["outputFormat"].setRange(0.0, 18.0);
     createKey("compressionLevel", compressionLevel);
     (*this)["compressionLevel"].setRange(1.0, 9.0);
     createKey("conversionType", conversionType);
-    (*this)["conversionType"].setRange(0.0, 19.0);
+    (*this)["conversionType"].setRange(0.0, 99.0);
     (*this)["conversionType"].setCallback(&configChangeCallbackInteger,
                                           (void *) this, true);
     createKey("width", width);
@@ -140,6 +185,9 @@ namespace Ep128ImgConv {
     (*this)["colorErrorScale"].setRange(0.05, 1.0);
     (*this)["colorErrorScale"].setCallback(&configChangeCallbackFloat,
                                            (void *) this, true);
+    createKey("oddColorErrorScale", oddColorErrorScale);
+    (*this)["oddColorErrorScale"].setRange(0.0, 1.0);
+    (*this)["oddColorErrorScale"].setCallback(&configChangeCallbackFloat,this,true);
     createKey("ditherType", ditherType);
     (*this)["ditherType"].setRange(0.0, 5.0);
     (*this)["ditherType"].setCallback(&configChangeCallbackInteger,
@@ -223,6 +271,7 @@ namespace Ep128ImgConv {
     createKey("noInterpolation", noInterpolation);
     (*this)["noInterpolation"].setCallback(&configChangeCallbackBoolean,
                                            (void *) this, true);
+    createKey("optimizeAttributes", optimizeAttributes);
     createKey("noCompress", noCompress);
   }
 
@@ -232,6 +281,20 @@ namespace Ep128ImgConv {
 
   void ImageConvConfig::resetDefaultSettings()
   {
+    modern = false;
+    modernFilter = modernFit = modernPalette = -1;
+    bayerSize=0;
+    skipBiasColors = false;
+    optimizeAttributes = true;
+    halfWidth = halfHeight = false;
+    characterReserve = 0;
+    characterHeight = 9;
+    blockHeight = 8;
+    modernStep = 1;
+    modernBudget = 16;
+    modernWorkers = 0;
+    modernRanges.clear();
+    modernOverwrite = false;
     outputFormat = 0;
     compressionLevel = 5;
     conversionType = 2;
@@ -241,6 +304,7 @@ namespace Ep128ImgConv {
     paletteResolution = 1;
     conversionQuality = 3;
     colorErrorScale = 0.5;
+    oddColorErrorScale = 0.0;
     ditherType = 1;
     ditherDiffusion = 0.95;
     scaleMode = 0;
@@ -257,7 +321,7 @@ namespace Ep128ImgConv {
       paletteColors[i] = -1;
     noInterpolation = false;
     noCompress = false;
-    configChangeFlag = true;
+    markChanged();
   }
 
   const char * ImageConvConfig::getOutputFormatName(int outFmt)
@@ -283,6 +347,8 @@ namespace Ep128ImgConv {
 
   int ImageConvConfig::getOutputFormat() const
   {
+    if (outputFormat == 18) return 61;
+    if (outputFormat == 17) return 60;
     if (outputFormat < 0 || outputFormat >= 17)
       return 0;
     if (outputFormat < 2)
@@ -299,6 +365,8 @@ namespace Ep128ImgConv {
   void ImageConvConfig::setOutputFormat(int outFmt)
   {
     compressionLevel = 5;
+    if (outFmt == 61) { outputFormat = 18; return; }
+    if (outFmt == 60) { outputFormat = 17; return; }
     if (outFmt < 0 || outFmt > 59 || (outFmt >= 7 && outFmt < 11) ||
         outFmt == 20 || outFmt == 30 || outFmt == 40) {
       outputFormat = 0;
@@ -322,4 +390,3 @@ namespace Ep128ImgConv {
   }
 
 }       // namespace Ep128ImgConv
-

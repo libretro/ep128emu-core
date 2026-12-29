@@ -21,6 +21,7 @@
 #define EP128EMU_VM_HPP
 
 #include "ep128emu.hpp"
+#include "rewind_memory_state.hpp"
 #include <memory>
 #include "fileio.hpp"
 #include "bplist.hpp"
@@ -35,6 +36,7 @@ namespace Ep128 {
 }
 
 namespace Ep128Emu {
+
 
   class VirtualMachine {
    protected:
@@ -83,6 +85,7 @@ namespace Ep128Emu {
     };
     struct RewindRuntimeState {
       std::shared_ptr<const RewindDeviceState> deviceState;
+      std::shared_ptr<const RewindMemoryState> memoryState;
       uint32_t  cyclePhaseLow;
       int32_t   cyclePhaseHigh;
       std::vector<unsigned char> machineData;
@@ -164,6 +167,7 @@ namespace Ep128Emu {
      * Reset emulated machine; if 'isColdReset' is true, RAM is cleared.
      */
     virtual void reset(bool isColdReset = false);
+    virtual void resetForUser(bool isColdReset = false);
     /*!
      * Delete all ROM segments, and resize RAM to 'memSize' kilobytes;
      * implies calling reset(true).
@@ -367,6 +371,7 @@ namespace Ep128Emu {
      * working directory.
      */
     virtual void setEnableFileIO(bool isEnabled);
+    bool getIsFileIOEnabled() const { return fileIOEnabled; }
     /*!
      * Set the default emulated file device where the machine supports one.
      * The base implementation is a no-op; Enterprise overrides this for
@@ -672,6 +677,11 @@ namespace Ep128Emu {
      * Implies calling saveMachineConfiguration() and saveState() first.
      */
     virtual void recordDemo(File& f);
+    virtual void recordDemoSeries(const std::string& path, bool replace = false,
+                                  bool append = false);
+    virtual void playDemoSeries(const std::string& path);
+    virtual bool getDemoPlaybackBoundary() const;
+    virtual void acknowledgeDemoPlaybackBoundary();
     /*!
      * Stop playing or recording demo.
      */
@@ -702,11 +712,17 @@ namespace Ep128Emu {
     virtual bool getIsRewindRestoreSupported() const;
     virtual unsigned int getRewindUnavailableReason() const;
     virtual bool getIsRewindDirectFrameRequired() const;
-    // Host-only checkpoints may share immutable device pages.
+    // Pair this payload with getRewindRuntimeState(); RAM may live in memoryState.
     virtual void saveRewindState(File& f);
     virtual size_t getRewindDeviceMemoryUsage() const;
+    // Stop write tracking; held recovery checkpoints remain restorable.
+    virtual void releaseRewindMemory();
     // External host-I/O boundaries must not be crossed by rewind snapshots.
     virtual uint64_t getRewindHostIOEpoch() const;
+    // Scope a completed frame checkpoint on the VM owner thread. No guest
+    // execution or historical restore is permitted within this scope.
+    virtual void beginRewindFrameMediaCheck();
+    virtual bool endRewindFrameMediaCheck(bool verify);
     virtual void setRewindRenderMode(bool enabled);
     /*!
      * Save/restore runtime timing phase that is intentionally not part of
@@ -746,7 +762,8 @@ namespace Ep128Emu {
      * derived classes to use a different sample size than the default of
      * 1 bit.
      */
-    void setTapeFileName(const std::string& fileName, int bitsPerSample);
+    void setTapeFileName(const std::string& fileName, int bitsPerSample,
+                         bool enterpriseTiming = false);
    private:
     void setTapeMotorState_(bool newState);
    protected:

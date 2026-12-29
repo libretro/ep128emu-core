@@ -237,6 +237,9 @@ namespace Ep128 {
         if (keyboardState[i]!=0xFFU) return false;
       return true;
     }
+    bool getKeyboardState(int keyCode) const {
+      return !(keyboardState[(keyCode & 0x78) >> 3] & (1U << (keyCode & 7)));
+    }
     inline void setMouseInput(uint8_t value)
     {
       mouseInput = value;

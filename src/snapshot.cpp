@@ -43,19 +43,24 @@ namespace Ep128 {
 
   void Ep128VM::saveRewindState(Ep128Emu::File& f)
   {
-    saveState_(f, false);
+    saveState_(f, false, false);
   }
 
   size_t Ep128VM::getRewindDeviceMemoryUsage() const
   {
 #ifdef ENABLE_A02_2DFX
-    return a02Device.rewindMemoryUsage();
+    return memory.getRewindMemoryUsage() + a02Device.rewindMemoryUsage();
 #else
-    return 0;
+    return memory.getRewindMemoryUsage();
 #endif
   }
 
-  void Ep128VM::saveState_(Ep128Emu::File& f, bool includeDevice)
+  void Ep128VM::releaseRewindMemory()
+  {
+    memory.releaseRewindState();
+  }
+
+  void Ep128VM::saveState_(Ep128Emu::File& f, bool includeDevice, bool includeMemory)
   {
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
@@ -71,7 +76,7 @@ namespace Ep128 {
     }
 #endif
     ioPorts.saveState(f);
-    memory.saveState(f);
+    if (includeMemory) memory.saveState(f);
     nick.saveState(f);
     dave.saveState(f);
     z80.saveState(f);
@@ -168,7 +173,8 @@ namespace Ep128 {
 
   bool Ep128VM::getIsDemoRecordingPending() const
   {
-    return demoRecordPendingFile != (Ep128Emu::File *) 0;
+    return demoRecordPendingFile != (Ep128Emu::File *) 0 ||
+           (seriesRecording && !isRecordingDemo);
   }
 
   void Ep128VM::startDemoRecording(Ep128Emu::File& f)
@@ -216,11 +222,29 @@ namespace Ep128 {
 
   void Ep128VM::stopDemo()
   {
-#ifdef ENABLE_SDEXT
-    // TODO: re-enable SDExt after stopping demo recording or playback
-#endif
-    stopDemoPlayback();
-    stopDemoRecording(true);
+    if (seriesInternal) {
+      stopDemoPlayback();
+      stopDemoRecording(true);
+      return;
+    }
+    seriesInternal = true;
+    seriesRecording = seriesPlayback = false;
+    try {
+      if (seriesPart) finishSeriesPart();
+      stopDemoPlayback();
+      stopDemoRecording(true);
+    }
+    catch (...) {
+      seriesInternal = false;
+      demoFile = 0;
+      seriesPart.reset();
+      demoPartMode = demoPartEnded = false;
+      throw;
+    }
+    seriesInternal = false;
+    seriesPart.reset();
+    seriesEntries.clear();
+    demoPartMode = demoPartEnded = false;
   }
 
   bool Ep128VM::getIsRecordingDemo()
@@ -232,7 +256,7 @@ namespace Ep128 {
 
   bool Ep128VM::getIsPlayingDemo() const
   {
-    return isPlayingDemo;
+    return isPlayingDemo || seriesPlayback;
   }
 
   // --------------------------------------------------------------------------
@@ -350,6 +374,22 @@ namespace Ep128 {
     return n;
   }
 
+  void Ep128VM::beginRewindFrameMediaCheck()
+  {
+    for (int i = 0; i < 4; ++i)
+      floppyDrives[i].beginRewindIdentityScope();
+  }
+
+  bool Ep128VM::endRewindFrameMediaCheck(bool verify)
+  {
+    bool unchanged = true;
+    // Close every drive's scope, even when an earlier drive changed.
+    for (int i = 0; i < 4; ++i)
+      if (!floppyDrives[i].endRewindIdentityScope(verify))
+        unchanged = false;
+    return unchanged;
+  }
+
   void Ep128VM::setRewindRenderMode(bool enabled)
   {
     if (enabled && cbmIEC)
@@ -368,6 +408,7 @@ namespace Ep128 {
 
   void Ep128VM::setEnableFileIO(bool enabled)
   {
+    if (seriesRecording && enabled != fileIOEnabled) stopDemo();
     Ep128Emu::VirtualMachine::setEnableFileIO(enabled);
     ++rewindHostIOEpoch;
   }
@@ -465,7 +506,9 @@ namespace Ep128 {
   {
     state.valid = false;
     state.deviceState.reset();
+    state.memoryState.reset();
     if (cbmIEC) return false;
+    state.memoryState = memory.captureRewindState();
 #ifdef ENABLE_A02_2DFX
     state.deviceState = a02Device.captureRewind();
 #endif
@@ -534,7 +577,7 @@ namespace Ep128 {
   bool Ep128VM::canRestoreRewindRuntimeState(
       const Ep128Emu::VirtualMachine::RewindRuntimeState& state) const
   {
-    if (cbmIEC || !state.valid)
+    if (cbmIEC || !state.valid || !memory.canRestoreRewindState(state.memoryState))
       return false;
 #ifdef ENABLE_A02_2DFX
     if (!a02Device.canRestoreRewind(state.deviceState))
@@ -585,6 +628,7 @@ namespace Ep128 {
     a02Device.restoreRewind(state.deviceState);
     a02UpdateIRQ();
 #endif
+    memory.restoreRewindState(state.memoryState);
     nickCyclesRemainingL = state.cyclePhaseLow;
     nickCyclesRemainingH = state.cyclePhaseHigh;
     cancelPendingTapeRelayRelease();
@@ -878,9 +922,19 @@ namespace Ep128 {
     remoteControlState = 0x00;
     setTapeMotorState(false);
     dave.setTapeInput(0, 0);
-    stopDemo();
-    for (int i = 0; i < 128; i++)
-      dave.setKeyboardState(i, 0);
+    // Device reset helpers also stop demos. Preserve part metadata until the
+    // complete loader has installed the new playback callback.
+    struct Loading {
+      bool& flag;
+      bool previous;
+      explicit Loading(bool& f) : flag(f), previous(f) { flag = true; }
+      ~Loading() { flag = previous; }
+    } loading(seriesInternal);
+    stopDemoPlayback();
+    stopDemoRecording(true);
+    if (!demoPartMode)
+      for (int i = 0; i < 128; i++)
+        dave.setKeyboardState(i, 0);
     // floppy and IDE emulation are disabled while recording or playing demo
     resetFloppyDrives(false);
     ideInterface->reset(0);
@@ -897,6 +951,218 @@ namespace Ep128 {
     demoBuffer.writeData(buf.getData() + buf.getPosition(),
                          buf.getDataSize() - buf.getPosition());
     demoBuffer.setPosition(0);
+  }
+
+
+  void Ep128VM::resetForUser(bool isColdReset)
+  {
+    if (!seriesRecording) {
+      reset(isColdReset);
+      return;
+    }
+    // Keep host-side series intent; snapshots contain the post-reset machine.
+    stopDemo();
+    reset(isColdReset);
+    seriesRecording = true;
+    serviceDemoSeries();
+  }
+
+  void Ep128VM::recordDemoSeries(const std::string& path, bool replace,
+                                 bool append)
+  {
+    if (cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+    stopDemo();
+    if (haveTape() && getIsTapeMotorOn() && getTapeButtonState() != 0)
+      throw Ep128Emu::Exception("Stop tape playback before recording a demo series");
+    if (replace && append)
+      throw Ep128Emu::Exception("Choose either Append or Replace for a demo series");
+    unsigned int lastPart = 0;
+    if (append)
+      lastPart = Ep128Emu::DemoSeriesIndex::appendStartNumber(path);
+    else if (!replace)
+      Ep128Emu::DemoSeriesIndex::create(path);
+    else if (Ep128Emu::DemoSeriesIndex::exists(path + ".partial"))
+      throw Ep128Emu::Exception("Unfinished demo series index already exists");
+    seriesOverwrite = seriesReplacePending = replace;
+    seriesPath = path;
+    seriesPartNumber = lastPart;
+    seriesRecording = true;
+    serviceDemoSeries();
+  }
+
+  void Ep128VM::startSeriesPart()
+  {
+    if (seriesPartNumber >= 16384)
+      throw Ep128Emu::Exception("Demo series part limit reached");
+    std::string name, path;
+    do {
+      if (++seriesPartNumber > 16384)
+        throw Ep128Emu::Exception("Demo series part limit reached");
+      name = Ep128Emu::DemoSeriesIndex::partName(seriesPath, seriesPartNumber);
+      path = Ep128Emu::DemoSeriesIndex::resolve(seriesPath, name);
+    } while ((!seriesOverwrite && Ep128Emu::DemoSeriesIndex::exists(path)) ||
+             Ep128Emu::DemoSeriesIndex::exists(path + ".partial"));
+    seriesPart.reset(new Ep128Emu::File());
+    saveMachineConfiguration(*seriesPart);
+    saveState(*seriesPart);
+    Ep128Emu::File::Buffer metadata;
+    metadata.writeUInt32(1);
+    metadata.writeByte(uint8_t((z80.getDefaultDeviceIsFILE() && fileIOEnabled ? 1 : 0) |
+                               (fileIOEnabled ? 2 : 0)));
+    metadata.writeByte(uint8_t(mouseDeltaX));
+    metadata.writeByte(uint8_t(mouseDeltaY));
+    metadata.writeByte(mouseButtonState);
+    metadata.writeByte(mouseWheelDelta);
+    seriesPart->addChunk(Ep128Emu::File::EP128EMU_CHUNKTYPE_DEMO_PART, metadata);
+    demoBuffer.clear();
+    demoBuffer.writeUInt32(0x0002000B);
+    // Old players clear the matrix in loadDemo(); seed held keys at time zero.
+    for (int i = 0; i < 128; ++i) {
+      if (dave.getKeyboardState(i)) {
+        demoBuffer.writeUIntVLen(0);
+        demoBuffer.writeByte(1);
+        demoBuffer.writeByte(1);
+        demoBuffer.writeByte(uint8_t(i));
+      }
+    }
+    demoFile = seriesPart.get();
+    demoTimeCnt = 0;
+    seriesPartTicks = 0;
+    seriesStartFrame = display.getFrameSequenceNumber();
+    snapshotLoadFlag = false;
+    demoPartMode = true;
+    isRecordingDemo = true;
+    setCallback(&demoRecordCallback, this, true);
+  }
+
+  void Ep128VM::finishSeriesPart(bool beforeHostIO)
+  {
+    if (!seriesPart) return;
+    const bool internal = seriesInternal;
+    seriesInternal = true;
+    try {
+      // The record callback counts this slot before the CPU enters FILE:.
+      // End before that slot's CPU work, not one callback later.
+      if (beforeHostIO && demoTimeCnt) {
+        --demoTimeCnt;
+        --seriesPartTicks;
+      }
+      stopDemoRecording(true);
+      Ep128Emu::DemoSeriesEntry entry;
+      entry.frames = display.getFrameSequenceNumber() - seriesStartFrame;
+      entry.microseconds = seriesPartTicks * 1000000ULL / uint64_t(nickFrequency);
+      entry.enabled = true;
+      entry.file = Ep128Emu::DemoSeriesIndex::partName(seriesPath, seriesPartNumber);
+      Ep128Emu::DemoSeriesIndex::append(seriesPath, entry, seriesPart.get(),
+                                         seriesOverwrite, seriesReplacePending);
+      seriesReplacePending = false;
+      seriesPart.reset();
+      demoPartMode = false;
+      seriesInternal = internal;
+    }
+    catch (...) {
+      demoFile = 0;
+      seriesPart.reset();
+      seriesRecording = false;
+      demoPartMode = false;
+      seriesInternal = internal;
+      throw;
+    }
+  }
+
+  void Ep128VM::playDemoSeries(const std::string& path)
+  {
+    if (cbmIEC)
+      throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+    const std::vector<Ep128Emu::DemoSeriesEntry> entries =
+        Ep128Emu::DemoSeriesIndex::read(path);
+    bool any = false;
+    for (const auto& entry : entries) any = any || entry.enabled;
+    if (!any) throw Ep128Emu::Exception("Demo series has no enabled parts");
+    stopDemo();
+    seriesPath = path;
+    seriesEntries = entries;
+    seriesPlayIndex = 0;
+    seriesPlayback = true;
+    demoPartEnded = true;
+    serviceDemoSeries();
+  }
+
+  void Ep128VM::serviceDemoSeries()
+  {
+    try {
+      if (demoPartEnded && isPlayingDemo) {
+        const bool internal = seriesInternal;
+        seriesInternal = true;
+        stopDemoPlayback();
+        seriesInternal = internal;
+      }
+      if (seriesRecording && !isRecordingDemo && !z80.hasOpenFiles())
+        startSeriesPart();
+      if (!seriesPlayback || !demoPartEnded) return;
+      while (seriesPlayIndex < seriesEntries.size() &&
+             !seriesEntries[seriesPlayIndex].enabled) ++seriesPlayIndex;
+      if (seriesPlayIndex >= seriesEntries.size()) {
+        seriesPlayback = false;
+        return; // retain the EOF barrier until the caller has paused
+      }
+      const std::string path = Ep128Emu::DemoSeriesIndex::resolve(
+          seriesPath, seriesEntries[seriesPlayIndex++].file);
+      Ep128Emu::File file(path.c_str(), false);
+      Ep128Emu::File::Buffer metadata, stream, state;
+      if (!file.getChunkData(Ep128Emu::File::EP128EMU_CHUNKTYPE_DEMO_PART, metadata) ||
+          !file.getChunkData(Ep128Emu::File::EP128EMU_CHUNKTYPE_DEMO_STREAM, stream) ||
+          !file.getChunkData(Ep128Emu::File::EP128EMU_CHUNKTYPE_VM_STATE, state))
+        throw Ep128Emu::Exception("Demo series entry is not a recorded Enterprise part");
+      seriesInternal = true;
+      registerChunkTypes(file);
+      file.processAllChunks();
+      seriesInternal = false;
+      if (!isPlayingDemo || !demoPartMode)
+        throw Ep128Emu::Exception("Demo series part did not start playback");
+    }
+    catch (...) {
+      seriesInternal = true;
+      stopDemoPlayback();
+      stopDemoRecording(false);
+      demoFile = 0;
+      seriesPart.reset();
+      demoBuffer.clear();
+      seriesInternal = false;
+      seriesRecording = seriesPlayback = false;
+      demoPartEnded = true;
+      throw;
+    }
+  }
+
+  bool Ep128VM::getDemoPlaybackBoundary() const { return demoPartEnded; }
+
+  void Ep128VM::acknowledgeDemoPlaybackBoundary()
+  {
+    demoPartEnded = false;
+    demoPartMode = false;
+  }
+
+  void Ep128VM::restoreDemoPartMetadata(const Ep128Emu::File::Buffer& data)
+  {
+    if (!data.getDataSize()) { demoPartMode = false; return; }
+    Ep128Emu::File::Buffer buf(data.getData(), data.getDataSize());
+    buf.setPosition(0);
+    if (buf.readUInt32() != 1)
+      throw Ep128Emu::Exception("Unsupported demo part metadata");
+    const uint8_t flags = buf.readByte();
+    if (flags > 3) throw Ep128Emu::Exception("Invalid demo part flags");
+    demoPartDefaultFILE = bool(flags & 1);
+    demoPartFileIOEnabled = bool(flags & 2);
+    mouseDeltaX = int8_t(buf.readByte());
+    mouseDeltaY = int8_t(buf.readByte());
+    mouseButtonState = buf.readByte();
+    mouseWheelDelta = buf.readByte();
+    if (buf.getPosition() != buf.getDataSize())
+      throw Ep128Emu::Exception("Invalid demo part metadata size");
+    demoPartMode = true;
+    demoPartEnded = false;
   }
 
   class ChunkType_Ep128VMConfig : public Ep128Emu::File::ChunkTypeHandler {
@@ -952,16 +1218,18 @@ namespace Ep128 {
   class ChunkType_Ep128VMSnapshot : public Ep128Emu::File::ChunkTypeHandler {
    private:
     Ep128VM&  ref;
+    std::shared_ptr<Ep128Emu::File::Buffer> part;
 #ifdef ENABLE_A02_2DFX
     std::shared_ptr<A02SnapshotLoad> a02;
 #endif
    public:
-    ChunkType_Ep128VMSnapshot(Ep128VM& ref_
+    ChunkType_Ep128VMSnapshot(Ep128VM& ref_,
+                            const std::shared_ptr<Ep128Emu::File::Buffer>& part_
 #ifdef ENABLE_A02_2DFX
                             , const std::shared_ptr<A02SnapshotLoad>& state
 #endif
                             )
-      : Ep128Emu::File::ChunkTypeHandler(), ref(ref_)
+      : Ep128Emu::File::ChunkTypeHandler(), ref(ref_), part(part_)
 #ifdef ENABLE_A02_2DFX
         , a02(state)
 #endif
@@ -984,6 +1252,7 @@ namespace Ep128 {
       ref.restoreA02Snapshot(a02->device.get(), a02->phaseLow, a02->phaseHigh);
       a02->device.reset();
 #endif
+      ref.restoreDemoPartMetadata(*part);
     }
   };
 
@@ -1013,6 +1282,18 @@ namespace Ep128 {
   {
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+    std::shared_ptr<Ep128Emu::File::Buffer> part(new Ep128Emu::File::Buffer());
+    if (f.getChunkData(Ep128Emu::File::EP128EMU_CHUNKTYPE_DEMO_PART, *part)) {
+      if (part->getDataSize() != 9 || part->readUInt32() != 1 ||
+          part->readByte() > 3)
+        throw Ep128Emu::Exception("Invalid demo part metadata");
+      part->setPosition(0);
+      Ep128Emu::File::Buffer stream, state;
+      if (!f.getChunkData(Ep128Emu::File::EP128EMU_CHUNKTYPE_DEMO_STREAM, stream) ||
+          !f.getChunkData(Ep128Emu::File::EP128EMU_CHUNKTYPE_VM_STATE, state))
+        throw Ep128Emu::Exception("Incomplete demo part");
+      Ep128Emu::DemoSeriesIndex::validateStream(stream);
+    }
 #ifdef ENABLE_A02_2DFX
     std::shared_ptr<A02SnapshotLoad> a02(new A02SnapshotLoad(f));
 #endif
@@ -1024,7 +1305,7 @@ namespace Ep128 {
       p1 = new ChunkType_Ep128VMConfig(*this);
       f.registerChunkType(p1);
       p1 = (ChunkType_Ep128VMConfig *) 0;
-      p2 = new ChunkType_Ep128VMSnapshot(*this
+      p2 = new ChunkType_Ep128VMSnapshot(*this, part
 #ifdef ENABLE_A02_2DFX
                                        , a02
 #endif

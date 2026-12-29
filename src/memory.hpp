@@ -22,6 +22,8 @@
 
 #include "ep128emu.hpp"
 #include "bplist.hpp"
+#include <memory>
+namespace Ep128Emu { struct RewindMemoryState; class RewindMemory; }
 #ifdef ENABLE_SDEXT
 #  include "sdext.hpp"
 #endif
@@ -47,6 +49,11 @@ namespace Ep128 {
     uint8_t *dummyMemory;   // 2*16K dummy memory for invalid reads and writes
     uint8_t *pageAddressTableR[4];
     uint8_t *pageAddressTableW[4];
+    mutable Ep128Emu::RewindMemory *rewindMemory;
+    mutable bool rewindTracking;
+    mutable uint8_t rewindDirty[256 * 64];
+    uint8_t rewindDirtySink[64];
+    uint8_t *rewindDirtyMap[4];
 #ifdef ENABLE_SDEXT
     SDExt   *sdext;
 #endif
@@ -94,6 +101,11 @@ namespace Ep128 {
     void saveState(Ep128Emu::File&);
     void loadState(Ep128Emu::File::Buffer&);
     void registerChunkType(Ep128Emu::File&);
+    std::shared_ptr<const Ep128Emu::RewindMemoryState> captureRewindState() const;
+    bool canRestoreRewindState(const std::shared_ptr<const Ep128Emu::RewindMemoryState>&) const;
+    void restoreRewindState(const std::shared_ptr<const Ep128Emu::RewindMemoryState>&);
+    void releaseRewindState();
+    size_t getRewindMemoryUsage() const;
 #ifdef ENABLE_SDEXT
     void setSDExtPtr(SDExt *p)
     {
@@ -169,6 +181,7 @@ namespace Ep128 {
     }
 #endif
     pageAddressTableW[page][addr] = value;
+    if (rewindTracking) rewindDirtyMap[page][(addr & 0x3FFF) >> 8] = 1;
   }
 
   inline void Memory::writeRaw(uint32_t addr, uint8_t value)
@@ -180,8 +193,10 @@ namespace Ep128 {
     }
 #endif
     uint8_t segment = uint8_t(addr >> 14);
-    if (!segmentROMTable[segment])
+    if (!segmentROMTable[segment]) {
       segmentTable[segment][addr & 0x3FFF] = value;
+      if (rewindTracking) rewindDirty[(unsigned(segment) << 6) | ((addr & 0x3FFF) >> 8)] = 1;
+    }
   }
 
   inline void Memory::writeROM(uint32_t addr, uint8_t value)
@@ -193,8 +208,10 @@ namespace Ep128 {
     }
 #endif
     uint8_t segment = uint8_t(addr >> 14);
-    if (segmentTable[segment])
+    if (segmentTable[segment]) {
       segmentTable[segment][addr & 0x3FFF] = value;
+      if (rewindTracking) rewindDirty[(unsigned(segment) << 6) | ((addr & 0x3FFF) >> 8)] = 1;
+    }
   }
 
   inline uint8_t Memory::getPage(uint8_t page) const

@@ -19,6 +19,7 @@
 
 #include "ep128emu.hpp"
 #include "memory.hpp"
+#include "rewind_memory.hpp"
 #ifdef ENABLE_SDEXT
 #  include "sdext.hpp"
 #endif
@@ -101,11 +102,14 @@ namespace Ep128 {
       haveBreakPoints(false),
       breakPointPriorityThreshold(0),
       videoMemory((uint8_t *) 0),
-      dummyMemory((uint8_t *) 0)
+      dummyMemory((uint8_t *) 0),
+      rewindMemory((Ep128Emu::RewindMemory *) 0), rewindTracking(false)
 #ifdef ENABLE_SDEXT
       , sdext((SDExt *) 0)
 #endif
   {
+    std::memset(rewindDirty, 0, sizeof rewindDirty);
+    std::memset(rewindDirtySink, 0, sizeof rewindDirtySink);
     for (int i = 0; i < 4; i++) {
       pageTable[i] = 0;
       pageAddressTableR[i] = (uint8_t *) 0;
@@ -168,6 +172,7 @@ namespace Ep128 {
 
   Memory::~Memory()
   {
+    delete rewindMemory;
     for (int i = 0; i < 252; i++) {
       if (segmentTable[i])
         delete[] segmentTable[i];
@@ -304,6 +309,8 @@ namespace Ep128 {
       deleteSegment(segment);
       return;
     }
+    // A replacement can change contents and layout outside normal writes.
+    if (rewindMemory) rewindMemory->invalidate();
     // allocate memory for segment if necessary
     allocateSegment(segment, isROM);
     size_t  i = 0;
@@ -327,6 +334,7 @@ namespace Ep128 {
   {
     if (segment >= 0xFC)
       throw Ep128Emu::Exception("cannot delete video memory segments");
+    if (segmentTable[segment] && rewindMemory) rewindMemory->invalidate();
     if (segmentTable[segment])
       delete[] segmentTable[segment];
     segmentTable[segment] = (uint8_t*) 0;
@@ -345,6 +353,8 @@ namespace Ep128 {
   {
     page = page & 3;
     pageTable[page] = segment;
+    rewindDirtyMap[page] = isSegmentRAM(segment) ?
+        rewindDirty + (unsigned(segment) << 6) : rewindDirtySink;
     long    offs = -(long(page) << 14);
     if (segmentTable[segment] != (uint8_t *) 0) {
       pageAddressTableR[page] = segmentTable[segment] + offs;
@@ -480,6 +490,44 @@ namespace Ep128 {
       for (size_t i = 0; i < 16384; i++)
         segmentTable[segment][i] = buf.readByte();
     }
+  }
+
+
+  std::shared_ptr<const Ep128Emu::RewindMemoryState> Memory::captureRewindState() const
+  {
+    if (!rewindMemory) rewindMemory = new Ep128Emu::RewindMemory;
+    if (!rewindTracking) {
+      rewindMemory->forget();
+      rewindTracking = true;
+    }
+    return rewindMemory->capture(segmentTable, segmentROMTable, pageTable, rewindDirty);
+  }
+
+  bool Memory::canRestoreRewindState(
+      const std::shared_ptr<const Ep128Emu::RewindMemoryState>& state) const
+  {
+    return rewindMemory && rewindMemory->accepts(state, segmentTable, segmentROMTable);
+  }
+
+  void Memory::restoreRewindState(
+      const std::shared_ptr<const Ep128Emu::RewindMemoryState>& state)
+  {
+    if (!rewindMemory) throw Ep128Emu::Exception("missing RAM rewind owner");
+    uint8_t mapping[4];
+    rewindMemory->restore(state, segmentTable, segmentROMTable, rewindDirty, mapping);
+    for (uint8_t i = 0; i < 4; ++i) setPage(i, mapping[i]);
+  }
+
+  void Memory::releaseRewindState()
+  {
+    rewindTracking = false;
+    if (rewindMemory) rewindMemory->forget();
+  }
+
+  size_t Memory::getRewindMemoryUsage() const
+  {
+    const size_t retained = rewindMemory ? rewindMemory->memoryUsage() : 0;
+    return retained ? retained + sizeof rewindDirty : 0;
   }
 
   void Memory::registerChunkType(Ep128Emu::File& f)

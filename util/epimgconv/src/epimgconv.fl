@@ -6,7 +6,9 @@ code_name {.cpp}
 decl {\#include "epimgconv.hpp"} {selected
 } 
 
-decl {\#include <FL/Fl_File_Chooser.H>} {} 
+decl {\#include <FL/Fl_File_Chooser.H>} {}
+
+decl {\#include "clipboard.hpp"} {public local}
 
 class Ep128ImgConvGUI {open
 } {
@@ -26,7 +28,10 @@ class Ep128ImgConvGUI {open
   decl {int imageFileHeight;} {}
   decl {void layoutMainWindow();} {}
   decl {bool canSaveImage() const;} {}
+  decl {void updateSFXSize(bool immediate=false);} {}
   decl {void updateSaveButtons();} {}
+  decl {void editCharacters();} {}
+  decl {bool unsavedCharacters() const;} {}
   decl {std::vector<unsigned char> convertedPreviewData;} {}
   decl {bool fullImagePreview;} {}
   decl {bool memoryPixelAspect;} {}
@@ -42,7 +47,8 @@ class Ep128ImgConvGUI {open
   decl {void setPreviewZoom(int level);} {}
   decl {void resetPreviewView();} {}
   decl {bool useBitmapPreview() const;} {}
-  decl {void updateConvertedPreview();} {}
+  decl {bool useConvertedPreview() const;} {}
+  decl {void updateConvertedPreview(const Ep128ImgConv::ImageData& next);} {}
   decl {std::string imageFileName;} {}
   decl {bool busyFlag;} {}
   decl {bool stopFlag;} {}
@@ -51,12 +57,36 @@ class Ep128ImgConvGUI {open
   decl {bool fileNotSavedFlag;} {}
   decl {bool confirmStatus;} {}
   decl {Fl_File_Chooser *browseFileWindow;} {}
+  decl {Fl_Shared_Image *clipboardImage;} {}
+  decl {void imageSourceChanged();} {}
+  decl {bool canPasteImage() const;} {public
+  }
+  decl {void pasteImage(Fl_RGB_Image *image);} {public
+  }
+  decl {bool copyImage();} {public
+  }
   decl {std::string imageFileDirectory;} {}
   decl {std::string configDirectory;} {}
   decl {std::string outputFileDirectory;} {}
   decl {Ep128Emu::ConfigurationDB guiConfig;} {}
   decl {Ep128Emu::Timer emulationTimer;} {}
   decl {Ep128ImgConv::ImageData *imageData;} {}
+  decl {void initModernControls();} {}
+  decl {void updateModernControls();} {}
+  decl {static void modernControlCallback(Fl_Widget *, void *);} {}
+  decl {Fl_Widget *engineChoice;} {}
+  decl {Fl_Widget *modernFilterChoice;} {}
+  decl {Fl_Widget *modernPlanChoice;} {}
+  decl {Fl_Widget *modernStepInput;} {}
+  decl {Fl_Widget *modernBudgetInput;} {}
+  decl {Fl_Widget *modernWorkersInput;} {}
+  decl {Fl_Widget *modernRangesInput;} {}
+  decl {Fl_Widget *modernSuggestButton;} {}
+  decl {Fl_Group *modernGroup;} {}
+  decl {Fl_Group *videoPanel;} {}
+  decl {void alignVideoStrip(int, int);} {}
+  decl {int classicOutputFormat;} {}
+  decl {int modernOutputFormat;} {}
   decl {void init_();} {}
   decl {void updateDisplay(double t = 0.02);} {public
   }
@@ -70,8 +100,9 @@ class Ep128ImgConvGUI {open
   }
   decl {static void setWidgetColors(Fl_Widget *epWidget, Fl_Widget *tvcWidget, int c);} {public
   }
-  decl {void updateConfigWindow();} {public
+  decl {void updateConfigWindow(bool resetHistory = false);} {public
   }
+  decl {bool openCharacterImage(const std::string &path);} {}
   decl {void openImageFile();} {public
   }
   decl {void updateImageDisplay();} {}
@@ -92,9 +123,10 @@ class Ep128ImgConvGUI {open
 }} {}
     Fl_Window mainWindow {
       label epimgconv
+      class Ep128ImgConvGUI_Window
       callback {{
   if ((config.configChangeFlag && imageFileName.length() > 0) ||
-      (fileNotSavedFlag && imageData)) {
+      (fileNotSavedFlag && imageData) || unsavedCharacters()) {
     if (confirmMessage("Quit without saving image ?")) {
       stopFlag = true;
       o->hide();
@@ -106,10 +138,11 @@ class Ep128ImgConvGUI {open
   }
 }} open
       xywh {186 188 960 649} type Single color 48
-      code0 {o->add(emulatorWindow);} code1 {o->resizable(o);} size_range {950 200 0 0} visible
+      code0 {o->add(emulatorWindow);} code1 {o->resizable(o); o->setGUI(this);} size_range {950 200 0 0} visible
     } {
       Fl_Button openImageButton {
         label {Open image}
+        tooltip {Open an image file; Ctrl+V (Command+V on macOS) pastes a clipboard image}
         callback {{
   if (!busyFlag)
     openImageFile();
@@ -124,13 +157,18 @@ class Ep128ImgConvGUI {open
 }}
         tooltip {Save converted image} xywh {115 5 100 25} selection_color 50 deactivate
       }
+      Fl_Button editButton {
+        label Edit
+        callback {editCharacters();}
+        tooltip {Edit the character map and font} xywh {207 5 54 25} hide deactivate
+      }
       Fl_Button savePNGButton {
         label {Save PNG}
         callback {{
   if (!busyFlag)
     saveImageFile(true);
 }}
-        tooltip {Save converted Enterprise pixels as indexed PNG with exact EP colours} xywh {225 5 90 25} selection_color 50 deactivate
+        tooltip {Save converted Enterprise pixels as indexed PNG with exact EP colours. Ctrl+C (Command+C on macOS) copies the same native pixels.} xywh {225 5 90 25} selection_color 50 deactivate
       }
       Fl_Button optionsButton {
         label Options
@@ -250,8 +288,13 @@ class Ep128ImgConvGUI {open
               label W
               callback {{
   try {
+    if (config.modern && outputAspectLock->value()) {
+      modernControlCallback(o,this);
+      return;
+    }
     config["width"] = int(o->value());
     o->value(double(config.width));
+    updateConfigWindow();
   }
   catch (std::exception& e) {
     errorMessage(e.what());
@@ -259,12 +302,21 @@ class Ep128ImgConvGUI {open
 }}
               tooltip {Width in NICK units (16 colours: 4 pixels/unit); negative = automatic} xywh {225 85 60 25} when 4 minimum -255 maximum 255 step 1 value 40
             }
+            Fl_Check_Button outputAspectLock {
+              callback {modernControlCallback(o,this);}
+              tooltip {Lock the current output aspect ratio. Auto size sets a new ratio.} xywh {295 85 25 25} down_box DOWN_BOX
+            }
             Fl_Value_Input imageHeightValuator {
               label H
               callback {{
   try {
+    if (config.modern && outputAspectLock->value()) {
+      modernControlCallback(o,this);
+      return;
+    }
     config["height"] = int(o->value());
     o->value(double(config.height));
+    updateConfigWindow();
   }
   catch (std::exception& e) {
     errorMessage(e.what());
@@ -499,6 +551,7 @@ class Ep128ImgConvGUI {open
   try {
     if (o->value() >= 0) {
       config["outputFormat"] = int(o->value());
+      if (config.modern) config.configChangeFlag = true;
       o->value(config.outputFormat);
       if (imageData)
         fileNotSavedFlag = true;
@@ -514,6 +567,10 @@ class Ep128ImgConvGUI {open
             Fl_Box {} {
               label {Compression level}
               xywh {25 365 150 25} align 20
+            }
+            Fl_Check_Button optimizeAttrButton {
+              label {Optimize attributes}
+              tooltip {Try swapping foreground and background colours and inverting the matching pixels in each ATTR cell. Keep the original unless the SFX file gets smaller. The picture and raw exports stay unchanged.} xywh {375 365 204 25} down_box DOWN_BOX hide
             }
             Fl_Value_Slider compressionLevelValuator {
               callback {{
@@ -562,8 +619,8 @@ class Ep128ImgConvGUI {open
               callback {{
   try {
     if (o->value() >= 0) {
-      config["scaleMode"] = int(o->value());
-      o->value(config.scaleMode);
+      config[config.modern ? "modernFit" : "scaleMode"] = int(o->value());
+      o->value(config.modern ? config.modernFit : config.scaleMode);
     }
   }
   catch (std::exception& e) {
@@ -888,8 +945,20 @@ Settings are saved with the GUI, not in conversion CFG files.}
                     "Load configuration file")) {
       fileName = "";
     }
-    if (fileName != "")
-      config.loadState(fileName.c_str(), false);
+    if (fileName != "") {
+      // Presets saved before field weights always used linked scales.
+      const double previous=config.oddColorErrorScale;
+      config.oddColorErrorScale=0;
+      try {
+        config.loadState(fileName.c_str(), false);
+      } catch (...) {
+        config.oddColorErrorScale=previous;
+        throw;
+      }
+      if (config.oddColorErrorScale!=previous) config.markChanged();
+      updateConfigWindow(true);
+      return;
+    }
   }
   catch (std::exception& e) {
     errorMessage(e.what());
@@ -924,7 +993,8 @@ Settings are saved with the GUI, not in conversion CFG files.}
         callback {{
   if (confirmMessage("Reset all options to the default settings ?")) {
     config.resetDefaultSettings();
-    updateConfigWindow();
+    config.oddColorErrorScale=config.colorErrorScale;
+    updateConfigWindow(true);
   }
 }}
         xywh {230 415 140 25} selection_color 50
@@ -1026,6 +1096,7 @@ Settings are saved with the GUI, not in conversion CFG files.}
       break;
     outputFormatValuator->add(s);
   }
+  initModernControls();
   updateCRTControls();
   layoutMainWindow();
 }} {}
@@ -1049,6 +1120,8 @@ Settings are saved with the GUI, not in conversion CFG files.}
   delete aboutWindow;
   delete mainWindow;
   delete[] imageFileData;
+  if (clipboardImage)
+    clipboardImage->release();
   delete nick;
   delete videoMemory;
   delete display;
@@ -1056,4 +1129,4 @@ Settings are saved with the GUI, not in conversion CFG files.}
     delete imageData;
 }} {}
   }
-} 
+}

@@ -705,6 +705,18 @@ namespace TVC64 {
   }
 
 #ifdef ENABLE_A02_2DFX
+  void TVC64VM::setA02Model122(bool newer)
+  {
+    if (isRecordingDemo || isPlayingDemo)
+      throw Ep128Emu::Exception("cannot switch 2DFX model while recording or playing a demo");
+    if (a02Device.newer() == newer) return;
+    a02Device.setNewer(newer);
+    ++rewindHostIOEpoch;
+    irqState &= uint8_t(~0x08u);
+    a02IRQLineHigh = false;
+    a02UpdateIRQ();
+  }
+
   void TVC64VM::setA02Enabled(bool enabled)
   {
     if (a02Device.enabled() == enabled)

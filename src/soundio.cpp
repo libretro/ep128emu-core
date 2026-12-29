@@ -32,6 +32,7 @@
 #  include <porttime.h>
 #endif
 #include <vector>
+#include <cstdlib>
 #if defined(WIN32) && defined(EP128EMU_WINPERF_PROFILE)
 #  include <chrono>
 namespace {
@@ -407,12 +408,12 @@ namespace Ep128Emu {
         nPeriodsSW_ == nPeriodsSW)
       return;
     if (deviceNumber >= 0) {
-      try {
-        closeDevice();
-      }
-      catch (...) {
-        // FIXME: should not ignore errors, although not likely to happen here
-      }
+#if defined(WIN32) && defined(EP128EMU_WINPACING) && !defined(USING_OLD_PORTAUDIO_API)
+      // Do not change format while a failed FIFO close may still own it.
+      closeDevice();
+#else
+      try { closeDevice(); } catch (...) {}
+#endif
     }
     deviceNumber = -1;
     totalLatency = totalLatency_;
@@ -603,8 +604,11 @@ namespace Ep128Emu {
         winAudioFIFO.prefillSilence(winTargetFrames);
         timer_.reset();
         nextTime = 0.0;
-        if (Pa_StartStream(paStream) != paNoError)
+        if (Pa_StartStream(paStream) != paNoError) {
+          emulationPaused = true;
           closeDevice();
+          throw Exception("error restarting callback audio device");
+        }
       }
       return;
     }
@@ -647,21 +651,25 @@ namespace Ep128Emu {
     if (paStream) {
 #if defined(WIN32) && defined(EP128EMU_WINPACING) && !defined(USING_OLD_PORTAUDIO_API)
       if (usingWinAudioFIFO) {
-
-
-        const uint32_t queued = winAudioFIFO.queuedByProducer();
-        const double period = double(nFrames) / double(sampleRate);
-        const double correction = queued > winTargetFrames + winPeriodFrames
-            ? 1.005 : (queued + winPeriodFrames < winTargetFrames ? 0.995 : 1.0);
-        const double now = timer_.getRealTime();
-        nextTime += period * correction;
-        const double lag = nextTime - now;
-        if (lag < -0.020 || lag > 0.020)
-          nextTime = now;
-        else if (lag >= 0.002 ||
-                 (lag > 0.0 && queued >= winTargetFrames + winPeriodFrames))
-          Timer::wait(lag < 0.005 ? lag : 0.005);
         if (!emulationPaused) {
+          // Refill promptly after producer stalls. Once enough audio is queued,
+          // let the callback pace the VM; never wait inside the callback itself.
+          nextTime += double(nFrames) / double(sampleRate);
+          while (winAudioFIFO.queuedByProducer() >=
+                 winTargetFrames + winPeriodFrames) {
+            const double now = timer_.getRealTime();
+            const double wait = nextTime - now;
+            // A stopped consumer must not stop the VM. Bound catch-up to 20 ms
+            // and continue at wall-clock speed, dropping only samples that do
+            // not fit. Recheck queue occupancy after each bounded sleep.
+            if (wait > 0.020 || wait < -0.020) {
+              nextTime = now;
+              break;
+            }
+            if (wait <= 0.0)
+              break;
+            Timer::wait(wait < 0.005 ? wait : 0.005);
+          }
           const uint32_t written = winAudioFIFO.write(buf, uint32_t(nFrames));
           winPerfMetrics.onDroppedFrames(uint32_t(nFrames) - written);
         }
@@ -1008,10 +1016,16 @@ namespace Ep128Emu {
   }
 
 #if defined(WIN32) && defined(EP128EMU_WINPACING) && !defined(USING_OLD_PORTAUDIO_API)
+  static bool requireWinCallbackAudio()
+  {
+    const char *legacy = std::getenv("EP128EMU_LEGACY_PACING");
+    return legacy && legacy[0] == '0' && !legacy[1];
+  }
+
   bool AudioOutput_PortAudio::tryOpenWinAudioFIFO(int device)
   {
-    // Preserve all old host API choices if the driver cannot open/start
-    // a callback stream. PortAudio v18 never enters this path.
+    // Retain the proven legacy path after a clean failed callback open/start.
+    // A caller explicitly choosing callback-only pacing receives an error.
     if (!winPacingEnabled())
       return false;
     uint32_t period = 64;
@@ -1026,8 +1040,12 @@ namespace Ep128Emu {
     params.suggestedLatency = double(totalLatency) * 0.5;
     PaStream *stream = (PaStream *) 0;
     if (Pa_OpenStream(&stream, 0, &params, sampleRate, period, paNoFlag,
-                      &portAudioCallback, this) != paNoError)
+                      &portAudioCallback, this) != paNoError) {
+      if (requireWinCallbackAudio())
+        throw Exception("error opening callback audio device");
+      std::fprintf(stderr, "Callback audio unavailable; using compatibility backend\n");
       return false;
+    }
     paStream = stream;
     usingWinAudioFIFO = true;
     try {
@@ -1061,6 +1079,9 @@ namespace Ep128Emu {
     paStream = (PaStream *) 0;
     usingWinAudioFIFO = false;
     winTargetFrames = winPeriodFrames = 0;
+    if (requireWinCallbackAudio())
+      throw Exception("error starting callback audio device");
+    std::fprintf(stderr, "Callback audio start failed; using compatibility backend\n");
     return false;
   }
 #endif

@@ -22,12 +22,14 @@ namespace Ep128Emu {
   class A02TwoDFX {
    private:
     twodfx_emu *device_;
+    const A02CoreApi *api_;
+    std::atomic<bool> newer_;
     mutable A02Rewind rewind_;
     uint16_t line_;
     uint8_t lastCommand_;
     std::atomic<bool> touched_;
     std::atomic<bool> engineActive_;
-    std::atomic<uint8_t> statusByte_;
+    mutable std::atomic<uint8_t> statusByte_;
     std::atomic<bool> enabled_;
     bool frameBoundarySeen_;
     uint8_t visibilityMask_; // host presentation preference; never serialized
@@ -38,7 +40,8 @@ namespace Ep128Emu {
    public:
     enum { ShowNativeLayer = 8u };
     explicit A02TwoDFX(twodfx_machine machine)
-      : device_(twodfx_emu_create(machine)),
+      : device_(A02CoreApi::select(false).create(machine)),
+        api_(&A02CoreApi::select(false)), newer_(false),
         line_(0), lastCommand_(0xFF), touched_(false),
         engineActive_(false), statusByte_(0xFF),
         enabled_(true), frameBoundarySeen_(false), visibilityMask_(TWODFX_DISPLAY_ALL | ShowNativeLayer)
@@ -49,12 +52,12 @@ namespace Ep128Emu {
 
     ~A02TwoDFX()
     {
-      twodfx_emu_destroy(device_);
+      api_->destroy(device_);
     }
 
     void saveSnapshot(File::Buffer& b) const
     {
-      b.writeUInt32(0x01000000U);
+      b.writeUInt32(newer() ? 0x01000001U : 0x01000000U);
       b.writeBoolean(enabled());
       const bool used = touched();
       b.writeBoolean(used);
@@ -64,11 +67,11 @@ namespace Ep128Emu {
       b.writeByte(statusByte_.load(std::memory_order_relaxed));
       b.writeBoolean(engineActive_.load(std::memory_order_relaxed));
       b.writeUInt64(videoFrames());
-      const size_t n = used ? twodfx_emu_snapshot_size() : 0;
+      const size_t n = used ? api_->snapshot_size() : 0;
       b.writeUInt32(uint32_t(n));
       if (n) {
         std::vector<unsigned char> data(n);
-        if (!twodfx_emu_save_snapshot(device_, data.data(), n))
+        if (!api_->save_snapshot(device_, data.data(), n))
           throw Exception("cannot save 2DFX device state");
         b.writeData(data.data(), n);
       }
@@ -77,8 +80,10 @@ namespace Ep128Emu {
     // Decode into a detached device. The live VM is unchanged on rejection.
     void loadSnapshot(File::Buffer& b)
     {
-      if (b.readUInt32() != 0x01000000U)
+      const uint32_t version = b.readUInt32();
+      if (version != 0x01000000U && version != 0x01000001U)
         throw Exception("unsupported 2DFX host state version");
+      setNewer(version == 0x01000001U);
       const unsigned enabled = b.readByte(), used = b.readByte();
       const uint16_t line = b.readUInt16();
       const uint8_t command = b.readByte(), boundary = b.readByte();
@@ -87,16 +92,16 @@ namespace Ep128Emu {
       const size_t n = size_t(b.readUInt32());
       if (enabled > 1 || used > 1 || boundary > 1 || engine > 1 ||
           (!enabled && (used || engine)) || (!used && engine) ||
-          n != (used ? twodfx_emu_snapshot_size() : 0) ||
+          n != (used ? api_->snapshot_size() : 0) ||
           b.getDataSize() - b.getPosition() != n)
         throw Exception("invalid 2DFX host state");
       if (used) {
-        if (!twodfx_emu_load_snapshot(device_, b.getData() + b.getPosition(), n) ||
-            twodfx_emu_video_frame_count(device_) != frames ||
-            bool(twodfx_emu_engine_mode(device_)) != bool(engine))
+        if (!api_->load_snapshot(device_, b.getData() + b.getPosition(), n) ||
+            api_->video_frame_count(device_) != frames ||
+            bool(api_->engine_mode(device_)) != bool(engine))
           throw Exception("invalid 2DFX device snapshot");
       }
-      else if (!twodfx_emu_restore_cold_frame_count(device_, frames))
+      else if (!api_->restore_cold_frame_count(device_, frames))
         throw Exception("cannot restore cold 2DFX clock");
       b.setPosition(b.getPosition() + n);
       enabled_.store(bool(enabled), std::memory_order_relaxed);
@@ -109,7 +114,10 @@ namespace Ep128Emu {
     void swapSnapshot(A02TwoDFX& other)
     {
       rewind_.invalidate(); other.rewind_.invalidate();
-      std::swap(device_, other.device_); std::swap(line_, other.line_);
+      std::swap(device_, other.device_); std::swap(api_, other.api_);
+      const bool oldModel = newer_.exchange(other.newer(), std::memory_order_relaxed);
+      other.newer_.store(oldModel, std::memory_order_relaxed);
+      std::swap(line_, other.line_);
       std::swap(lastCommand_, other.lastCommand_);
       std::swap(frameBoundarySeen_, other.frameBoundarySeen_);
       const bool enabled = enabled_.exchange(other.enabled(), std::memory_order_relaxed);
@@ -129,7 +137,7 @@ namespace Ep128Emu {
       h.line=line_; h.command=lastCommand_; h.boundary=frameBoundarySeen_;
       h.used=guestBusTouched(); h.engine=engineActive_.load(std::memory_order_relaxed);
       h.status=statusByte_.load(std::memory_order_relaxed);
-      return rewind_.capture(device_, h);
+      return rewind_.capture(device_, h, *api_);
     }
     bool canRestoreRewind(const std::shared_ptr<const VirtualMachine::RewindDeviceState>& state) const
     {
@@ -142,7 +150,7 @@ namespace Ep128Emu {
       if (!state) return;
       std::shared_ptr<const A02Rewind::State> s =
           std::static_pointer_cast<const A02Rewind::State>(state);
-      rewind_.restore(device_, s);
+      rewind_.restore(device_, s, *api_);
       line_=s->host.line; lastCommand_=s->host.command;
       frameBoundarySeen_=s->host.boundary != 0;
       touched_.store(s->host.used != 0, std::memory_order_relaxed);
@@ -162,10 +170,24 @@ namespace Ep128Emu {
       reset();
     }
 
+    bool newer() const { return newer_.load(std::memory_order_relaxed); }
+    void setNewer(bool state)
+    {
+      if (newer() == state) return;
+      const A02CoreApi& next = A02CoreApi::select(state);
+      twodfx_emu *replacement = next.create(api_->machine(device_));
+      if (!replacement) throw std::bad_alloc();
+      api_->destroy(device_);
+      device_ = replacement;
+      api_ = &next;
+      newer_.store(state, std::memory_order_relaxed);
+      reset();
+    }
+
     void reset()
     {
       rewind_.invalidate();
-      twodfx_emu_power_cycle(device_);
+      api_->power_cycle(device_);
       line_ = 0;
       lastCommand_ = 0xFF;
       touched_ = false;
@@ -178,11 +200,11 @@ namespace Ep128Emu {
     {
       if (!enabled()) return;
       if ((port & 0xFFu) == 0xF8u) {
-        twodfx_emu_write_f8(device_, value);
+        api_->write_f8(device_, value);
         lastCommand_ = value;
       }
       else if ((port & 0xFFu) == 0xF9u) {
-        twodfx_emu_write_f9(device_, value);
+        api_->write_f9(device_, value);
       }
       else {
         return;
@@ -191,17 +213,19 @@ namespace Ep128Emu {
       // The physical board's green LED reflects the running 2DFX engine,
       // not the host's expansion-card attachment or historical bus traffic.
       // Read the C core on its emulation owner thread and publish atomically.
-      engineActive_.store(twodfx_emu_engine_mode(device_) !=
+      engineActive_.store(api_->engine_mode(device_) !=
                           TWODFX_EMU_ENGINE_OFF, std::memory_order_relaxed);
-      statusByte_.store(twodfx_emu_read_f8(device_),
+      statusByte_.store(api_->peek_f8(device_),
                         std::memory_order_relaxed);
     }
 
     uint8_t read(uint16_t port) const
     {
       if (!enabled()) return 0xFF;
-      return ((port & 0xFFu) == 0xF8u ?
-              twodfx_emu_read_f8(device_) : uint8_t(0xFF));
+      if ((port & 0xFFu) != 0xF8u) return 0xFF;
+      const uint8_t value = api_->read_f8(device_);
+      if (newer()) statusByte_.store(api_->peek_f8(device_), std::memory_order_relaxed);
+      return value;
     }
 
     uint8_t debugRead(uint16_t port) const
@@ -213,8 +237,8 @@ namespace Ep128Emu {
     void hsync()
     {
       if (!enabled()) return;
-      twodfx_emu_hsync(device_, line_);
-      statusByte_.store(twodfx_emu_read_f8(device_),
+      api_->hsync(device_, line_);
+      statusByte_.store(api_->peek_f8(device_),
                         std::memory_order_relaxed);
       if (line_ < 0xFFFFu)
         line_++;
@@ -224,12 +248,12 @@ namespace Ep128Emu {
     void vsync()
     {
       if (!enabled()) return;
-      twodfx_emu_vsync(device_);
+      api_->vsync(device_);
       // The portable core can change the engine state on the VSYNC edge
       // (e.g. final firmware demo); reflect that in the host status LED.
-      engineActive_.store(twodfx_emu_engine_mode(device_) !=
+      engineActive_.store(api_->engine_mode(device_) !=
                           TWODFX_EMU_ENGINE_OFF, std::memory_order_relaxed);
-      statusByte_.store(twodfx_emu_read_f8(device_),
+      statusByte_.store(api_->peek_f8(device_),
                         std::memory_order_relaxed);
       line_ = 0;
       frameBoundarySeen_ = true;
@@ -252,7 +276,7 @@ namespace Ep128Emu {
 
     uint64_t videoFrames() const
     {
-      return twodfx_emu_video_frame_count(device_);
+      return api_->video_frame_count(device_);
     }
 
     // VM owner lock is required for changing this host-only preference.
@@ -275,19 +299,19 @@ namespace Ep128Emu {
         return src;
       const uint8_t *blankGate = showLayer(ShowNativeLayer) ? 0 : physicalGate;
       if (!touched_ && !blankGate) return src;
-      const bool tvc = (twodfx_emu_machine(device_) == TWODFX_EMU_TVC);
+      const bool tvc = (api_->machine(device_) == TWODFX_EMU_TVC);
 
 
 
 
       const unsigned lineOffset = tvc ? 19U : 21U;
       const bool cardLine = touched_ && line_ >= lineOffset &&
-          line_ - lineOffset < twodfx_emu_framebuffer_height(device_);
+          line_ - lineOffset < api_->framebuffer_height(device_);
       if (!cardLine && !blankGate) return src;
       uint8_t colours[A02VideoLine::kPixels] = {0};
       uint8_t coverage[A02VideoLine::kPixels] = {0};
       const size_t left = (tvc ? 2U : 28U);
-      const bool cardVisible = cardLine && twodfx_emu_display_layers_line(
+      const bool cardVisible = cardLine && api_->display_layers_line(
                                    device_, 0U, line_ - lineOffset,
                                    colours + left, coverage + left,
                                    A02VideoLine::kPixels - left, visibilityMask_);
@@ -319,7 +343,7 @@ namespace Ep128Emu {
       return composedLine_;
     }
 
-    bool irq() const { return enabled() && twodfx_emu_irq_asserted(device_) != 0; }
+    bool irq() const { return enabled() && api_->irq_asserted(device_) != 0; }
     bool touched() const { return enabled() && touched_.load(std::memory_order_relaxed); }
     // Host UI polls this without taking the emulation thread's heavy lock.
     // It is a guest F8h/F9h access indicator, NOT a simulated PCB GPIO.
@@ -339,7 +363,7 @@ namespace Ep128Emu {
       return touched_.load(std::memory_order_relaxed);
     }
     uint16_t rawLine() const { return line_; }
-    const twodfx_emu *native() const { return device_; }
+    const twodfx_emu *native() const { return newer() ? 0 : device_; }
   };
 }
 #endif  // ENABLE_A02_2DFX

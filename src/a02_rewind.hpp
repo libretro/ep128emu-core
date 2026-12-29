@@ -2,7 +2,7 @@
 #ifndef EP128EMU_A02_REWIND_HPP
 #define EP128EMU_A02_REWIND_HPP
 #include "vm.hpp"
-#include "twodfx_emu.h"
+#include "a02_core_api.hpp"
 #include <array>
 #include <cstring>
 #include <memory>
@@ -56,8 +56,8 @@ namespace Ep128Emu {
     // from a previous power-cycle or full snapshot owner.
     void invalidate() { ++generation; previous.reset(); zero.reset(); }
     size_t memoryUsage() const { return account->bytes; }
-    std::shared_ptr<const State> capture(twodfx_emu *d, const HostState& host) const {
-      const unsigned n = twodfx_emu_rewind_page_count();
+    std::shared_ptr<const State> capture(twodfx_emu *d, const HostState& host, const A02CoreApi& api) const {
+      const unsigned n = api.rewind_page_count();
       if (n > 80u * 32u) throw Exception("2DFX rewind page limit exceeded");
       std::shared_ptr<const State> old = previous.lock();
       std::shared_ptr<State> next(new State(account,generation));
@@ -68,8 +68,8 @@ namespace Ep128Emu {
       unsigned char data[4096];
       for (unsigned i = 0; i < n; ++i) {
         const Page *p = old ? page(*old, i) : 0;
-        if (p && !twodfx_emu_rewind_page_dirty(d, i)) continue;
-        if (!twodfx_emu_rewind_read_page(d, i, data))
+        if (p && !api.rewind_page_dirty(d, i)) continue;
+        if (!api.rewind_read_page(d, i, data))
           throw Exception("cannot capture 2DFX rewind page");
         if (p && !std::memcmp(p->bytes, data, sizeof data)) continue;
         std::shared_ptr<const Page> replacement;
@@ -87,27 +87,27 @@ namespace Ep128Emu {
       }
       // Commit only after every allocation and copy succeeded.
       previous = next;
-      twodfx_emu_rewind_clean(d);
+      api.rewind_clean(d);
       return next;
     }
     bool accepts(const std::shared_ptr<const VirtualMachine::RewindDeviceState>& s) const {
       const State *p = dynamic_cast<const State *>(s.get());
       return p && p->account == account && p->generation == generation;
     }
-    void restore(twodfx_emu *d, const std::shared_ptr<const State>& target) {
+    void restore(twodfx_emu *d, const std::shared_ptr<const State>& target, const A02CoreApi& api) {
       // No allocations and no guest execution. Pages originate in capture().
       std::shared_ptr<const State> old = previous.lock();
-      const unsigned n = twodfx_emu_rewind_page_count();
+      const unsigned n = api.rewind_page_count();
       for (unsigned i = 0; i < n; ++i) {
         const Page *p = page(*target, i);
         if (!p)
           throw Exception("missing 2DFX rewind page");
-        if ((!old || page(*old, i) != p || twodfx_emu_rewind_page_dirty(d, i))
-            && !twodfx_emu_rewind_write_page(d, i, p->bytes))
+        if ((!old || page(*old, i) != p || api.rewind_page_dirty(d, i))
+            && !api.rewind_write_page(d, i, p->bytes))
           throw Exception("cannot restore 2DFX rewind page");
       }
       previous = target;
-      twodfx_emu_rewind_clean(d);
+      api.rewind_clean(d);
     }
   };
 }

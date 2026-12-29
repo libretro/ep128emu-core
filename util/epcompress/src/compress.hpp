@@ -113,6 +113,10 @@ namespace Ep128Compress {
                     bool isExtension = false);
 
   // the return value is the actual compression type used in 'inBuf'
+  // Recognise the standard M3 program with border effects and no cleanup.
+  bool unpackM3Program(std::vector<unsigned char>& payload,
+                       const std::vector<unsigned char>& file);
+
   int decompressSFXProgram(std::vector< unsigned char >& outBuf,
                            const std::vector< unsigned char >& inBuf,
                            int compressionType = -1, bool isExtension = false);

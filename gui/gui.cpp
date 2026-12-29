@@ -59,8 +59,13 @@
 #endif
 #include <FL/Fl_Hold_Browser.H>
 #include <FL/Fl_Window.H>
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+# include <FL/Fl_Gl_Window.H>
+# include <cstdlib>
+#endif
 #include "guicolor.hpp"
 #include "rewind_status_text.hpp"
+#include "rewind_history_budget.hpp"
 #include "ep128vm.hpp"
 #include "cbm_quickload.hpp"
 #include "cbm_bundled_driver.hpp"
@@ -68,6 +73,7 @@
 #include "cbm_printer_window.hpp"
 #include "cbm_printer_audio.hpp"
 #include <chrono>
+#include "demo_series.hpp"
 #include "zx128vm.hpp"
 #include "betadisk.hpp"
 #if defined(__APPLE__) || defined(WIN32) || defined(__linux__)
@@ -1100,11 +1106,13 @@ void Ep128EmuGUI::init_()
   oldSpeedPercentage = 100;
   oldPauseFlag = true;
   runtimeHUDEnabled = true;
+  tapeREMDisplayEnabled = true;
   // RELEASE-223: 2DFX expansion is opt-in. On a fresh profile or a legacy
   // profile without gui.a02Enabled the card must be absent. A persisted
   // setting (true OR false) still overrides this initialization on load.
   a02Enabled = false;
   a02ProfileEnabled = false;
+  a02Profile122 = a02Model122 = false;
   a02StartupDemoOverride = false;
   a02ShowSprites = true;
   a02ShowNative = a02ShowBack = a02ShowFront = true;
@@ -1154,7 +1162,8 @@ void Ep128EmuGUI::init_()
 #else
   largeMenuEnabled = true;
 #endif
-  rewindHistoryLimitMiB = 16;
+  rewindHistoryLimitMiB = Ep128Emu::RewindHistoryBudget::defaultMiB(
+      Ep128Emu::RewindHistoryBudget::wideHost());
   rewindCaptureUserEnabled = true;
   measuredFPS = -1.0;
   statsFrameSequence = display.getFrameSequenceNumber();
@@ -1209,6 +1218,7 @@ void Ep128EmuGUI::init_()
   snapshotDirectory = defaultDir_;
   demoDirectory = defaultDir_;
   soundFileDirectory = defaultDir_;
+  videoFileDirectory.clear();
   videoCaptureOutputFileName = "";
   videoCaptureTempFileName = "";
   activeVideoCaptureFormat = -1;
@@ -1268,6 +1278,7 @@ void Ep128EmuGUI::init_()
   guiConfig.createKey("gui.snapshotDirectory", snapshotDirectory);
   guiConfig.createKey("gui.demoDirectory", demoDirectory);
   guiConfig.createKey("gui.soundFileDirectory", soundFileDirectory);
+  guiConfig.createKey("gui.videoFileDirectory", videoFileDirectory);
   guiConfig.createKey("gui.configDirectory", configDirectory);
   guiConfig.createKey("gui.loadFileDirectory", loadFileDirectory);
   guiConfig.createKey("gui.tapeImageDirectory", tapeImageDirectory);
@@ -1292,11 +1303,13 @@ void Ep128EmuGUI::init_()
   guiConfig.createKey("gui.mainWindowPositionX", mainWindowPositionX);
   guiConfig.createKey("gui.mainWindowPositionY", mainWindowPositionY);
   guiConfig.createKey("gui.runtimeHUDEnabled", runtimeHUDEnabled);
+  guiConfig.createKey("gui.tapeREMDisplayEnabled", tapeREMDisplayEnabled);
 #ifdef ENABLE_A02_2DFX
   // Keep the expansion attachment choice in per-user gui_cfg.dat. Legacy
   // configs without this key start with the new OFF default. Explicitly
   // saved true/false values are preserved; non-2DFX binaries cannot rewrite it.
   guiConfig.createKey("gui.a02Enabled", a02ProfileEnabled);
+  guiConfig.createKey("gui.a02Model122", a02Profile122);
 #endif
   guiConfig.createKey("gui.cbmMftEnabled", cbmMftProfileEnabled);
   guiConfig.createKey("gui.cbmMftEOI", cbmMftEOI);
@@ -1452,7 +1465,18 @@ void Ep128EmuGUI::updateDisplay_windowSize()
 {
   int     newWindowWidth = mainWindow->w();
   int     newWindowHeight = mainWindow->h();
-  if (newWindowWidth != oldWindowWidth || newWindowHeight != oldWindowHeight) {
+  int     viewportHeight = newWindowHeight;
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+  // Driver-specific diagnostic workaround, not a default crop. Software
+  // display and explicitly selected legacy pacing keep exact geometry.
+  const char *oneRow = std::getenv("EP128EMU_WIN_VSYNC_VIEWPORT");
+  if (oneRow && oneRow[0] == '1' && !oneRow[1] && Ep128Emu::winPacingEnabled() &&
+      displayMode == 3 && config.display.bufferingMode == 2 && viewportHeight > 1 &&
+      dynamic_cast<Fl_Gl_Window *>(emulatorWindow))
+    viewportHeight--;
+#endif
+  if (newWindowWidth != oldWindowWidth || newWindowHeight != oldWindowHeight ||
+      ((displayMode & 1) != 0 && emulatorWindow->h() != viewportHeight)) {
     if ((displayMode & 1) == 0) {
       int statusWidth = 360;
       int topRowMinWidth = 745;
@@ -1480,7 +1504,7 @@ void Ep128EmuGUI::updateDisplay_windowSize()
                                      statusDisplayGroup->y(), 30, 30);
     }
     else {
-      emulatorWindow->resize(0, 0, newWindowWidth, newWindowHeight);
+      emulatorWindow->resize(0, 0, newWindowWidth, viewportHeight);
       if ((displayMode & 2) == 0) {
         config.display.width = newWindowWidth;
         config.display.height = newWindowHeight;
@@ -2018,6 +2042,15 @@ void Ep128EmuGUI::updateDisplay(double t)
     }
   }
 #endif
+#ifdef ENABLE_A02_2DFX
+  if (!exitFlag && (typeid(vm) == typeid(Ep128::Ep128VM) ||
+                    typeid(vm) == typeid(TVC64::TVC64VM))) {
+    const bool newer = typeid(vm) == typeid(Ep128::Ep128VM) ?
+      static_cast<const Ep128::Ep128VM&>(vm).getA02Model122() :
+      static_cast<const TVC64::TVC64VM&>(vm).getA02Model122();
+    if (newer != a02Model122) { a02Model122 = newer; updateMenu(); }
+  }
+#endif
   syncRecordingStatusState();
 #ifdef ENABLE_A02_2DFX
   if (!exitFlag && a02Enabled && a02PowerLED) {
@@ -2488,15 +2521,33 @@ void Ep128EmuGUI::applyMenuSize()
 #endif
 }
 
+void Ep128EmuGUI::applyTapeREMDisplay()
+{
+  const bool show = tapeREMDisplayEnabled &&
+                    typeid(vm) == typeid(Ep128::Ep128VM);
+  Fl_Widget *widgets[] = { remCaptionDisplay, rem1StatusDisplay,
+    rem1NumberDisplay, rem2StatusDisplay, rem2NumberDisplay };
+  for (size_t i = 0; i < sizeof(widgets) / sizeof(widgets[0]); ++i) {
+    if (show) widgets[i]->show();
+    else widgets[i]->hide();
+  }
+  const Fl_Menu_Item *m = mainMenuBar->find_item(
+      "Options/Display/Tape REM indicators");
+  if (m) {
+    if (show) const_cast<Fl_Menu_Item *>(m)->set();
+    else const_cast<Fl_Menu_Item *>(m)->clear();
+  }
+  statusDisplayGroup->redraw();
+  mainMenuBar->redraw();
+}
+
 void Ep128EmuGUI::applyRewindHistoryLimit()
 {
-  if (rewindHistoryLimitMiB != 16 &&
-      rewindHistoryLimitMiB != 32 &&
-      rewindHistoryLimitMiB != 64)
-    rewindHistoryLimitMiB = 16;
-
+  const bool wide = Ep128Emu::RewindHistoryBudget::wideHost();
+  rewindHistoryLimitMiB = Ep128Emu::RewindHistoryBudget::normalizeMiB(
+      rewindHistoryLimitMiB, wide);
   vmThread.setRewindHistoryLimit(
-      size_t(rewindHistoryLimitMiB) * size_t(1024) * size_t(1024));
+      Ep128Emu::RewindHistoryBudget::bytes(rewindHistoryLimitMiB, wide));
   vmThread.setRewindCaptureUserEnabled(rewindCaptureUserEnabled);
   const Fl_Menu_Item *captureItem = mainMenuBar->find_item(
       "Machine/Frame Navigation/Record frame history");
@@ -2620,6 +2671,12 @@ void Ep128EmuGUI::createMenus()
                    (char *) 0, &menuCallback_File_QSLoad, (void *) this);
   mainMenuBar->add("File/Record demo",
                    (char *) 0, &menuCallback_File_RecordDemo, (void *) this);
+  if (typeid(vm) == typeid(Ep128::Ep128VM)) {
+    mainMenuBar->add("File/Record demo series...",
+                     (char *) 0, &menuCallback_File_RecordDemoSeries, (void *) this);
+    mainMenuBar->add("File/Load demo series...",
+                     (char *) 0, &menuCallback_File_LoadDemoSeries, (void *) this);
+  }
   mainMenuBar->add("File/Stop demo (" EP128EMU_ALT_KEY_TEXT "K)",
                    (char *) 0, &menuCallback_File_StopDemo, (void *) this);
   mainMenuBar->add("File/Load demo (" EP128EMU_ALT_KEY_TEXT "L)",
@@ -2825,13 +2882,23 @@ void Ep128EmuGUI::createMenus()
   mainMenuBar->add("Machine/Frame Navigation/History size/64 MiB",
                    (char *) 0,
                    &menuCallback_Machine_RewindHistory64, (void *) this);
+  if (Ep128Emu::RewindHistoryBudget::wideHost()) {
+    mainMenuBar->add("Machine/Frame Navigation/History size/128 MiB",
+                     (char *) 0,
+                     &menuCallback_Machine_RewindHistory128, (void *) this);
+    mainMenuBar->add("Machine/Frame Navigation/History size/256 MiB",
+                     (char *) 0,
+                     &menuCallback_Machine_RewindHistory256, (void *) this);
+  }
   {
     const char *paths[] = {
       "Machine/Frame Navigation/History size/16 MiB",
       "Machine/Frame Navigation/History size/32 MiB",
-      "Machine/Frame Navigation/History size/64 MiB"
+      "Machine/Frame Navigation/History size/64 MiB",
+      "Machine/Frame Navigation/History size/128 MiB",
+      "Machine/Frame Navigation/History size/256 MiB"
     };
-    for (size_t i = 0; i < 3; i++) {
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
       int n = mainMenuBar->find_index(paths[i]);
       if (n >= 0)
         mainMenuBar->mode(n, FL_MENU_RADIO);
@@ -2870,6 +2937,10 @@ void Ep128EmuGUI::createMenus()
     mainMenuBar->add("Machine/2DFX/Enabled", FL_ALT | 'x',
                      &menuCallback_Machine_TwoDFX, (void *) this,
                      FL_MENU_TOGGLE);
+    mainMenuBar->add("Machine/2DFX/1.1.4", 0,
+                     &menuCallback_A02Model114, (void *) this, FL_MENU_RADIO);
+    mainMenuBar->add("Machine/2DFX/1.2.2", 0,
+                     &menuCallback_A02Model122, (void *) this, FL_MENU_RADIO);
     const int idx = mainMenuBar->find_index("Machine/2DFX/Enabled");
     if (idx >= 0 && a02Enabled)
       const_cast<Fl_Menu_Item *>(mainMenuBar->menu() + idx)->set();
@@ -2917,6 +2988,12 @@ void Ep128EmuGUI::createMenus()
   mainMenuBar->add("Options/Diagnostics/Copy log file path",
                    (char *) 0, &menuCallback_Options_DiagPath,
                    (void *) this);
+  if (iconNum == 0) {
+    mainMenuBar->add("Options/Display/Tape REM indicators", (char *) 0,
+                     &menuCallback_Options_TapeREMDisplay, (void *) this,
+                     FL_MENU_TOGGLE | (tapeREMDisplayEnabled ? FL_MENU_VALUE : 0));
+  }
+  applyTapeREMDisplay();
   mainMenuBar->add("Options/Display/Runtime status display",
                    (char *) 0, &menuCallback_Options_RuntimeHUD, (void *) this);
   {
@@ -3104,6 +3181,9 @@ void Ep128EmuGUI::run()
   }
   catch (...) {
   }
+  // Older profiles shared audio and video output history.
+  if (videoFileDirectory.empty())
+    videoFileDirectory = soundFileDirectory.empty() ? "." : soundFileDirectory;
 #ifdef WIN32
 
 
@@ -3152,13 +3232,21 @@ void Ep128EmuGUI::run()
     if (typeid(vm) == typeid(Ep128::Ep128VM)) {
       Ep128::Ep128VM& ep = static_cast<Ep128::Ep128VM&>(vm);
       a02StartupDemoOverride = ep.getIsPlayingDemo();
-      if (a02StartupDemoOverride)
+      if (a02StartupDemoOverride) {
         a02Enabled = ep.getA02Enabled();
-      else
+        a02Model122 = ep.getA02Model122();
+      } else {
+        a02Model122 = a02Profile122;
+        ep.setA02Model122(a02Model122);
         ep.setA02Enabled(a02Enabled);
+      }
     }
-    else if (typeid(vm) == typeid(TVC64::TVC64VM))
-      static_cast<TVC64::TVC64VM&>(vm).setA02Enabled(a02Enabled);
+    else if (typeid(vm) == typeid(TVC64::TVC64VM)) {
+      TVC64::TVC64VM& tvc = static_cast<TVC64::TVC64VM&>(vm);
+      a02Model122 = a02Profile122;
+      tvc.setA02Model122(a02Model122);
+      tvc.setA02Enabled(a02Enabled);
+    }
   }
   catch (...) {
     vmThread.unlock();
@@ -3198,7 +3286,8 @@ void Ep128EmuGUI::run()
     Ep128EmuDiagnostic::event("MACHINE",ep128emuMachineShortName(vm));
   }
   updateMenu();
-  // Apply persisted rewind budget after gui_cfg.dat has been loaded.
+  // Apply persisted display and rewind preferences.
+  applyTapeREMDisplay();
   applyRewindHistoryLimit();
   if (printerOutputFormat < 0 || printerOutputFormat > 2)
     printerOutputFormat = 0;
@@ -5462,7 +5551,8 @@ int Ep128EmuGUI::showNativeFileChooser()
 }
 
 bool Ep128EmuGUI::browseFile(std::string& fileName, std::string& dirName,
-                             const char *pattern, int type, const char *title)
+                             const char *pattern, int type, const char *title,
+                             bool confirmOverwrite)
 {
   // Reserve the chooser before any configuration or result access.
   Ep128EmuNativePicker::Gate::Lease lease(nativePickerGate);
@@ -5485,14 +5575,15 @@ bool Ep128EmuGUI::browseFile(std::string& fileName, std::string& dirName,
     }
     browseFileWindow->type(type);
     browseFileWindow->options(
-        type == Fl_Native_File_Chooser::BROWSE_SAVE_FILE
+        type == Fl_Native_File_Chooser::BROWSE_SAVE_FILE && confirmOverwrite
             ? Fl_Native_File_Chooser::SAVEAS_CONFIRM
             : Fl_Native_File_Chooser::NO_OPTIONS);
     browseFileWindow->title(title);
 #ifdef WIN32
     // A shared chooser must not carry another dialog's filter selection.
     const char *previousPattern = browseFileWindow->filter();
-    if (type == Fl_Native_File_Chooser::BROWSE_FILE && pattern &&
+    if ((type == Fl_Native_File_Chooser::BROWSE_FILE ||
+         type == Fl_Native_File_Chooser::BROWSE_SAVE_FILE) && pattern &&
         (!previousPattern || std::strcmp(previousPattern, pattern) != 0))
       browseFileWindow->filter_value(0);
 #endif
@@ -5516,18 +5607,26 @@ bool Ep128EmuGUI::browseFile(std::string& fileName, std::string& dirName,
       }
 #endif
 #ifdef WIN32
-      if (type == Fl_Native_File_Chooser::BROWSE_FILE &&
+      if ((type == Fl_Native_File_Chooser::BROWSE_FILE ||
+           type == Fl_Native_File_Chooser::BROWSE_SAVE_FILE) &&
           !dirName.empty()) {
-        // Each open dialog owns its start folder; Windows history must not override it.
-        char absoluteDirectory[4096];
+        // Give each dialog its own absolute start folder, overriding Windows history.
+        char absoluteDirectory[4096] = {};
         fl_filename_absolute(absoluteDirectory, sizeof(absoluteDirectory),
                              dirName.c_str());
         tmp2 = absoluteDirectory;
+        if (tmp2.empty() || tmp2.size() >= sizeof(absoluteDirectory) - 1)
+          throw Ep128Emu::Exception("Invalid or too long dialog directory");
         if (tmp2[tmp2.length() - 1] != '/' &&
             tmp2[tmp2.length() - 1] != '\\')
           tmp2 += '\\';
-        tmp2 += tmp.empty() ? Ep128Emu::windowsOpenFileMask(
-                                  pattern, browseFileWindow->filter_value()) : tmp;
+        if (tmp.empty()) {
+          if (type == Fl_Native_File_Chooser::BROWSE_FILE)
+            tmp = Ep128Emu::windowsOpenFileMask(pattern, browseFileWindow->filter_value());
+          else
+            tmp = "untitled";  // A directory-only preset opens its parent on Windows.
+        }
+        tmp2 += tmp;
         tmp = tmp2;
         browseFileWindow->directory((const char *) 0);
       }
@@ -5629,7 +5728,9 @@ void Ep128EmuGUI::setSnapshotRuntimeMemoryActive(bool active)
     machineConfigWindow->updateWindow();
 }
 
-void Ep128EmuGUI::applyEmulatorConfiguration(bool updateWindowFlag_)
+void Ep128EmuGUI::applyEmulatorConfiguration(bool updateWindowFlag_,
+                                               bool explicitFileIOChange,
+                                               bool preserveRuntimeFileIO)
 {
   bool memoryConfigurationApplied = false;
   if (lockVMThread()) {
@@ -5638,9 +5739,49 @@ void Ep128EmuGUI::applyEmulatorConfiguration(bool updateWindowFlag_)
       bool    memoryConfigurationChanged_ = config.memoryConfigurationChanged;
       bool    updateMenuFlag_ =
           config.soundSettingsChanged | processPriorityChanged_;
-      if (config.fileioSettingsChanged)
+      // EXOS selects its default device at boot. Compare the final setting
+      // with the live VM under the lock, not with intermediate checkbox events.
+      const bool fileIOChanged =
+          explicitFileIOChange && config.vmConfigurationChanged &&
+          typeid(vm) == typeid(Ep128::Ep128VM) &&
+          vm.getIsFileIOEnabled() != config.vm.enableFileIO;
+      if (config.fileioSettingsChanged || explicitFileIOChange)
         vmThread.invalidateQueuedFileIOStateLocked();
-      config.applySettings();
+      if (fileIOChanged) {
+        // A cold reset must not leave the archive auto-typing its old LOAD
+        // command into the new machine state. Keep the mounted directory
+        // itself alive until an explicit directory/configuration transition.
+        const bool autoRunActive =
+            (archiveAutoRunPhase >= 0 || archiveAutoRunKeyCode >= 0 ||
+             archiveAutoRunShift);
+        if (autoRunActive) {
+          Fl::remove_timeout(&archiveAutoRunCallback, (void *) this);
+          archiveAutoRunPhase = -1;
+          archiveAutoRunPosition = 0;
+          archiveAutoRunKeyCode = -1;
+          archiveAutoRunShift = false;
+          vmThread.resetKeyboardLocked();
+        }
+        restoreArchiveAutoRunSpeed();
+      }
+      // Non-FILE dialog and quick timing changes must not publish the
+      // persistent FILE setting over an archive/session-only runtime owner.
+      config.applySettings(preserveRuntimeFileIO && !explicitFileIOChange &&
+                           !memoryConfigurationChanged_ &&
+                           !config.fileioSettingsChanged);
+      if (fileIOChanged && !memoryConfigurationChanged_) {
+        // A RAM/ROM change already cold-boots the machine. A FILE: change
+        // alone must preserve the current (possibly snapshot-loaded) ROMs.
+        try {
+          vm.reset(true);
+        }
+        catch (...) {
+          vm.setEnableFileIO(!config.vm.enableFileIO);
+          config.vmConfigurationChanged = true;
+          throw;
+        }
+        vmThread.clearRewindHistoryLocked();
+      }
       // Physical relay mechanics are a real-time-only option. At every
       // other requested speed, including No limit, use stock tape timing.
       if (typeid(vm) == typeid(Ep128::Ep128VM))
@@ -5702,6 +5843,9 @@ void Ep128EmuGUI::applyEmulatorConfiguration(bool updateWindowFlag_)
       throw;
     }
     unlockVMThread();
+  }
+  else if (explicitFileIOChange) {
+    throw Ep128Emu::Exception("cannot lock virtual machine to apply FILE configuration");
   }
   // Updating FLTK windows while the VM lock is held can re-enter GUI paths.
   // Publish the runtime/base authority change only after the VM is released.
@@ -6255,6 +6399,14 @@ void Ep128EmuGUI::updateMenu()
     if (a02Enabled) m->set();
     else m->clear();
   }
+  const char* modelPaths[] = {"Machine/2DFX/1.1.4", "Machine/2DFX/1.2.2"};
+  for (unsigned i=0; i<2; ++i) {
+    const Fl_Menu_Item *item=mainMenuBar->find_item(modelPaths[i]);
+    if (item) {
+      Fl_Menu_Item *m=const_cast<Fl_Menu_Item *>(item);
+      if (a02Model122 == bool(i)) m->set(); else m->clear();
+    }
+  }
   const char* layerPaths[] = {
     typeid(vm) == typeid(Ep128::Ep128VM) ? "Debug/2DFX/Show NICK video" : "Debug/2DFX/Show TVC video",
     "Debug/2DFX/Show Background 2DPT", "Debug/2DFX/Show Sprites",
@@ -6422,8 +6574,7 @@ void Ep128EmuGUI::videoFileNameCallback(void *userData, std::string& fileName)
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(userData));
   try {
     gui_.guestFileIOPickerActive.store(true, std::memory_order_release);
-    std::string tmp(gui_.config.fileio.workingDirectory);
-    gui_.browseFile(fileName, tmp, "AVI files\t*.avi",
+    gui_.browseFile(fileName, gui_.videoFileDirectory, "AVI files\t*.avi",
                     Fl_Native_File_Chooser::BROWSE_SAVE_FILE,
                     "Select next video output file");
   }
@@ -7146,6 +7297,71 @@ void Ep128EmuGUI::menuCallback_File_RecordDemo(Fl_Widget *o, void *v)
   }
 }
 
+
+void Ep128EmuGUI::menuCallback_File_RecordDemoSeries(Fl_Widget *o, void *v)
+{
+  (void) o;
+  Ep128EmuGUI& gui = *static_cast<Ep128EmuGUI *>(v);
+  try {
+    std::string path;
+    if (!gui.browseFile(path, gui.demoDirectory, "Demo series\t*.ep128dl",
+                        Fl_Native_File_Chooser::BROWSE_SAVE_FILE,
+                        "Record demo series", false)) return;
+    Ep128Emu::setFileNameExtension(path, "ep128dl");
+    bool replace = false, append = false;
+    if (Ep128Emu::DemoSeriesIndex::exists(path)) {
+      const int choice = fl_choice(
+          "This demo series already exists.\n\n"
+          "Append keeps the existing list and demo files, and records new parts\n"
+          "from the current machine state.\n\n"
+          "Replace starts a new list and may overwrite matching numbered demo\n"
+          "files. Unused files from the previous recording remain on disk.",
+          "Cancel", "Append", "Replace");
+      if (choice <= 0) return;
+      append = (choice == 1);
+      replace = (choice == 2);
+    }
+    if (!gui.lockVMThread()) return;
+    try {
+      if (gui.closeDemoFile(true)) {
+        gui.vmThread.clearRewindHistoryLocked(true);
+        gui.vm.recordDemoSeries(path, replace, append);
+        gui.oldDemoStatus = -1;
+      }
+    }
+    catch (...) { gui.unlockVMThread(); throw; }
+    gui.unlockVMThread();
+  }
+  catch (std::exception& e) { gui.errorMessage(e.what()); }
+}
+
+void Ep128EmuGUI::menuCallback_File_LoadDemoSeries(Fl_Widget *o, void *v)
+{
+  (void) o;
+  Ep128EmuGUI& gui = *static_cast<Ep128EmuGUI *>(v);
+  try {
+    std::string path;
+    if (!gui.browseFile(path, gui.demoDirectory, "Demo series\t*.ep128dl",
+                        Fl_Native_File_Chooser::BROWSE_FILE,
+                        "Load demo series")) return;
+    bool loaded = false;
+    if (!gui.lockVMThread()) return;
+    try {
+      if (gui.closeDemoFile(true)) {
+        gui.vmThread.clearRewindHistoryLocked(true);
+        gui.vm.playDemoSeries(path);
+        loaded = true;
+        gui.oldDemoStatus = -1;
+        gui.vmThread.pause(false);
+      }
+    }
+    catch (...) { gui.unlockVMThread(); throw; }
+    gui.unlockVMThread();
+    if (loaded) gui.setSnapshotRuntimeMemoryActive(true);
+  }
+  catch (std::exception& e) { gui.errorMessage(e.what()); }
+}
+
 void Ep128EmuGUI::menuCallback_File_StopDemo(Fl_Widget *o, void *v)
 {
   (void) o;
@@ -7223,7 +7439,7 @@ void Ep128EmuGUI::menuCallback_File_RecordVideo(Fl_Widget *o, void *v)
       title = "Record video output to AVI file";
 
     std::string tmp;
-    if (!gui_.browseFile(tmp, gui_.soundFileDirectory, pattern,
+    if (!gui_.browseFile(tmp, gui_.videoFileDirectory, pattern,
                          Fl_Native_File_Chooser::BROWSE_SAVE_FILE, title)) {
       return;
     }
@@ -7705,6 +7921,24 @@ void Ep128EmuGUI::menuCallback_Machine_RewindHistory64(
   (void) o;
   Ep128EmuGUI& gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
   gui_.rewindHistoryLimitMiB = 64;
+  gui_.applyRewindHistoryLimit();
+}
+
+void Ep128EmuGUI::menuCallback_Machine_RewindHistory128(
+    Fl_Widget *o, void *v)
+{
+  (void) o;
+  Ep128EmuGUI& gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
+  gui_.rewindHistoryLimitMiB = 128;
+  gui_.applyRewindHistoryLimit();
+}
+
+void Ep128EmuGUI::menuCallback_Machine_RewindHistory256(
+    Fl_Widget *o, void *v)
+{
+  (void) o;
+  Ep128EmuGUI& gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
+  gui_.rewindHistoryLimitMiB = 256;
   gui_.applyRewindHistoryLimit();
 }
 
@@ -9271,13 +9505,9 @@ void Ep128EmuGUI::menuCallback_Machine_QuickCfgL1(Fl_Widget *o, void *v)
     if (!gui_.prepareMachineTypedLoad(
             fileMachineType, restartFileName, 2, false))
       return;
-    gui_.config.loadMachineProfile(fName, true);
-#ifdef __APPLE__
-    (void) Ep128EmuMacROM::repair(gui_.config);
-#endif
-    if (gui_.snapshotRuntimeMemoryActive)
-      gui_.config.memoryConfigurationChanged = true;
-    gui_.finishArchiveFileIOOverride(true, true);
+    gui_.config.loadQuickTimingProfile(fName, true);
+    // Keep snapshot RAM/ROMs and the current FILE: runtime authority.
+    gui_.applyEmulatorConfiguration(true, false, true);
   }
   catch (std::exception& e) {
     gui_.errorMessage(e.what());
@@ -9302,13 +9532,9 @@ void Ep128EmuGUI::menuCallback_Machine_QuickCfgL2(Fl_Widget *o, void *v)
     if (!gui_.prepareMachineTypedLoad(
             fileMachineType, restartFileName, 2, false))
       return;
-    gui_.config.loadMachineProfile(fName, true);
-#ifdef __APPLE__
-    (void) Ep128EmuMacROM::repair(gui_.config);
-#endif
-    if (gui_.snapshotRuntimeMemoryActive)
-      gui_.config.memoryConfigurationChanged = true;
-    gui_.finishArchiveFileIOOverride(true, true);
+    gui_.config.loadQuickTimingProfile(fName, true);
+    // Keep snapshot RAM/ROMs and the current FILE: runtime authority.
+    gui_.applyEmulatorConfiguration(true, false, true);
   }
   catch (std::exception& e) {
     gui_.errorMessage(e.what());
@@ -9420,6 +9646,17 @@ void Ep128EmuGUI::menuCallback_Options_DpyConfig(Fl_Widget *o, void *v)
   (void) o;
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
   gui_.displaySettingsWindow->show();
+}
+
+void Ep128EmuGUI::menuCallback_Options_TapeREMDisplay(Fl_Widget *o, void *v)
+{
+  (void) o;
+  Ep128EmuGUI& gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
+  const Fl_Menu_Item *m = gui_.mainMenuBar->find_item(
+      "Options/Display/Tape REM indicators");
+  if (m) gui_.tapeREMDisplayEnabled = (m->value() != 0);
+  gui_.applyTapeREMDisplay();
+  gui_.mainWindow->redraw();
 }
 
 void Ep128EmuGUI::menuCallback_Options_RuntimeHUD(Fl_Widget *o, void *v)
@@ -9545,6 +9782,34 @@ void Ep128EmuGUI::menuCallback_Machine_TwoDFXSprites(Fl_Widget *o, void *v)
   // The next real scanout uses the selected view. Never run the paused VM
   // just to repaint a previously flattened host frame.
   g.emulatorWindow->redraw();
+}
+
+void Ep128EmuGUI::selectA02Model(bool newer)
+{
+  if (newer == a02Model122) { updateMenu(); return; }
+  if (!lockVMThread()) { updateMenu(); return; }
+  try {
+    if (typeid(vm) == typeid(Ep128::Ep128VM))
+      static_cast<Ep128::Ep128VM&>(vm).setA02Model122(newer);
+    else if (typeid(vm) == typeid(TVC64::TVC64VM))
+      static_cast<TVC64::TVC64VM&>(vm).setA02Model122(newer);
+    else throw std::runtime_error("2DFX is supported on Enterprise and TVC only");
+  } catch (const std::exception& e) {
+    unlockVMThread(); updateMenu(); errorMessage(e.what()); return;
+  }
+  unlockVMThread();
+  a02Model122 = a02Profile122 = newer;
+  a02EngineActive = false;
+  a02DebugLastStatus = -1;
+  updateA02DebugPanel(); updateMenu(); mainWindow->redraw();
+}
+void Ep128EmuGUI::menuCallback_A02Model114(Fl_Widget *, void *v)
+{
+  static_cast<Ep128EmuGUI *>(v)->selectA02Model(false);
+}
+void Ep128EmuGUI::menuCallback_A02Model122(Fl_Widget *, void *v)
+{
+  static_cast<Ep128EmuGUI *>(v)->selectA02Model(true);
 }
 
 void Ep128EmuGUI::menuCallback_Machine_TwoDFX(Fl_Widget *o, void *v)

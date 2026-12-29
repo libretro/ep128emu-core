@@ -202,6 +202,11 @@ namespace Ep128Emu {
       stopDemo();
   }
 
+  void VirtualMachine::resetForUser(bool isColdReset)
+  {
+    reset(isColdReset);
+  }
+
   void VirtualMachine::reset(bool isColdReset)
   {
     (void) isColdReset;
@@ -812,6 +817,11 @@ namespace Ep128Emu {
     return false;
   }
 
+  void VirtualMachine::recordDemoSeries(const std::string&, bool, bool) { throw Exception("Demo series requires Enterprise emulation"); }
+  void VirtualMachine::playDemoSeries(const std::string&) { throw Exception("Demo series requires Enterprise emulation"); }
+  bool VirtualMachine::getDemoPlaybackBoundary() const { return false; }
+  void VirtualMachine::acknowledgeDemoPlaybackBoundary() {}
+
   bool VirtualMachine::getIsDemoRecordingPending() const
   {
     return false;
@@ -847,9 +857,23 @@ namespace Ep128Emu {
     return 0;
   }
 
+  void VirtualMachine::releaseRewindMemory()
+  {
+  }
+
   uint64_t VirtualMachine::getRewindHostIOEpoch() const
   {
     return 0U;
+  }
+
+  void VirtualMachine::beginRewindFrameMediaCheck()
+  {
+  }
+
+  bool VirtualMachine::endRewindFrameMediaCheck(bool verify)
+  {
+    (void) verify;
+    return true;
   }
 
   void VirtualMachine::setRewindRenderMode(bool enabled)
@@ -897,7 +921,7 @@ namespace Ep128Emu {
   }
 
   void VirtualMachine::setTapeFileName(const std::string& fileName,
-                                       int bitsPerSample)
+                                       int bitsPerSample, bool enterpriseTiming)
   {
     if (tape) {
       delete tape;
@@ -906,7 +930,7 @@ namespace Ep128Emu {
     if (fileName.length() == 0)
       return;
     tape = openTapeFile(fileName.c_str(), 0,
-                        defaultTapeSampleRate, bitsPerSample);
+                        defaultTapeSampleRate, bitsPerSample, enterpriseTiming);
     if (typeid(*tape) == typeid(Tape_SoundFile)) {
       Tape_SoundFile& tape_ = *(dynamic_cast<Tape_SoundFile *>(tape));
       tape_.setParameters(tapeSoundFileChannel,

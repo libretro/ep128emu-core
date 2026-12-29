@@ -23,6 +23,8 @@
 #include "epimgconv.hpp"
 #include "img_cfg.hpp"
 #include "imageconv.hpp"
+#include "modern.hpp"
+#include "video.hpp"
 #include "pixel2.hpp"
 #include "pixel4.hpp"
 #include "pixel16_1.hpp"
@@ -750,7 +752,7 @@ namespace Ep128ImgConv {
 
   ImageData::ImageData(int width_, int height_, int videoMode_,
                        int biasResolution_, int paletteResolution_,
-                       int interlaceMode_, int compressionType_)
+                       int interlaceMode_, int compressionType_, bool grouped_)
     : buf((unsigned char *) 0),
       fileHeader((unsigned char *) 0),
       videoMode0((unsigned char **) 0),
@@ -770,7 +772,7 @@ namespace Ep128ImgConv {
       biasResolution(biasResolution_),
       paletteResolution(paletteResolution_),
       interlaceMode(interlaceMode_),
-      compressionType(compressionType_)
+      compressionType(compressionType_), modernOrigin(false)
   {
     try {
       if (width < 1 || width > 255 || height < 1 || height > 6144)
@@ -826,6 +828,8 @@ namespace Ep128ImgConv {
         paletteColors = 0;
       else if ((videoMode & 0x0E) == 0x04)      // attribute mode
         paletteColors = 8;
+      grouped=grouped_ && videoMode==0x2E;
+      if (grouped) paletteColors=8;
       size_t  headerSize = 16;
       size_t  videoMode0Size = 1;
       size_t  bias0Size = size_t(biasCnt);
@@ -1033,11 +1037,49 @@ namespace Ep128ImgConv {
         index = ((value >> 6) & 1) | ((value >> 1) & 2)
                   | ((value >> 2) & 4) | ((value & 1) << 3);
     }
+    if (grouped) {
+      // The character map is shared by the two fields, in display order.
+      long line=interlaceMode ? yc*2+int(odd) : yc;
+      size_t cell=size_t(line/cellHeight)*buf[8]+size_t(xc/4);
+      if (cell<screen.size()) index|=(screen[cell]&64)>>4;
+    }
     if (index >= 8) {
       int bias = (odd && fixBias1 ? fixBias1[yc][0] : (fixBias0 ? fixBias0[yc][0] : 0));
       return (unsigned char) ((bias << 3) | (index & 7));
     }
     return (odd && palette1 ? palette1[yc][index] : palette0[yc][index]);
+  }
+
+  void ConversionReport::measure(const ImageData& img, const ImageConvConfig& cfg,
+                                 const YUVImage *source, const float *samples)
+  {
+    const int w=img.getPixelWidth(), h=img.getPixelHeight();
+    const bool tvc=cfg.conversionType%10>=7, direct=cfg.conversionType%10==9;
+    const int fields=(img[5]&16) ? 2 : 1;
+    const size_t planes[]={img.getVideoDataOffset(),img.getVideoDataOffset(1)};
+    float py[256],pu[256],pv[256];
+    for (int i=0;i<256;i++) {
+      used[i]=false;
+      if (tvc) convertTVCColorToYUV(i,py[i],pu[i],pv[i]);
+      else convertEPColorToYUV(i,py[i],pu[i],pv[i]);
+    }
+    double sum=0;
+    const bool alternate=VideoMode(cfg.conversionType).alternating(cfg);
+    for (int y=0;y<h;y++) {
+      double weight=alternate && (y&1) ? cfg.oddColorErrorScale : cfg.colorErrorScale;
+      // TVC 16-colour bytes already contain the two interleaved IGRB codes.
+      size_t row=planes[y%fields]+size_t(y/fields)*(w/2);
+      for (int x=0;x<w;x++) {
+        int ink=direct ? (img[row+x/2]>>((x&1)^1))&0x55 : img.getPixelColor(x,y);
+        used[ink]=true;
+        double dy=(source ? source->y(x,y) : samples[0])-py[ink];
+        double du=(source ? source->u(x,y) : samples[1])-pu[ink];
+        double dv=(source ? source->v(x,y) : samples[2])-pv[ink];
+        sum+=dy*dy+weight*(du*du+dv*dv);
+        if (!source) samples+=3;
+      }
+    }
+    rms=std::sqrt(sum/(double(w)*h));
   }
 
   void ImageData::setBorderColor(int c)
@@ -1078,6 +1120,7 @@ namespace Ep128ImgConv {
       paletteColors = 0;
     else if ((videoMode & 0x0E) == 0x04)        // attribute mode
       paletteColors = 8;
+    if (grouped) paletteColors=8;
     if (n < 0 || n >= paletteColors)
       return;
     c = c & 0xFF;
@@ -1786,11 +1829,21 @@ namespace Ep128ImgConv {
     }
   }
 
+  static inline float orderedThreshold(const int *table, int x, int y,
+                                       int size, float strength)
+  {
+    float t = size ? bayerThreshold(x,y,size)
+                   : (float(table[((y & 63) << 6) + (x & 63)]) + 0.5f) / 4096.0f;
+    return strength==1.0f ? t : 0.5f + strength*(t-0.5f);
+  }
+
   void ditherLine_ordered(IndexedImage& ditheredImage,
                           const YUVImage& inputImage, long yc, int ditherType,
                           const unsigned char *linePalette,
-                          size_t linePaletteSize, const float *epPaletteY)
+                          size_t linePaletteSize, const float *epPaletteY,
+                          int bayerSize, float strength, int matrixRow)
   {
+    if (matrixRow<0) matrixRow=int(yc);
     int     w = ditheredImage.getWidth();
     if (w < inputImage.getWidth())
       w = inputImage.getWidth();
@@ -1818,8 +1871,7 @@ namespace Ep128ImgConv {
         int     ri = 0;
         int     gi = 0;
         int     bi = 0;
-        float   th = (float(ditherTable[((yc & 63L) << 6) + (xc & 63)]) + 0.5f)
-                     / 4096.0f;
+        float   th = orderedThreshold(ditherTable,xc,matrixRow,bayerSize,strength);
         if (r >= 7.0f)
           ri = 7;
         else if (r > 0.0f)
@@ -1864,8 +1916,7 @@ namespace Ep128ImgConv {
         }
         else {
           float   th =
-              (float(ditherTable[((yc & 63L) << 6) + (xc & 63)]) + 0.5f)
-              / 4096.0f;
+              orderedThreshold(ditherTable,xc,matrixRow,bayerSize,strength);
           ditheredImage.setPixel(xc, yc,
                                  (((y - y0) / (y1 - y0)) >= th ? c1 : c0));
         }
@@ -1875,8 +1926,9 @@ namespace Ep128ImgConv {
 
   void ditherLine_ordered_TVC16(IndexedImage& ditheredImage,
                                 const YUVImage& inputImage, long yc,
-                                int ditherType)
+                                int ditherType, int bayerSize, float strength, int matrixRow)
   {
+    if (matrixRow<0) matrixRow=int(yc);
     int     w = ditheredImage.getWidth();
     if (w < inputImage.getWidth())
       w = inputImage.getWidth();
@@ -1899,8 +1951,7 @@ namespace Ep128ImgConv {
       yuvToRGB(r, g, b, y, u, v);
       float   i = (r > g ? r : g);
       i = (b > i ? b : i);
-      float   th = (float(ditherTable[((yc & 63L) << 6) + (xc & 63)]) + 0.5f)
-                   / 4096.0f;
+      float   th = orderedThreshold(ditherTable,xc,matrixRow,bayerSize,strength);
       int     c = 0;
       if (i >= float(4.0 / 7.0)) {
         c = 8;
@@ -1927,17 +1978,18 @@ namespace Ep128ImgConv {
       const char *inputFileName, const ImageConvConfig& config_,
       void (*progressMessageCallback)(void *userData, const char *msg),
       bool (*progressPercentageCallback)(void *userData, int n),
-      void *progressCallbackUserData)
+      void *progressCallbackUserData, ConversionReport *report)
   {
     if (!inputFileName || inputFileName[0] == '\0')
       throw Ep128Emu::Exception("invalid input file name");
+    if (config_.modern)
+      return convertModernImage(inputFileName, config_, progressMessageCallback,
+                                progressPercentageCallback, progressCallbackUserData,
+                                nullptr, false, report);
+    if (config_.getOutputFormat() == 60)
+      throw Ep128Emu::Exception("Raw image + LPT requires --modern");
     ImageConvConfig config;
-    // FIXME: ugly hack to use a local copy of the configuration; this code
-    // assumes that 'outputFormat' is the first configuration variable and
-    // 'configChangeFlag' is after the last one
-    std::memcpy(&(config.outputFormat), &(config_.outputFormat),
-                size_t((unsigned char *) &(config_.configChangeFlag)
-                       - (unsigned char *) &(config_.outputFormat)));
+    config.copySettings(config_);
     config.configChangeFlag = false;
     if (config.width < 1 || config.height < 1) {
       if (config.width < 1 && config.height < 1)
@@ -2159,6 +2211,7 @@ namespace Ep128ImgConv {
         convertTVCColorToYUV(config.borderColor, borderY, borderU, borderV);
       imgConv.setBorderColor(borderY, borderU, borderV);
       imgData->setBorderColor(config.borderColor);
+      converter->report = report;
       if (!(converter->processImage(*imgData, inputFileName,
                                     imgConv, config))) {
         delete imgData;

@@ -27,6 +27,10 @@
 
 namespace Ep128ImgConv {
 
+  bool prepareSFX(std::vector<unsigned char>& out,const ImageData& img,
+                  bool optimize,void (*message)(void *,const char *),
+                  bool (*percent)(void *,int),void *user);
+
   bool writeEPImageAsProgram(
       std::FILE *f, const Ep128ImgConv::ImageData& imgData,
       bool noCompress = false,
@@ -78,7 +82,9 @@ namespace Ep128ImgConv {
           (void (*)(void *, const char *)) 0,
       bool (*progressPercentageCallback)(void *userData, int n) =
           (bool (*)(void *, int)) 0,
-      void *progressCallbackUserData = (void *) 0);
+      void *progressCallbackUserData = (void *) 0, long *savedBytes = nullptr,
+      bool optimizeAttributes = true,
+      const std::vector<unsigned char> *preparedSFX = nullptr);
 
 }       // namespace Ep128ImgConv
 

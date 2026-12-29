@@ -27,6 +27,7 @@
 #include "img_cfg.hpp"
 
 #include <cmath>
+#include <vector>
 
 namespace Ep128ImgConv {
 
@@ -58,10 +59,12 @@ namespace Ep128ImgConv {
     int     paletteResolution;
     int     interlaceMode;
     int     compressionType;
+    bool modernOrigin;
    public:
     ImageData(int width_ = 40, int height_ = 240, int videoMode_ = 0x42,
               int biasResolution_ = 0, int paletteResolution_ = 1,
-              int interlaceMode_ = 0, int compressionType_ = 0);
+              int interlaceMode_ = 0, int compressionType_ = 0,
+              bool grouped_ = false);
     virtual ~ImageData();
     inline size_t size() const
     {
@@ -113,6 +116,19 @@ namespace Ep128ImgConv {
         return 0;
       return size_t(p[0] - buf);
     }
+    // Expanded raster for preview, compact planes for NICK export.
+    bool grouped = false;  // 4-colour CH, ALTIND0 selects the palette quartet
+    int glyphCount = 0, cellHeight = 1, altMask = 0;
+    bool repeatLines = false, blockAttr = false;
+    std::vector<unsigned char> glyphs, screen;
+    // Modern CH editor only. Keep the actual sampled source for error display.
+    std::vector<float> editSamples;
+    int paletteSize() const {
+      int depth=(videoMode>>5)&3;
+      return grouped || (videoMode&14)==4 || depth==2 ? 8 : depth<2 ? 2<<depth : 0;
+    }
+    bool isModern() const { return modernOrigin; }
+    void setModern() { modernOrigin = true; }
     int getPixelWidth() const;
     int getPixelHeight() const;
     unsigned char getPixelColor(long xc, long yc) const;
@@ -236,6 +252,14 @@ namespace Ep128ImgConv {
     void setPixel(int xc, int yc, int c);
   };
 
+  // Optional per-conversion measurements. CLI conversions omit this pass.
+  struct ConversionReport {
+    bool used[256] = {};
+    double rms = 0.0, paletteRMS = -1.0;
+    void measure(const ImageData&, const ImageConvConfig&, const YUVImage *,
+                 const float *samples = nullptr);
+  };
+
   class ImageConverter {
    protected:
     void    (*progressMessageCallback)(void *userData, const char *msg);
@@ -244,6 +268,7 @@ namespace Ep128ImgConv {
     void    *progressPercentageUserData;
     int     prvProgressPercentage;
    public:
+    ConversionReport *report = nullptr;
     ImageConverter();
     virtual ~ImageConverter();
     // the return value is false if the processing has been stopped
@@ -358,11 +383,13 @@ namespace Ep128ImgConv {
   void ditherLine_ordered(IndexedImage& ditheredImage,
                           const YUVImage& inputImage, long yc, int ditherType,
                           const unsigned char *linePalette,
-                          size_t linePaletteSize, const float *epPaletteY);
+                          size_t linePaletteSize, const float *epPaletteY,
+                          int bayerSize=0, float strength=1.0f, int matrixRow=-1);
 
   void ditherLine_ordered_TVC16(IndexedImage& ditheredImage,
                                 const YUVImage& inputImage, long yc,
-                                int ditherType);
+                                int ditherType, int bayerSize=0,
+                                float strength=1.0f, int matrixRow=-1);
 
   ImageData *convertImage(
       const char *inputFileName, const ImageConvConfig& config_,
@@ -370,9 +397,8 @@ namespace Ep128ImgConv {
           (void (*)(void *, const char *)) 0,
       bool (*progressPercentageCallback)(void *userData, int n) =
           (bool (*)(void *, int)) 0,
-      void *progressCallbackUserData = (void *) 0);
+      void *progressCallbackUserData = (void *) 0, ConversionReport *report = nullptr);
 
 }       // namespace Ep128ImgConv
 
 #endif  // EPIMGCONV_EPIMGCONV_HPP
-

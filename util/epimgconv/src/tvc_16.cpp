@@ -141,6 +141,7 @@ namespace Ep128ImgConv {
       }
     }
     setProgressPercentage(100);
+    if (report) report->measure(imgData,config,&inputImage);
     progressMessage("");
     return true;
   }

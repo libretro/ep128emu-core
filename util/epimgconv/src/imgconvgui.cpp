@@ -21,16 +21,119 @@
 // distributed without any restrictions.
 
 #include "epimgconv.hpp"
+#include "identity.hpp"
 #include "imageconv.hpp"
 #include "imgwrite.hpp"
+#include "modern.hpp"
+#include <FL/Fl_Tabs.H>
+#include <FL/fl_ask.H>
+#include <FL/Fl_Choice.H>
+#include <FL/Fl_Input.H>
+#include <FL/Fl_Int_Input.H>
+#include <cstdlib>
+#include <FL/Fl_Box.H>
+#include <FL/Fl_Button.H>
 #include "guicolor.hpp"
 
 #include <vector>
 #include <map>
+#include <memory>
+
+#include <FL/Fl_Input_.H>
+#include <FL/Fl_Copy_Surface.H>
+#include <FL/Fl_Image_Surface.H>
+#if FL_API_VERSION >= 10400
+# include <FL/Fl_Graphics_Driver.H>
+#endif
+#include <FL/fl_draw.H>
 
 #include <FL/Fl.H>
 #include <FL/Fl_Image.H>
+#include <FL/Fl_PNG_Image.H>
+#include "epimgconv_icon_data.hpp"
+#ifdef __APPLE__
+void epimgconvSetMacOSDockIcon(const unsigned char *, unsigned int);
+#endif
 #include <FL/Fl_Shared_Image.H>
+#include "ch_edit.hpp"
+#include "video_gui.inc"
+#include "ch_window.inc"
+
+// One palette can span many LPBs (including the two fields of a CH image).
+// Compare the encoded slots, since the planner can also pick identical bands.
+static bool singlePalette(const Ep128ImgConv::ImageData &img)
+{
+  int n=img.paletteSize();
+  if (!n) return false;
+  int height=img[6]+256*img[7];
+  size_t first=img.getPaletteDataOffset();
+  for (int field=0;field<2;field++) {
+    size_t pos=img.getPaletteDataOffset(field);
+    if (!pos) continue;
+    int rows=img[4] ? (height+img[4]-1)/img[4] : 1;
+    for (int i=0;i<rows;i++,pos+=n)
+      if (pos!=first && std::memcmp(&img[first],&img[pos],n)!=0) return false;
+  }
+  return true;
+}
+
+static std::string conversionStatus(const Ep128ImgConv::ImageData &img,
+                                    const Ep128ImgConv::ImageConvConfig &cfg,
+                                    const Ep128ImgConv::ConversionReport &report,
+                                    const std::string &encodedSize)
+{
+  Ep128ImgConv::VideoMode mode(cfg.conversionType);
+  int count=std::count(report.used,report.used+256,true);
+  bool direct=mode.tvc && mode.base==9;
+  size_t bias=mode.tvc || mode.pairs() ? 0 : img.getFixBiasTableOffset();
+  int h=img.getPixelHeight()/(img.repeatLines ? 2 : 1);
+  std::ostringstream s;
+  s<<(img.isModern() ? "Modern" : "Classic")<<(mode.tvc ? " TVC" : " EP")
+   <<"   "<<img.getPixelWidth()<<" x "<<h<<" px";
+  if (img.repeatLines) s<<" ("<<img.getPixelHeight()<<" lines)";
+  s<<"   "<<count<<(count==1 ? " colour" : " colours")
+   <<"   RMS "<<std::fixed<<std::setprecision(4)<<report.rms;
+  if (report.paletteRMS>=0) s<<"   Palette RMS "<<report.paletteRMS;
+  if (bias) s<<"   FIXBIAS "<<int(img[bias]);
+  if (!encodedSize.empty()) s<<"\n"<<encodedSize;
+  else {
+    int attr=img.getAttributeDataOffset() ? img[8]*h : 0;
+    int bitmap=img[8]*h*((img[16]&14)==2 ? 2 : 1);
+    s<<"\nBitmap "<<bitmap<<" B";
+    if (attr) s<<" + Attributes "<<attr<<" B";
+    s<<"   LPT 0 B (not stored)";
+  }
+  if (direct) {
+    s<<"\nTVC palette";
+    for (int i=0;i<16;i++)
+      s<<" "<<((i&1)|((i&2)<<1)|((i&4)<<2)|((i&8)<<3));
+  } else if (singlePalette(img)) {
+    s<<"\nPalette";
+    for (int i=0;i<img.paletteSize();i++)
+      s<<" "<<int(img[img.getPaletteDataOffset()+i]);
+    if (bias) {
+      if (img.isModern() && cfg.skipBiasColors && mode.canSkipBias())
+        s<<"   FIXBIAS colours skipped";
+      else {
+        s<<"   +";
+        for (int i=0;i<8;i++) s<<" "<<(int(img[bias])*8+i);
+      }
+    }
+  } else if (count<=32) {
+    s<<"\nUsed";
+    for (int i=0;i<256;i++) if (report.used[i]) s<<" "<<i;
+  }
+  return s.str();
+}
+
+void Ep128ImgConvGUI::alignVideoStrip(int top,int height)
+{
+  if (!videoPanel || !config.modern) return;
+  auto strip=static_cast<VideoPanel *>(videoPanel)->strip;
+  if (strip->origin==top && strip->extent==height) return;
+  strip->origin=top; strip->extent=height;
+  strip->redraw();
+}
 
 void Ep128ImgConvGUI::init_()
 {
@@ -40,6 +143,8 @@ void Ep128ImgConvGUI::init_()
   imageFileData = (unsigned char *) 0;
   browseFileWindow = (Fl_File_Chooser *) 0;
   imageData = (Ep128ImgConv::ImageData *) 0;
+  clipboardImage = (Fl_Shared_Image *) 0;
+  engineChoice = 0; modernGroup = videoPanel = 0;
   fullImagePreview = false;
   memoryPixelAspect = false;
   previewZoom = 0;
@@ -213,17 +318,107 @@ bool Ep128ImgConvGUI::browseFile(std::string& fileName, std::string& dirName,
   return false;
 }
 
+// Wait for Tune to settle before running the exact SFX writer. Publish
+// only the current frame and reuse those bytes when saving.
+void Ep128ImgConvGUI::updateSFXSize(bool immediate)
+{
+  auto &panel=*static_cast<VideoPanel *>(videoPanel);
+  if (!panel.pendingSFX || !canSaveImage() || !config.modern ||
+      config.outputFormat!=18 || Fl::pushed() || Fl::modal() ||
+      (!immediate && std::chrono::steady_clock::now()<panel.sfxDeadline)) return;
+  panel.pendingSFX=false;
+  panel.previewSettings.copySettings(config);
+  panel.liveConversion=true;
+  setBusyFlag(true);
+  std::vector<unsigned char> program;
+  std::string text;
+  try {
+    if (Ep128ImgConv::prepareSFX(program,*imageData,config.optimizeAttributes,
+          &progressMessageCallback,&progressPercentageCallback,this))
+      text=std::to_string(program.size())+" B";
+    else text="cancelled";
+  } catch (const std::exception &e) {
+    text=e.what();
+  }
+  bool current=!panel.superseded(config) && !panel.pendingSFX;
+  setBusyFlag(false);
+  progressDisplay->value(0.0f);
+  if (current && canSaveImage()) {
+    panel.sfx.swap(program);
+    panel.setSFXStatus(text);
+    statusDisplay->value(panel.resultStatus.c_str());
+    statusDisplay->position(0,0);
+  }
+}
+
+bool Ep128ImgConvGUI::unsavedCharacters() const
+{
+  return videoPanel && static_cast<VideoPanel *>(videoPanel)->manualDirty;
+}
+
+void Ep128ImgConvGUI::editCharacters()
+{
+  if(!config.modern || !canSaveImage() || !imageData->glyphCount)return;
+  auto &panel=*static_cast<VideoPanel *>(videoPanel);
+  try {
+    bool resume=panel.hasManual(config);
+    CharacterSheet base=resume?panel.baseline:CharacterSheet(*imageData);
+    CharacterWindow editor(*imageData,config,base);
+    editor.color(configWindow->color());
+    {
+      // No new image can arrive during the modal editing session.
+      struct Pause {
+        Ep128ImgConvGUI_Display *display;
+        explicit Pause(Ep128ImgConvGUI_Display *d):display(d){
+          display->editingCharacters=true;
+        }
+        ~Pause(){display->editingCharacters=false;display->redraw();}
+      } pause(display);
+      editor.show();
+      while(editor.shown())Fl::wait();
+    }
+    if(!editor.accepted || editor.d.sheet==CharacterSheet(*imageData))return;
+    if(!resume && panel.manualDirty &&
+       !confirmMessage("Replace the previous unsaved character edit?"))return;
+    panel.baseline=std::move(base);
+    panel.manual=editor.d.sheet;
+    panel.manualSettings.settings=config;
+    panel.manualDirty=true;
+    panel.alternate.reset();
+    editor.d.publish(*imageData);
+    updateConvertedPreview(*imageData);
+    // An imported character program can be edited in source view. Show
+    // the committed sheet without starting a conversion or resetting zoom.
+    previewEnabled=true;
+    previewButton->value(1);
+    panel.activeResult.report=Ep128ImgConv::ConversionReport();
+    auto &report=panel.activeResult.report;
+    report.measure(*imageData,config,nullptr,imageData->editSamples.data());
+    fileNotSavedFlag=true;
+    updateConfigWindow();
+    panel.resultStatus="Edits applied.  "+conversionStatus(*imageData,config,report,panel.encodedSize);
+    panel.queueSFX(config);
+    if(panel.pendingSFX)panel.setSFXStatus("pending");
+    statusDisplay->value(panel.resultStatus.c_str());
+    statusDisplay->position(0,0);
+    emulatorWindow->redraw();
+  } catch(std::exception &e) {
+    errorMessage(e.what());
+  }
+}
+
 void Ep128ImgConvGUI::applyConfigurationChanges()
 {
   if (busyFlag || !(fileChangedFlag || config.configChangeFlag))
     return;
   try {
-    fullImagePreview = false;
-    convertedPreviewData.clear();
-    resetPreviewView();
-    if (imageData) {
+    const bool live=config.modern && previewEnabled && !imageFileName.empty();
+    if (!live) {
+      fullImagePreview=false;
+      convertedPreviewData.clear();
+      resetPreviewView();
       delete imageData;
-      imageData = (Ep128ImgConv::ImageData *) 0;
+      imageData=nullptr;
     }
     updateConfigWindow();
     if (imageFileName.empty()) {
@@ -232,58 +427,116 @@ void Ep128ImgConvGUI::applyConfigurationChanges()
       config.clearConfigurationChangeFlag();
       return;
     }
+    VideoPanel &panel=*static_cast<VideoPanel *>(videoPanel);
+    if (live) panel.previewSettings.copySettings(config);
+    panel.liveConversion=live;
     setBusyFlag(true);
-    Ep128ImgConv::ImageData *imgData =
-        Ep128ImgConv::convertImage(imageFileName.c_str(), config,
-                                   &progressMessageCallback,
-                                   &progressPercentageCallback, (void *) this);
-    if (imgData) {
-      imageData = imgData;
-      fileChangedFlag = false;
-      fileNotSavedFlag = true;
-      int rows = int((*imgData)[6]) | (int((*imgData)[7]) << 8);
-      fullImagePreview = ((config.conversionType % 10) < 7 &&
-                          (rows > 288 || (*imgData)[8] > 46));
-      if ((config.conversionType % 10) < 7) {
-        updateConvertedPreview();
-        nick->reset();
-        emulatorWindow->redraw();
-      }
-      else
-        nick->loadImage(*imgData, true);
+    const auto &settings=live ? panel.previewSettings : config;
+    if (!config.modern || fileChangedFlag) panel.invalidate();
+    bool reuse=config.modern && (clipboardImage || panel.checkSource(imageFileName));
+    if (!reuse) panel.invalidate();
+    const bool retain=live && reuse && VideoMode(settings.conversionType).ch;
+    Ep128ImgConv::ConversionReport report;
+    std::unique_ptr<Ep128ImgConv::ImageData> next;
+    if (panel.useImport(settings)) {
+      next=panel.imported->render();
+      report.measure(*next,settings,nullptr,next->editSamples.data());
+    } else if (retain && panel.alternate && panel.alternateResult.matches(settings)) {
+      report=panel.alternateResult.report;
+      next=std::move(panel.alternate);
+    } else next.reset(settings.modern ?
+        Ep128ImgConv::convertModernImage(imageFileName.c_str(),settings,
+            &progressMessageCallback,&progressPercentageCallback,this,
+            reuse ? &panel.cache : nullptr,true,&report) :
+        Ep128ImgConv::convertImage(imageFileName.c_str(),settings,
+            &progressMessageCallback,&progressPercentageCallback,this,&report));
+    // FLTK may deliver more edits even during the last progress callback.
+    // Keep the dirty flag so the event loop picks up the newest settings.
+    if (panel.superseded(config) && !stopFlag) {
+      setBusyFlag(false);
+      return;
     }
-    else {
-      progressPercentageCallback((void *) this, 0);
-      progressMessageCallback((void *) this, "Stopped");
-      fileChangedFlag = true;
-      fileNotSavedFlag = false;
-      nick->reset();
+    if (next && !stopFlag) {
+      if (next->glyphCount && panel.hasManual(settings) &&
+          next->screen.size()==panel.manual.map.size() &&
+          next->glyphs.size()==panel.manual.font.size()) {
+        Ep128ImgConv::CharacterDocument doc(*next,settings);
+        doc.sheet=panel.manual;
+        doc.publish(*next);
+        report=Ep128ImgConv::ConversionReport();
+        report.measure(*next,settings,nullptr,next->editSamples.data());
+      }
+      bool ep=settings.conversionType%10<7;
+      if (ep) {
+        updateConvertedPreview(*next);
+        nick->reset();
+      } else {
+        display->beginTVCPreview();
+        nick->loadImage(*next,true);
+        convertedPreviewData.clear();
+      }
+      auto &active=panel.activeResult;
+      if (retain && imageData && active.settings.modern &&
+          VideoMode(active.settings.conversionType).fields!=VideoMode(settings.conversionType).fields &&
+          imageData->size()+imageData->screen.size()+imageData->glyphs.size()<=1024U*1024U) {
+        panel.alternateResult=active;
+        panel.alternate.reset(imageData);
+      } else {
+        if (!retain) panel.alternate.reset();
+        delete imageData;
+      }
+      imageData=next.release();
+      if (retain) {
+        active.settings=settings;
+        active.report=report;
+      } else active.settings.modern=false;
+      fileChangedFlag=false;
+      fileNotSavedFlag=true;
+      int rows=int((*imageData)[6]) | (int((*imageData)[7])<<8);
+      fullImagePreview=ep && (rows>288 || (*imageData)[8]>46);
+      emulatorWindow->redraw();
+    } else {
+      progressDisplay->value(0.0f);
+      progressMessageCallback(this,"Stopped");
+      fileChangedFlag=true;
+      fileNotSavedFlag=false;
+      if (!imageData) nick->reset();
     }
     config.clearConfigurationChangeFlag();
     setBusyFlag(false);
+    updateConfigWindow();
+    if (canSaveImage()) {
+      panel.resultStatus=conversionStatus(*imageData,settings,report,panel.encodedSize);
+      panel.queueSFX(config);
+      if (panel.pendingSFX) panel.setSFXStatus("pending");
+      statusDisplay->value(panel.resultStatus.c_str());
+      statusDisplay->position(0,0);
+    }
   }
   catch (std::exception& e) {
-    setBusyFlag(false);
     fileChangedFlag = true;
     fileNotSavedFlag = false;
-    nick->reset();
-    errorMessage(e.what());
+    config.clearConfigurationChangeFlag(); // retry on edit or explicit Apply
+    setBusyFlag(false);
+    if (!imageData) nick->reset();
+    if (static_cast<VideoPanel *>(videoPanel)->automaticPreview)
+      progressMessageCallback(this,e.what());
+    else errorMessage(e.what());
   }
 }
 
 // Retain native samples so resizing never scales an already reduced preview.
-void Ep128ImgConvGUI::updateConvertedPreview()
+void Ep128ImgConvGUI::updateConvertedPreview(const Ep128ImgConv::ImageData& next)
 {
-  convertedPreviewData.clear();
-  if (!imageData)
-    return;
-  int width = imageData->getPixelWidth();
-  int height = imageData->getPixelHeight();
+  display->invalidateFields();
+  // No event dispatch during replacement. Reuse the RGB allocation.
+  int width = next.getPixelWidth();
+  int height = next.getPixelHeight();
   convertedPreviewData.resize(size_t(width) * size_t(height) * 3);
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < width; x++) {
       int red, green, blue;
-      Ep128ImgConv::convertEPColorToRGB(imageData->getPixelColor(x, y),
+      Ep128ImgConv::convertEPColorToRGB(next.getPixelColor(x, y),
                                        red, green, blue);
       size_t offset = (size_t(y) * size_t(width) + size_t(x)) * 3;
       convertedPreviewData[offset] = (unsigned char) ((red * 255 + 3) / 7);
@@ -293,10 +546,15 @@ void Ep128ImgConvGUI::updateConvertedPreview()
   }
 }
 
+bool Ep128ImgConvGUI::useConvertedPreview() const
+{
+  // imageSourceChanged() clears the last frame before loading another input.
+  return previewEnabled && imageData && (config.modern || canSaveImage());
+}
+
 bool Ep128ImgConvGUI::useBitmapPreview() const
 {
-  return previewEnabled && !busyFlag && imageData
-      && !convertedPreviewData.empty() && (config.conversionType % 10) < 7;
+  return useConvertedPreview() && !convertedPreviewData.empty();
 }
 
 bool Ep128ImgConvGUI::useCRTPreview() const
@@ -332,6 +590,11 @@ bool Ep128ImgConvGUI::canSaveImage() const
 
 void Ep128ImgConvGUI::updateSaveButtons()
 {
+  if(config.modern)editButton->show(); else editButton->hide();
+  if(config.modern && canSaveImage() && imageData->glyphCount &&
+     VideoMode(config.conversionType).ch && !imageData->editSamples.empty())
+    editButton->activate();
+  else editButton->deactivate();
   if (canSaveImage()) {
     saveImageButton->activate();
     if ((config.conversionType % 10) < 7)
@@ -350,8 +613,14 @@ void Ep128ImgConvGUI::layoutMainWindow()
   updateSaveButtons();
   int width = mainWindow->w();
   openImageButton->resize(5, 5, 100, 25);
-  saveImageButton->resize(115, 5, 100, 25);
-  savePNGButton->resize(225, 5, 90, 25);
+  if(config.modern) {
+    saveImageButton->resize(110,5,91,25);
+    editButton->resize(205,5,49,25);
+    savePNGButton->resize(258,5,78,25);
+  } else {
+    saveImageButton->resize(115,5,100,25);
+    savePNGButton->resize(225,5,90,25);
+  }
   optionsButton->resize(340, 5, 80, 25);
   previewButton->resize(440, 5, 80, 25);
   aspectButton->resize(530, 5, 80, 25);
@@ -370,14 +639,22 @@ void Ep128ImgConvGUI::layoutMainWindow()
     aspectButton->activate();
   else
     aspectButton->deactivate();
-  statusDisplay->resize(4, mainWindow->h() - 29, width - 8, 25);
-  progressDisplay->resize(4, mainWindow->h() - 35, width - 8, 5);
+  const int statusH=int(statusDisplay->argument());
+  const int statusY=mainWindow->h()-4-statusH;
+  statusDisplay->resize(4,statusY,width-8,statusH);
+  progressDisplay->resize(4,statusY-6,width-8,5);
+  int viewH=progressDisplay->y()-3-35;
   stopButton->resize(width - 160, 5, 60, 25);
   aboutButton->resize(width - 70, 5, 65, 25);
   int viewW = width - 8;
-  int viewH = mainWindow->h() - 73;
+  if (videoPanel && config.modern && config.conversionType%10<7) {
+    viewW -= 70;
+    LPTStrip *strip=static_cast<VideoPanel *>(videoPanel)->strip;
+    if (strip->x()!=width-70 || strip->h()!=viewH)
+      strip->resize(width-70,35,66,viewH);
+  }
   int areaW = viewW, areaH = viewH;
-  if (previewEnabled && !busyFlag && !useBitmapPreview()) {
+  if (useConvertedPreview() && convertedPreviewData.empty()) {
     // Keep the emulated NICK display at its native size or smaller.
     double scale = double(viewW) / 872.0;
     if (double(viewH) / 576.0 < scale)
@@ -434,17 +711,49 @@ void Ep128ImgConvGUI::setWidgetColors(Fl_Widget *epWidget, Fl_Widget *tvcWidget,
   }
 }
 
-void Ep128ImgConvGUI::updateConfigWindow()
+void Ep128ImgConvGUI::updateConfigWindow(bool resetHistory)
 {
   try {
+    if (resetHistory && videoPanel) {
+      static_cast<VideoPanel *>(videoPanel)->history=VideoPanel::History();
+      outputAspectLock->value(0);
+      classicOutputFormat=config.outputFormat==18 ? 0 : config.outputFormat==17 ? 10 : config.outputFormat;
+      modernOutputFormat=config.outputFormat;
+    }
+    VideoMode requested(config.conversionType);
+    if (!requested.valid() || (!config.modern && requested.family)) config.conversionType=2;
+    if (config.modern) {
+      VideoMode mode(config.conversionType);
+      if (!mode.pixel) config.halfWidth=config.halfHeight=false;
+      if (videoPanel) static_cast<VideoPanel *>(videoPanel)->history.resolveDither(config,mode);
+      if (mode.tvc) config.modernPalette=0;
+      if (!VideoMode(config.conversionType).accepts(config,config.outputFormat))
+        config.outputFormat=mode.tvc ? 11 : (config.outputFormat==10 ? 17 : 0);
+    }
     int     conversionType = config.conversionType;
     int     outputFormat = config.outputFormat;
     int     ditherType = config.ditherType;
-    if (((conversionType % 10) >= 7) != (outputFormat >= 11)) {
+    if (((conversionType % 10) >= 7) != (outputFormat >= 11 && outputFormat <= 16)) {
       outputFormat = ((conversionType % 10) < 7 ? 1 : 11);
       config["outputFormat"] = outputFormat;
     }
-    conversionTypeValuator->value(conversionType);
+    // A single Raw image data choice maps to the complete Modern raw export.
+    // Classic keeps the existing single-file format.
+    int plan = config.modernPalette < 0 ? config.paletteResolution : config.modernPalette;
+    if (config.modern && outputFormat == 10)
+      outputFormat = 17;
+    else if (!config.modern && outputFormat == 18)
+      outputFormat = 0;
+    else if (!config.modern && outputFormat == 17)
+      outputFormat = 10;
+    else if (config.modern && conversionType % 10 < 7 && conversionType % 10 != 5 &&
+             plan != 0 && outputFormat >= 7 && outputFormat <= 9)
+      outputFormat = 1;
+    if (outputFormat != config.outputFormat)
+      config["outputFormat"] = outputFormat;
+    conversionTypeValuator->value(config.modern ? conversionType%20 : conversionType);
+    if (config.modern) conversionTypeValuator->deactivate();
+    else conversionTypeValuator->activate();
     imageWidthValuator->value(double(config.width));
     imageHeightValuator->value(double(config.height));
     scaleXValuator->value(config.scaleX);
@@ -464,15 +773,15 @@ void Ep128ImgConvGUI::updateConfigWindow()
       paletteResolutionValuator->activate();
     }
     ditherTypeValuator->value(ditherType);
-    if (ditherType >= 4) {
+    if (config.modern ? (ditherType==0 || ditherType==4) : ditherType>=4) {
       ditherDiffusionValuator->deactivate();
-      ditherDiffusionValuator->value(0.0);
+      ditherDiffusionValuator->value(config.modern ? config.ditherDiffusion : 0.0);
     }
     else {
       ditherDiffusionValuator->value(config.ditherDiffusion);
       ditherDiffusionValuator->activate();
     }
-    if ((conversionType % 10) == 5 || (conversionType % 10) == 9) {
+    if ((conversionType<20 && conversionType%10==5) || conversionType%10==9) {
       conversionQualityValuator->deactivate();
       conversionQualityValuator->value(9.0);
     }
@@ -484,7 +793,7 @@ void Ep128ImgConvGUI::updateConfigWindow()
     setWidgetColors(borderColorDisplay, borderColorTVCDisplay,
                     config.borderColor);
     updateSaveButtons();
-    outputFormatValuator->value(outputFormat);
+    outputFormatValuator->value(outputFormat == 17 ? 10 : outputFormat);
     if ((outputFormat >= 2 && outputFormat <= 5) ||
         (outputFormat >= 13 && outputFormat <= 16)) {
       compressionLevelValuator->value(double(config.compressionLevel));
@@ -494,6 +803,12 @@ void Ep128ImgConvGUI::updateConfigWindow()
       compressionLevelValuator->deactivate();
       compressionLevelValuator->value(5.0);
     }
+    bool attrSFX=config.modern && outputFormat==18 && config.conversionType%10==6;
+    if (config.modern) optimizeAttrButton->show();
+    else optimizeAttrButton->hide();
+    optimizeAttrButton->value(attrSFX && config.optimizeAttributes);
+    if (attrSFX) optimizeAttrButton->activate();
+    else optimizeAttrButton->deactivate();
     // advanced settings tab
     noInterpolationValuator->value(int(config.noInterpolation));
     scaleModeValuator->value(config.scaleMode);
@@ -534,10 +849,271 @@ void Ep128ImgConvGUI::updateConfigWindow()
       setWidgetColors(fixBiasDisplay6, (Fl_Widget *) 0, bias * 8 + 6);
       setWidgetColors(fixBiasDisplay7, (Fl_Widget *) 0, bias * 8 + 7);
     }
+    updateModernControls();
   }
   catch (std::exception& e) {
     errorMessage(e.what());
   }
+}
+
+// Delegate first so text fields retain their ordinary copy/paste handling.
+int Ep128ImgConvGUI_Window::handle(int event)
+{
+  if (event == FL_PASTE && Fl::event_clipboard_type()
+      && std::strcmp(Fl::event_clipboard_type(), Fl::clipboard_image) == 0) {
+    // FLTK transfers ownership only when this handler returns 1.
+    std::unique_ptr<Fl_RGB_Image> image(
+        static_cast<Fl_RGB_Image *>(Fl::event_clipboard()));
+    const bool obsolete = pasteObsolete;
+    pastePending = pasteObsolete = false;
+    if (!obsolete && gui && gui->canPasteImage() && image.get())
+      gui->pasteImage(image.get());
+    return 1;
+  }
+  int handled = Fl_Window::handle(event);
+  if (handled || event != FL_SHORTCUT || !gui || !gui->canPasteImage())
+    return handled;
+  int modifiers = Fl::event_state() & (FL_SHIFT | FL_CTRL | FL_ALT | FL_META);
+  if ((modifiers != FL_COMMAND && modifiers != FL_CTRL)
+      || dynamic_cast<Fl_Input_ *>(Fl::focus()))
+    return handled;
+  if (Fl::event_key() == 'c' || Fl::event_key() == 'C')
+    return gui->copyImage() ? 1 : handled;
+  if ((Fl::event_key() == 'v' || Fl::event_key() == 'V')
+      && Fl::clipboard_contains(Fl::clipboard_image)) {
+    // Delivery can be asynchronous on Unix; recheck GUI state at FL_PASTE.
+    if (pastePending) return 1;
+    pastePending = true;
+    Fl::paste(*this, 1, Fl::clipboard_image);
+    return 1;
+  }
+  return handled;
+}
+
+bool Ep128ImgConvGUI::canPasteImage() const
+{
+  // FLTK can put the native OpenGL child first in its window list.
+  Fl_Widget *active = Fl::first_window();
+  while (active && active->parent())
+    active = active->parent();
+  return !busyFlag && mainWindow->shown() && !Fl::modal()
+      && !configWindow->shown() && !aboutWindow->shown()
+      && !browseFileWindow->shown() && active == mainWindow;
+}
+
+namespace {
+  // Clipboard pixels must not inherit the monitor's GUI scaling factor.
+  class NativeClipboardDrawing {
+    Fl_Surface_Device *previous;
+#if FL_API_VERSION >= 10400
+    Fl_Graphics_Driver *screenDriver;
+    float previousScale;
+#endif
+   public:
+    NativeClipboardDrawing() : previous(Fl_Surface_Device::surface())
+    {
+#if FL_API_VERSION >= 10400
+      screenDriver = &Fl_Graphics_Driver::default_driver();
+      previousScale = screenDriver->scale();
+      screenDriver->scale(1.0f);
+#endif
+    }
+    ~NativeClipboardDrawing()
+    {
+      previous->set_current();
+#if FL_API_VERSION >= 10400
+      screenDriver->scale(previousScale);
+#endif
+    }
+  };
+}
+
+bool Ep128ImgConvGUI::copyImage()
+{
+  // Copy the same complete NICK raster as Save PNG, even when the viewport
+  // is zoomed/panned, shows CRT effects, or displays blended interlace fields.
+  if (!canPasteImage() || !canSaveImage() || (config.conversionType % 10) >= 7
+      || convertedPreviewData.empty())
+    return false;
+  try {
+    int width = imageData->getPixelWidth(), height = imageData->getPixelHeight();
+    NativeClipboardDrawing restore;
+    // This also keeps Retina drawing units independent of the screen context.
+    Fl_Image_Surface nativePixels(width, height, 0);
+    nativePixels.set_current();
+    {
+      Fl_Copy_Surface clipboard(width, height);
+      clipboard.set_current();
+      fl_draw_image(&convertedPreviewData.front(), 0, 0, width, height, 3);
+      nativePixels.set_current();
+    }
+    return true;
+  }
+  catch (std::exception& e) {
+    errorMessage(e.what());
+  }
+  return false;
+}
+
+void Ep128ImgConvGUI::pasteImage(Fl_RGB_Image *image)
+{
+  if (!canPasteImage() || !image)
+    return;
+  if(static_cast<VideoPanel *>(videoPanel)->manualDirty &&
+     !confirmMessage("Discard unsaved character edits and paste?"))return;
+  try {
+#if FL_API_VERSION >= 10400
+    // Retina/HiDPI drawing size can differ from the actual clipboard pixels.
+    int width = image->data_w(), height = image->data_h();
+#else
+    int width = image->w(), height = image->h();
+#endif
+    int depth = image->d();
+    int rowBytes = (width > 0 && width <= 8192 && depth >= 1 && depth <= 4)
+                 ? width * depth : 0;
+    int stride = image->ld() ? image->ld() : rowBytes;
+    if (width < 1 || height < 1 || width > 8192 || height > 8192
+        || depth < 1 || depth > 4 || image->count() != 1
+        || !image->data() || !image->data()[0] || stride < rowBytes)
+      throw Ep128Emu::Exception("Unsupported clipboard image or image size");
+    // The existing loader expects packed rows. Preserve alpha for its normal
+    // background compositing; clipboard storage and lifetime stay independent.
+    std::unique_ptr<unsigned char[]> pixels(
+        new unsigned char[size_t(rowBytes) * size_t(height)]);
+    for (int y = 0; y < height; y++) {
+      std::memcpy(pixels.get() + size_t(y) * size_t(rowBytes),
+                  image->data()[0] + size_t(y) * size_t(stride),
+                  size_t(rowBytes));
+    }
+    std::unique_ptr<Fl_RGB_Image> copy(
+        new Fl_RGB_Image(pixels.get(), width, height, depth));
+    copy->alloc_array = 1;
+    pixels.release();
+    Fl_Shared_Image *shared = Fl_Shared_Image::get(copy.get(), 1);
+    if (!shared)
+      throw Ep128Emu::Exception("Cannot import clipboard image");
+    copy.release();
+    std::string name;
+    try {
+      name = shared->name();
+    }
+    catch (...) {
+      shared->release();
+      throw;
+    }
+    // Keep a reference while the unchanged converter looks this name up.
+    Fl_Shared_Image *previous = clipboardImage;
+    clipboardImage = shared;
+    imageFileName.swap(name);
+    if (previous)
+      previous->release();
+    imageSourceChanged();
+  }
+  catch (std::exception& e) {
+    setBusyFlag(false);
+    errorMessage(e.what());
+  }
+}
+
+void Ep128ImgConvGUI::imageSourceChanged()
+{
+  mainWindow->sourceChanged();
+  auto &panel=*static_cast<VideoPanel *>(videoPanel);
+  panel.invalidate();
+  panel.imported.reset();panel.importPath.clear();
+  panel.manual=panel.baseline=Ep128ImgConv::CharacterSheet();
+  panel.manualDirty=false;
+  panel.grid->set(nullptr,VideoMode(config.conversionType),1);
+  // Neither export nor preview may reuse the preceding source's conversion.
+  delete imageData;
+  imageData = (Ep128ImgConv::ImageData *) 0;
+  convertedPreviewData.clear();
+  fullImagePreview = false;
+  fileNotSavedFlag = false;
+  fileChangedFlag = true;
+  nick->reset();
+  progressDisplay->value(0.0f);
+  statusDisplay->value("");
+  updateSaveButtons();
+  updateImageDisplay();
+  updateConfigWindow();
+  emulatorWindow->redraw();
+  if (fileChangedFlag && previewEnabled)
+    applyConfigurationChanges();
+}
+
+bool Ep128ImgConvGUI::openCharacterImage(const std::string &path)
+{
+  if(!config.modern)return false;
+  std::unique_ptr<Ep128ImgConv::ImageData> image;
+  auto source=Ep128ImgConv::CharacterSource::open(path,&image);
+  if(!source)return false;
+  if(source->ambiguous){
+    int choice=fl_choice("One-line RAW characters have no field marker. Choose the display layout.",
+                         "Cancel","Progressive","Interlaced");
+    if(choice<=0)return true;
+    if(choice==2){
+      source->type+=10;
+      source->height/=2;
+      image=source->render();
+    }
+  }
+  // Finish validation and allocate the new source before releasing the old one.
+  int w=image->getPixelWidth(),h=image->getPixelHeight();
+  std::unique_ptr<unsigned char[]> pixels(new unsigned char[size_t(w)*h*3]);
+  for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+    int r,g,b;
+    Ep128ImgConv::convertEPColorToRGB(image->getPixelColor(x,y),r,g,b);
+    auto p=pixels.get()+3*(y*w+x);
+    p[0]=(r*255+3)/7;p[1]=(g*255+3)/7;p[2]=(b*255+1)/3;
+  }
+  // Give later conversion changes a normal in-memory RGB source. Keep
+  // the exact map, palette and font separately for editing and re-export.
+  std::unique_ptr<unsigned char[]> rgb(new unsigned char[size_t(w)*h*3]);
+  std::copy_n(pixels.get(),size_t(w)*h*3,rgb.get());
+  std::unique_ptr<Fl_RGB_Image> raster(new Fl_RGB_Image(rgb.get(),w,h,3));
+  raster->alloc_array=1;rgb.release();
+  auto shared=Fl_Shared_Image::get(raster.get(),1);
+  if(!shared)throw Ep128Emu::Exception("Cannot create character preview");
+  raster.release();
+  auto &panel=*static_cast<VideoPanel *>(videoPanel);
+  mainWindow->sourceChanged();panel.invalidate();
+  panel.grid->set(nullptr,VideoMode(config.conversionType),1);
+  panel.manualDirty=false;
+  panel.manual=panel.baseline=Ep128ImgConv::CharacterSheet();
+  if(clipboardImage)clipboardImage->release();
+  clipboardImage=shared;imageFileName=shared->name();
+  delete[] imageFileData;imageFileData=pixels.release();
+  imageFileWidth=w;imageFileHeight=h;panel.pixelRepeat=0;
+  source->configure(config);
+  modernOutputFormat=config.outputFormat;
+  panel.imported=std::move(source);panel.importPath=path;
+  panel.history.save(config);panel.rememberRatio(config);
+  resetPreviewView();
+  delete imageData;imageData=image.release();
+  convertedPreviewData.assign(imageFileData,imageFileData+size_t(w)*h*3);
+  nick->reset();
+  fullImagePreview=config.height>288;
+  fileChangedFlag=fileNotSavedFlag=false;
+  config.clearConfigurationChangeFlag();
+  updateConfigWindow();
+  panel.importSettings.settings=config;
+  auto &active=panel.activeResult;
+  active.settings=config;
+  active.report=Ep128ImgConv::ConversionReport();
+  active.report.measure(*imageData,config,nullptr,imageData->editSamples.data());
+  panel.resultStatus=conversionStatus(*imageData,config,active.report,panel.encodedSize);
+  panel.queueSFX(config);
+  if(panel.pendingSFX)panel.setSFXStatus("pending");
+  statusDisplay->value(panel.resultStatus.c_str());
+#if FL_API_VERSION >= 10400
+  statusDisplay->insert_position(0,0);
+#else
+  statusDisplay->position(0,0);
+#endif
+  progressDisplay->value(0.0f);
+  updateSaveButtons();emulatorWindow->redraw();
+  return true;
 }
 
 void Ep128ImgConvGUI::openImageFile()
@@ -546,25 +1122,31 @@ void Ep128ImgConvGUI::openImageFile()
     return;
   try {
     {
-      std::string tmp = imageFileName;
+      std::string tmp = clipboardImage ? "" : imageFileName;
       if (!browseFile(tmp, imageFileDirectory,
+                      config.modern ?
+                      "Images and EP characters (*.{bmp,jpg,png,gif,xpm,ppm,com,lpt,bin,fnt,fxb})" :
                       "Image files (*.{bmp,jpg,png,gif,xpm,ppm})",
                       Fl_File_Chooser::SINGLE, "Open image file")) {
         tmp = "";
       }
       if (tmp == "")
         return;
+      if(static_cast<VideoPanel *>(videoPanel)->manualDirty &&
+         !confirmMessage("Discard unsaved character edits and open another image?"))return;
+      if(openCharacterImage(tmp))return;
       imageFileName = tmp;
+      if (clipboardImage) {
+        clipboardImage->release();
+        clipboardImage = (Fl_Shared_Image *) 0;
+      }
     }
-    fileChangedFlag = true;
-    updateImageDisplay();
+    imageSourceChanged();
   }
   catch (std::exception& e) {
     setBusyFlag(false);
     errorMessage(e.what());
   }
-  if (fileChangedFlag && previewEnabled)
-    applyConfigurationChanges();
 }
 
 void Ep128ImgConvGUI::updateImageDisplay()
@@ -587,6 +1169,7 @@ void Ep128ImgConvGUI::updateImageDisplay()
     imageFileData = pixels;
     imageFileWidth = width;
     imageFileHeight = height;
+    static_cast<VideoPanel *>(videoPanel)->pixelRepeat=0;
     imgConv.setImageSize(width, height);
     imgConv.setPixelAspectRatio(1.0f);
     unsigned char r = 0x00;
@@ -619,7 +1202,7 @@ void Ep128ImgConvGUI::updateImageDisplay()
   }
 }
 
-static const char *outputFormatTable[17 * 3] = {
+static const char *outputFormatTable[19 * 3] = {
   // extension, filter, title
   ".com", "Enterprise programs (*.com)", "Save Enterprise program",
   ".pic", "IVIEW images (*.pic)", "Save IVIEW image",
@@ -637,7 +1220,9 @@ static const char *outputFormatTable[17 * 3] = {
   ".kep", "TVC KEP files (*.kep)", "Save TVC KEP file",
   ".kep", "TVC KEP files (*.kep)", "Save TVC KEP file",
   ".kep", "TVC KEP files (*.kep)", "Save TVC KEP file",
-  ".kep", "TVC KEP files (*.kep)", "Save TVC KEP file"
+  ".kep", "TVC KEP files (*.kep)", "Save TVC KEP file",
+  ".bin", "Raw image bundles (*.bin)", "Save Modern raw image and LPT",
+  ".com", "Enterprise programs (*.com)", "Save Enterprise SFX program"
 };
 
 void Ep128ImgConvGUI::saveImageFile(bool savePNG)
@@ -650,8 +1235,14 @@ void Ep128ImgConvGUI::saveImageFile(bool savePNG)
       return;
     }
     try {
-      std::string outFileName = imageFileName;
-      if (outFileName.length() > 4) {
+      std::string outFileName = clipboardImage ? "clipboard" : imageFileName;
+      const auto &importPath=static_cast<VideoPanel *>(videoPanel)->importPath;
+      if(!importPath.empty()){
+        outFileName=importPath;
+        auto dot=outFileName.find_last_of('.');
+        auto slash=outFileName.find_last_of("/\\");
+        if(dot!=std::string::npos && (slash==std::string::npos || dot>slash))outFileName.resize(dot);
+      } else if (outFileName.length() > 4) {
         const char  *s = outFileName.c_str() + (outFileName.length() - 4);
         uint32_t    tmp = (uint32_t((unsigned char) s[0]) << 24)
                           | (uint32_t((unsigned char) s[1]) << 16)
@@ -665,7 +1256,7 @@ void Ep128ImgConvGUI::saveImageFile(bool savePNG)
         }
       }
       int     outputFormat = config.outputFormat;
-      if (!(outputFormat >= 0 && outputFormat <= 16))
+      if (!(outputFormat >= 0 && outputFormat <= 18))
         outputFormat = 10;              // default to raw image data
       outFileName += (savePNG ? "_ep.png" : outputFormatTable[outputFormat * 3]);
       if (!browseFile(outFileName, outputFileDirectory,
@@ -679,14 +1270,48 @@ void Ep128ImgConvGUI::saveImageFile(bool savePNG)
       if (!canSaveImage())
         return;
       if (outFileName != "") {
+        if (!savePNG && config.getOutputFormat() == 60) {
+          auto files = Ep128ImgConv::makeModernBundle(outFileName.c_str(), *imageData);
+          std::string existing;
+          std::vector<bool> approved;
+          for (const auto& file : files) {
+            FILE *f = Ep128Emu::fileOpen(file.path.c_str(), "rb");
+            approved.push_back(f != nullptr);
+            if (f) { std::fclose(f); existing += file.path + "\n"; }
+          }
+          if (!existing.empty() && !confirmMessage(("Replace these Modern export files?\n\n" + existing).c_str())) return;
+          setBusyFlag(true);
+          Ep128ImgConv::writeModernFiles(files, approved);
+          auto &edited=*static_cast<VideoPanel *>(videoPanel);
+          if(edited.hasManual(config))edited.manualDirty=false;
+          fileNotSavedFlag = false;
+          std::string saved = "Saved";
+          for (const auto& file : files) saved += " " + file.path;
+          for (const auto &unused : Ep128ImgConv::unusedModernFiles(files))
+            saved += " (unused, unchanged: " + unused + ")";
+          progressMessageCallback(this, saved.c_str());
+          setBusyFlag(false);
+          return;
+        }
         setBusyFlag(true);
+        long savedBytes=-1;
+        auto &panel=*static_cast<VideoPanel *>(videoPanel);
+        std::string result=panel.resultStatus;
         if (savePNG ? Ep128ImgConv::writeEPImageAsPNG(
                           outFileName.c_str(), *imageData)
                     : Ep128ImgConv::writeConvertedImageFile(
                 outFileName.c_str(), *imageData, config.getOutputFormat(),
                 config.noCompress, &progressMessageCallback,
-                &progressPercentageCallback, (void *) this)) {
+                &progressPercentageCallback, (void *) this,&savedBytes,
+                config.optimizeAttributes,panel.sfx.empty() ? nullptr : &panel.sfx)) {
+          if(!savePNG && panel.hasManual(config))panel.manualDirty=false;
           fileNotSavedFlag = false;
+          if (savedBytes>=0) {
+            auto line=result.find('\n');
+            if (line!=std::string::npos) result.insert(line,"   Saved "+std::to_string(savedBytes)+" B");
+            statusDisplay->value(result.c_str());
+            statusDisplay->position(0,0);
+          }
         }
         else {
           progressPercentageCallback((void *) this, 0);
@@ -706,6 +1331,13 @@ void Ep128ImgConvGUI::setBusyFlag(bool newState)
 {
   if (newState != busyFlag) {
     busyFlag = newState;
+    if (busyFlag && videoPanel)
+      static_cast<VideoPanel *>(videoPanel)->nextProgress=std::chrono::steady_clock::now();
+    auto panel=static_cast<VideoPanel *>(videoPanel);
+    if (panel && panel->liveConversion) {
+      if (!busyFlag) panel->liveConversion=false;
+    } else if (busyFlag) configWindow->deactivate();
+    else configWindow->activate();
     stopFlag = false;
     if (busyFlag) {
       openImageButton->deactivate();
@@ -724,8 +1356,10 @@ void Ep128ImgConvGUI::fltkCheckCallback(void *userData)
 {
   Ep128ImgConvGUI&  this_ = *(reinterpret_cast<Ep128ImgConvGUI *>(userData));
   try {
+    if(this_.display->editingCharacters)return;
     this_.layoutMainWindow();
-    if (this_.display->checkEvents())
+    // A queued TVC display update may need a native OpenGL context.
+    if (this_.display->shown() && this_.display->checkEvents())
       this_.emulatorWindow->redraw();
   }
   catch (...) {
@@ -737,7 +1371,15 @@ void Ep128ImgConvGUI::progressMessageCallback(void *userData, const char *msg)
   Ep128ImgConvGUI&  this_ = *(reinterpret_cast<Ep128ImgConvGUI *>(userData));
   if (!msg)
     msg = "";
-  this_.statusDisplay->value(msg);
+  // Keep the measurements of the visible frame during a live Tune update.
+  auto panel=static_cast<VideoPanel *>(this_.videoPanel);
+  if (panel && panel->liveConversion && this_.imageData && !this_.stopFlag)
+    return;
+  const char *prefix=this_.config.modern ? "Modern: " : "Classic: ";
+  std::string status;
+  if (std::strncmp(msg,prefix,std::strlen(prefix))) status=prefix;
+  status+=msg;
+  this_.statusDisplay->value(status.c_str());
   if (msg[0] == '\0')
     this_.progressDisplay->value(0.0f);
 }
@@ -745,9 +1387,20 @@ void Ep128ImgConvGUI::progressMessageCallback(void *userData, const char *msg)
 bool Ep128ImgConvGUI::progressPercentageCallback(void *userData, int n)
 {
   Ep128ImgConvGUI&  this_ = *(reinterpret_cast<Ep128ImgConvGUI *>(userData));
+  auto panel=static_cast<VideoPanel *>(this_.videoPanel);
+  if (this_.stopFlag || (panel && panel->superseded(this_.config))) return false;
+  if (this_.config.modern && panel) {
+    // Throttle redraws, never cancellation.
+    auto &next=panel->nextProgress;
+    auto now=std::chrono::steady_clock::now();
+    if (n<100 && now<next) return true;
+  }
   this_.progressDisplay->value(float(n));
   this_.updateDisplay(0.0);
-  return !(this_.stopFlag);
+  // A swap synchronized to VSync may itself take a whole frame.
+  if (panel && this_.config.modern)
+    panel->nextProgress=std::chrono::steady_clock::now()+std::chrono::milliseconds(16);
+  return !this_.stopFlag && !(panel && panel->superseded(this_.config));
 }
 
 void Ep128ImgConvGUI::pixelStoreCallback(void *userData, int xc, int yc,
@@ -770,11 +1423,20 @@ void Ep128ImgConvGUI::pixelStoreCallback(void *userData, int xc, int yc,
 
 void Ep128ImgConvGUI::run()
 {
+  mainWindow->label(EPIMGCONV_TITLE);
+  static Fl_PNG_Image appIcon("epimgconv-icon", epimgconvIconPNG,
+                              int(sizeof(epimgconvIconPNG)));
+  mainWindow->xclass("epimgconv");
+  emulatorWindow->xclass("epimgconv");
+  if (appIcon.w() > 0 && appIcon.h() > 0) {
+    mainWindow->icon(&appIcon);
+    emulatorWindow->icon(&appIcon);
+  }
   Ep128Emu::setWindowIcon(aboutWindow, 10);
   Ep128Emu::setWindowIcon(confirmMessageWindow, 11);
   Ep128Emu::setWindowIcon(errorMessageWindow, 12);
   aboutWindowText->value(
-      "epimgconv: Enterprise 128 image converter utility\n"
+      EPIMGCONV_TITLE ": Enterprise 128 image converter utility\n"
       "Copyright (C) 2008-2016 by Istvan Varga; ep128emu is copyright\n"
       "(C) 2003-2016 by Istvan Varga <istvanv@users.sourceforge.net>\n"
       "\n"
@@ -798,7 +1460,7 @@ void Ep128ImgConvGUI::run()
       "used, modified, and distributed without any restrictions.");
   try {
     // load configuration
-    Ep128Emu::File  f("epimggui.dat", true);
+    Ep128Emu::File  f(EPIMGCONV_GUI_CFG_FILENAME, true);
     guiConfig.registerChunkType(f);
     f.processAllChunks();
   }
@@ -809,16 +1471,468 @@ void Ep128ImgConvGUI::run()
   layoutMainWindow();
   mainWindow->show();
   emulatorWindow->show();
+#ifdef __APPLE__
+  epimgconvSetMacOSDockIcon(epimgconvIconPNG, sizeof(epimgconvIconPNG));
+#endif
+  using Clock=std::chrono::steady_clock;
+  auto deadline=Clock::now();
+  unsigned long revision=0;
   do {
     updateDisplay();
+    if (!mainWindow->shown()) break;
+    if (revision!=config.revision) {
+      revision=config.revision;
+      deadline=Clock::now()+std::chrono::milliseconds(35);
+    }
+    if (previewEnabled && config.modern && config.configChangeFlag &&
+        !busyFlag && !imageFileName.empty() && !Fl::modal() &&
+        !Fl::pushed() && Clock::now()>=deadline && Fl::focus()!=modernRangesInput) {
+      auto &panel=*static_cast<VideoPanel *>(videoPanel);
+      panel.automaticPreview=true;
+      applyConfigurationChanges();
+      panel.automaticPreview=false;
+    } else if (!busyFlag) {
+      updateSFXSize();
+    }
   } while (mainWindow->shown());
   try {
     // save configuration
     Ep128Emu::File  f;
     guiConfig.saveState(f);
-    f.writeFile("epimggui.dat", true);
+    f.writeFile(EPIMGCONV_GUI_CFG_FILENAME, true);
   }
   catch (...) {
   }
 }
 
+
+void Ep128ImgConvGUI::initModernControls()
+{
+  statusDisplay->type(FL_MULTILINE_OUTPUT_WRAP);
+  const int statusHeight=3*fl_height(statusDisplay->textfont(),statusDisplay->textsize())
+                         +Fl::box_dh(statusDisplay->box())+6;
+  mainWindow->size(mainWindow->w(),mainWindow->h()+statusHeight-statusDisplay->h());
+  statusDisplay->argument(statusHeight);
+  classicOutputFormat = config.outputFormat == 18 ? 0 : config.outputFormat == 17 ? 10 : config.outputFormat;
+  modernOutputFormat = config.outputFormat;
+  // Move the existing options panel down; the conversion engine stays visible.
+  for (int i = 0; i < configWindow->children(); ++i) {
+    Fl_Widget *w = configWindow->child(i);
+    w->position(w->x(), w->y() + 35);
+  }
+  configWindow->size(configWindow->w(), configWindow->h() + 35);
+  Fl_Tabs *tabs = dynamic_cast<Fl_Tabs *>(configWindow->child(0));
+  configWindow->begin();
+  Fl_Box *label = new Fl_Box(14,12,1,1,"");
+  label->hide();
+  Fl_Choice *engine = new Fl_Choice(16, 12, 150, 25);
+  engine->add("Classic|Modern");
+  engine->tooltip("Classic preserves the 2.2.4 conversion. Modern enables native "
+                  "resampling, palette bands and RAW + LPT.");
+  engine->callback(&modernControlCallback, this);
+  engineChoice = engine;
+  configWindow->end();
+  Fl_Group *sampleParent = noInterpolationValuator->parent();
+  sampleParent->begin();
+  Fl_Choice *filter = new Fl_Choice(225, noInterpolationValuator->y(), 270, 25);
+  filter->add("Nearest|Area|Bilinear|Lanczos 3|Bilinear + sharpen");
+  filter->callback(&modernControlCallback, this);
+  filter->tooltip("Bilinear + sharpen adds mild, one-pixel luma sharpening at output size. "
+                  "Native 1:1 bypasses all filters.");
+  modernFilterChoice = filter;
+  sampleParent->end();
+  Fl_Group *paletteParent = paletteResolutionValuator->parent();
+  paletteParent->begin();
+  Fl_Choice *plan =
+      new Fl_Choice(paletteResolutionValuator->x(), paletteResolutionValuator->y(),
+                    paletteResolutionValuator->w(), 25);
+  plan->add("Whole image|Every N rows|Custom bands|Automatic bands");
+  plan->callback(&modernControlCallback, this);
+  plan->tooltip("Palette ranges use 1-based stored output rows. The palette is optimized "
+                "jointly across each band.");
+  modernPlanChoice = plan;
+  paletteParent->end();
+  if (!tabs) {
+    throw Ep128Emu::Exception("Missing image options tabs");
+  }
+  tabs->begin();
+  modernGroup = new Fl_Group(10, 70, 580, 370, "Bands");
+  modernGroup->begin();
+  Fl_Box *info = new Fl_Box(
+      25, 85, 550, 40,
+      "Modern palette bands; shared colour, gamma and dither settings remain on General.");
+  info->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+  modernStepInput = new Fl_Int_Input(225, 145, 100, 25, "Rows per palette");
+  modernStepInput->when(FL_WHEN_RELEASE | FL_WHEN_ENTER_KEY);
+  auto effectiveRows=new Fl_Box(340,145,235,25);
+  effectiveRows->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+  effectiveRows->labelcolor(fl_rgb_color(196,32,32));
+  modernBudgetInput = new Fl_Int_Input(225, 185, 100, 25, "Maximum automatic bands");
+  modernBudgetInput->when(FL_WHEN_RELEASE | FL_WHEN_ENTER_KEY);
+  modernRangesInput = new Fl_Input(25, 245, 550, 30, "Custom ranges");
+  modernRangesInput->align(FL_ALIGN_TOP_LEFT);
+  modernRangesInput->tooltip(
+      "Cover the entire stored image, without gaps. Example: 1-96:0;97-160:4;161-288:1. "
+      "Step 0 uses one palette for the range. Boundaries round up to whole cells.");
+  static_cast<Fl_Input *>(modernRangesInput)->when(FL_WHEN_CHANGED);
+  modernSuggestButton = new Fl_Button(350, 185, 225, 25, "Suggest and use bands");
+  modernSuggestButton->tooltip(
+      "Analyze this image, then freeze the suggested ranges as an editable Custom plan.");
+  modernWorkersInput = new Fl_Int_Input(225, 300, 100, 25, "Palette workers (0 = auto)");
+  modernWorkersInput->when(FL_WHEN_RELEASE | FL_WHEN_ENTER_KEY);
+  Fl_Box *note = new Fl_Box(
+      25, 345, 550, 65,
+      "Automatic uses a fast colour-error estimate. Accepted ranges stay fixed.\n16-colour "
+      "bands share FIXBIAS; fixed colour indices apply to every band.\nThe preview's "
+      "Memory/Display, Zoom and CRT controls do not change saved pixels.");
+  note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+  Fl_Widget *controls[] = {modernStepInput, modernBudgetInput, modernRangesInput,
+                           modernSuggestButton, modernWorkersInput};
+  for (Fl_Widget *w : controls) {
+    w->callback(&modernControlCallback, this);
+  }
+  modernGroup->end();
+  modernGroup->hide();
+  videoPanel=new VideoPanel(configWindow,mainWindow,&modernControlCallback,this);
+  static_cast<VideoPanel *>(videoPanel)->effectiveRows=effectiveRows;
+  outputFormatValuator->callback(&modernControlCallback,this);
+  optimizeAttrButton->callback(&modernControlCallback,this);
+  colorErrorScaleValuator->callback(&modernControlCallback,this);
+  ditherTypeValuator->callback(&modernControlCallback,this);
+  ditherDiffusionValuator->callback(&modernControlCallback,this);
+  // Bands, Video mode and Tune belong before the preview-only controls.
+  tabs->add(crtOptionsGroup);
+  tabs->end();
+  VideoPanel &vp=*static_cast<VideoPanel *>(videoPanel);
+  ditherTypeValuator->parent()->begin();
+  int dy=ditherTypeValuator->y();
+  vp.matrix=new Fl_Choice(470,dy,105,25,"Matrix");
+  vp.matrix->add("Auto|2 x 2|4 x 4|8 x 8");
+  vp.matrix->tooltip("Bayer matrix. Auto adapts to character geometry or uses the original pixel pattern.");
+  vp.matrix->callback(&modernControlCallback,this);
+  ditherTypeValuator->parent()->end();
+  imageHeightValuator->parent()->begin();
+  vp.autoSize=new Fl_Button(420,imageHeightValuator->y(),155,25,"Auto size");
+  vp.autoSize->tooltip("Balance screen area, cropping, borders and pixel alignment. "
+                       "Fit keeps the whole image, Fill allows cropping, Native keeps 1:1. "
+                       "Only W and H change. Scale, offsets and sampling are preserved.");
+  vp.autoSize->callback(&modernControlCallback,this);
+  imageHeightValuator->parent()->end();
+  Fl_Value_Input *numbers[]={
+    imageWidthValuator,imageHeightValuator,scaleXValuator,scaleYValuator,
+    offsetXValuator,offsetYValuator,yMinValuator,yMaxValuator,
+    saturationMultValuator,gammaCorrectionValuator,ditherDiffusionValuator,
+    borderColorValuator,colorErrorScaleValuator,color0Valuator,color1Valuator,
+    color2Valuator,color3Valuator,color4Valuator,color5Valuator,color6Valuator,
+    color7Valuator,fixBiasValuator
+  };
+  for (auto input : numbers)
+    vp.steps.emplace_back(input,input->minimum(),input->maximum());
+  vp.steps.emplace_back(modernStepInput,1,16384);
+  vp.steps.emplace_back(modernBudgetInput,1,512);
+  vp.steps.emplace_back(modernWorkersInput,0,16);
+  vp.steps.emplace_back(vp.height,1,256);
+  vp.steps.emplace_back(vp.reserve,0,64);
+  updateModernControls();
+}
+void Ep128ImgConvGUI::updateModernControls()
+{
+  if (!engineChoice) {
+    return;
+  }
+  bool modern = config.modern;
+  static_cast<Fl_Choice *>(engineChoice)->value(modern ? 1 : 0);
+  int filter =
+      config.modernFilter < 0 ? (config.noInterpolation ? 0 : 3) : config.modernFilter;
+  int fit = config.modernFit < 0 ? config.scaleMode : config.modernFit;
+  int plan =
+      config.modernPalette < 0 ? (config.paletteResolution ? 1 : 0) : config.modernPalette;
+  bool tvc = config.conversionType % 10 >= 7,
+       direct = (config.conversionType<20 && config.conversionType%10==5)
+                || config.conversionType%10==9;
+  if (tvc || direct) {
+    plan = 0;
+  }
+  if (modern) {
+    noInterpolationValuator->hide();
+    modernFilterChoice->show();
+    paletteResolutionValuator->hide();
+    modernPlanChoice->show();
+    modernGroup->activate();
+  } else {
+    noInterpolationValuator->show();
+    modernFilterChoice->hide();
+    paletteResolutionValuator->show();
+    modernPlanChoice->hide();
+    modernGroup->deactivate();
+  }
+  static_cast<Fl_Choice *>(modernFilterChoice)->value(filter);
+  if (modern && fit == 2) {
+    modernFilterChoice->deactivate();
+  } else {
+    modernFilterChoice->activate();
+  }
+  scaleModeValuator->clear();
+  scaleModeValuator->add(modern ? "Fit (whole image)|Fill (crop)|Native pixels (1:1)"
+                                : "Avoid clipping|Avoid empty areas");
+  scaleModeValuator->value(modern ? fit : config.scaleMode);
+  if (modern && fit == 2) {
+    scaleXValuator->deactivate();
+    scaleYValuator->deactivate();
+  } else {
+    scaleXValuator->activate();
+    scaleYValuator->activate();
+  }
+  for (int i = 0; i < noInterpolationValuator->parent()->children(); ++i) {
+    Fl_Widget *w = noInterpolationValuator->parent()->child(i);
+    const char *s = w->label();
+    if (s && (!std::strcmp(s, "Disable interpolation") || !std::strcmp(s, "Sampling"))) {
+      w->label(modern ? "Sampling" : "Disable interpolation");
+    }
+  }
+  for (int i = 0; i < paletteResolutionValuator->parent()->children(); ++i) {
+    Fl_Widget *w = paletteResolutionValuator->parent()->child(i);
+    const char *s = w->label();
+    if (s && (!std::strcmp(s, "Palette resolution") || !std::strcmp(s, "Palette plan"))) {
+      w->label(modern ? "Palette plan" : "Palette resolution");
+    }
+  }
+  static_cast<Fl_Choice *>(modernPlanChoice)->value(plan);
+  if (tvc || direct) {
+    modernPlanChoice->deactivate();
+  } else {
+    modernPlanChoice->activate();
+  }
+  static_cast<Fl_Input *>(modernStepInput)->value(std::to_string(config.modernStep).c_str());
+  static_cast<Fl_Input *>(modernBudgetInput)->value(std::to_string(config.modernBudget).c_str());
+  static_cast<Fl_Input *>(modernWorkersInput)->value(std::to_string(config.modernWorkers).c_str());
+  static_cast<Fl_Input *>(modernRangesInput)->value(config.modernRanges.c_str());
+  if (modern && plan == 1 && !tvc && !direct) {
+    modernStepInput->activate();
+  } else {
+    modernStepInput->deactivate();
+  }
+  if (modern && plan == 2 && !tvc && !direct) {
+    modernRangesInput->activate();
+  } else {
+    modernRangesInput->deactivate();
+  }
+  if (modern && plan == 3 && !tvc && !direct) {
+    modernBudgetInput->activate();
+    if (!imageFileName.empty()) {
+      modernSuggestButton->activate();
+    } else {
+      modernSuggestButton->deactivate();
+    }
+  } else {
+    modernBudgetInput->deactivate();
+    modernSuggestButton->deactivate();
+  }
+  VideoPanel &vp=*static_cast<VideoPanel *>(videoPanel);
+  bool ordered=modern && config.ditherType==4;
+  vp.strength->value(config.ditherDiffusion*100);
+  if (modern && config.ditherType!=0) vp.strength->activate();
+  else vp.strength->deactivate();
+  if (ordered) {
+    ditherDiffusionValuator->hide();
+    vp.matrix->value(config.bayerSize==8 ? 3 : config.bayerSize==4 ? 2 : config.bayerSize==2 ? 1 : 0);
+    vp.matrix->show();
+  } else {
+    vp.matrix->hide();
+    ditherDiffusionValuator->show();
+  }
+  VideoMode mode(config.conversionType);
+  int unit=mode.unit(config);
+  std::string warning;
+  if (modern && !tvc && !direct && unit>1) {
+    int step=VideoMode::alignBand(config.modernStep,unit);
+    if (plan==1 && step!=config.modernStep)
+      warning="Using "+std::to_string(step)+" rows (whole cells)";
+    else if (plan==2 && Ep128ImgConv::customBandsAdjusted(
+                 config.modernRanges,config.height*(mode.fields ? 2 : 1),unit))
+      warning="Bands aligned to "+std::to_string(unit)+"-row cells";
+  }
+  if (warning!=(vp.effectiveRows->label() ? vp.effectiveRows->label() : ""))
+    vp.effectiveRows->copy_label(warning.c_str());
+  if (modern) {
+    vp.autoSize->show();
+    outputAspectLock->show();
+  } else {
+    vp.autoSize->hide();
+    outputAspectLock->hide();
+  }
+  if (modern && config.width>0 && config.height>=VideoPanel::heightStep(config)) {
+    outputAspectLock->activate();
+    // Capture once on entry, never from a rounded intermediate size.
+    if (vp.history.lockOutputRatio && !outputAspectLock->value()) {
+      vp.rememberRatio(config);
+      outputAspectLock->value(1);
+    }
+  } else {
+    outputAspectLock->value(0);
+    outputAspectLock->deactivate();
+  }
+  if (modern && !imageFileName.empty()) vp.autoSize->activate();
+  else vp.autoSize->deactivate();
+  vp.sourceAspect=imageFileName.empty() ? 0.0 : double(imageFileWidth)/imageFileHeight;
+  if(bool(editButton->visible())!=config.modern ||
+     savePNGButton->x()!=(config.modern?258:225)) layoutMainWindow();
+  saveImageButton->label(config.modern ? "Save Result" : "Save image");
+  saveImageButton->tooltip(config.modern ? "Save the result in the selected output format"
+                                        : "Save converted image");
+  vp.refresh(config,canSaveImage() ? imageData : nullptr,outputFormatValuator,ditherTypeValuator);
+  if (modern) {
+    conversionTypeValuator->hide();
+    if (!vp.current) {
+      vp.current=new Fl_Box(225,conversionTypeValuator->y(),350,25);
+      conversionTypeValuator->parent()->add(vp.current);
+    }
+    Fl_Box *current=vp.current;
+    std::string desc=vp.family->text();
+    VideoMode v(config.conversionType);
+    if (v.base==6 || v.block) {
+      desc+="   8 x "+std::to_string(v.unit(config));
+      if (v.tvc) { desc+="   "; desc+=vp.bitmap->text(); }
+    } else { desc+="   "; desc+=vp.colors->text(); }
+    if (vp.interlace->value()) desc+="   Interlace";
+    current->copy_label(desc.c_str()); current->show();
+  } else {
+    conversionTypeValuator->show();
+    if (vp.current) vp.current->hide();
+  }
+  for (auto &step : vp.steps) {
+    if (step.up->field==vp.height) step.width=mode.ch ? 85 : 62;
+    if (step.up->field==vp.reserve)
+      step.up->high=step.down->high=mode.reserveLimit();
+    step.refresh(modern);
+  }
+  outputFormatValuator->tooltip(modern
+      ? "Raw image data saves pixels, LPT, and any required attributes or FIXBIAS."
+      : "Select output file format.");
+  configWindow->redraw();
+}
+void Ep128ImgConvGUI::modernControlCallback(Fl_Widget *w, void *data)
+{
+  Ep128ImgConvGUI &gui = *static_cast<Ep128ImgConvGUI *>(data);
+  VideoPanel &vp=*static_cast<VideoPanel *>(gui.videoPanel);
+  if (gui.busyFlag && (!vp.liveConversion || w==gui.modernSuggestButton)) return;
+  try {
+    auto &c = gui.config;
+    if (w==gui.optimizeAttrButton) {
+      if (!c.modern || c.outputFormat!=18 || c.conversionType%10!=6) return;
+      c["optimizeAttributes"]=bool(gui.optimizeAttrButton->value());
+      vp.queueSFX(c);
+      if (gui.canSaveImage()) {
+        vp.setSFXStatus("pending");
+        gui.statusDisplay->value(vp.resultStatus.c_str());
+        gui.fileNotSavedFlag=true;
+      }
+      return;
+    }
+    if (w==gui.outputAspectLock) {
+      vp.history.lockOutputRatio=gui.outputAspectLock->value()!=0;
+      if (vp.history.lockOutputRatio) vp.rememberRatio(c);
+      return;
+    } else if (w==gui.imageWidthValuator || w==gui.imageHeightValuator) {
+      vp.resizeOutput(c,w==gui.imageWidthValuator,int(static_cast<Fl_Value_Input *>(w)->value()));
+    } else if (w==gui.colorErrorScaleValuator) {
+      c["colorErrorScale"]=gui.colorErrorScaleValuator->value();
+    } else if (w==gui.ditherTypeValuator) {
+      int choice=gui.ditherTypeValuator->value();
+      if (choice<0) return;
+      if (c.modern) vp.history.deferredDither=-1;
+      c["ditherType"]=choice;
+    } else if (w==gui.ditherDiffusionValuator) {
+      c["ditherDiffusion"]=gui.ditherDiffusionValuator->value();
+      gui.ditherDiffusionValuator->value(c.ditherDiffusion);
+      vp.strength->value(c.ditherDiffusion*100);
+      return;
+    } else if (w==vp.matrix) {
+      int i=vp.matrix->value();
+      c["bayerSize"]=i>0 && i<=3 ? 1<<i : 0;
+    } else if (w==vp.strength) {
+      if (!c.modern || !c.ditherType) return;
+      c["ditherDiffusion"]=vp.strength->value()/100.0;
+    } else if (w==vp.autoSize) {
+      if (!c.modern || gui.imageFileName.empty()) return;
+      int cols,lines;
+      if (!vp.pixelRepeat)
+        vp.pixelRepeat=VideoMode::pixelRepeat(gui.imageFileData,gui.imageFileWidth,gui.imageFileHeight);
+      if (!VideoMode(c.conversionType).screenSize(c,gui.imageFileWidth,
+                                                gui.imageFileHeight,cols,lines,vp.pixelRepeat))
+        throw Ep128Emu::Exception("No screen size fits this mode. Check the character height.");
+      c["width"]=cols;
+      c["height"]=lines;
+      if (gui.outputAspectLock->value()) vp.rememberRatio(c);
+    } else if (w==vp.strip) {
+      static_cast<Fl_Tabs *>(vp.parent())->value(&vp);
+      gui.configWindow->show(); return;
+    } else if (w==vp.list) { vp.strip->redraw(); return; }
+    else if (w==gui.outputFormatValuator) {
+      int i=gui.outputFormatValuator->value();
+      if (i<0 || i>=gui.outputFormatValuator->size()-1) return;
+      c["outputFormat"]=vp.outputs[i];
+      if (c.modern) c.markChanged();
+      if (gui.imageData) gui.fileNotSavedFlag=true;
+    } else if (w == gui.engineChoice) {
+      bool next = static_cast<Fl_Choice *>(w)->value() != 0;
+      if (next != c.modern) {
+        if (c.modern) {
+          vp.history.save(c);
+          c.conversionType=vp.history.lastClassic;
+          gui.modernOutputFormat = c.outputFormat;
+          c["outputFormat"] = gui.classicOutputFormat;
+        } else {
+          vp.history.lastClassic=c.conversionType;
+          gui.classicOutputFormat = c.outputFormat;
+          int last=vp.history.lastModern;
+          if (last>=0) vp.history.machine[last].restore(c,last!=0);
+          c["outputFormat"] = gui.modernOutputFormat;
+        }
+      }
+      c["modern"] = next;
+    } else if (w == gui.modernFilterChoice) {
+      c["modernFilter"] = static_cast<Fl_Choice *>(w)->value();
+    } else if (w == gui.modernPlanChoice) {
+      c["modernPalette"] = static_cast<Fl_Choice *>(w)->value();
+    } else if (w == gui.modernStepInput) {
+      const char *text = static_cast<Fl_Input *>(w)->value();
+      char *end = 0;
+      long value = std::strtol(text, &end, 10);
+      if (*text && !*end)
+        c["modernStep"] = int(std::max(1L, std::min(16384L, value)));
+    } else if (w == gui.modernBudgetInput) {
+      const char *text = static_cast<Fl_Input *>(w)->value();
+      char *end = 0;
+      long value = std::strtol(text, &end, 10);
+      if (*text && !*end)
+        c["modernBudget"] = int(std::max(1L, std::min(512L, value)));
+    } else if (w == gui.modernWorkersInput) {
+      const char *text = static_cast<Fl_Input *>(w)->value();
+      char *end = 0;
+      long value = std::strtol(text, &end, 10);
+      if (*text && !*end)
+        c["modernWorkers"] = int(std::max(0L, std::min(16L, value)));
+    } else if (w == gui.modernRangesInput) {
+      c["modernRanges"] = std::string(static_cast<Fl_Input *>(w)->value());
+      return;
+    } else if (w == gui.modernSuggestButton) {
+      gui.setBusyFlag(true);
+      bool reuse=gui.clipboardImage || vp.checkSource(gui.imageFileName);
+      if (!reuse) vp.invalidate();
+      std::string ranges = Ep128ImgConv::suggestModernBands(
+          gui.imageFileName.c_str(), c, &progressMessageCallback,
+          &progressPercentageCallback, &gui,true,reuse ? &vp.cache : nullptr);
+      gui.setBusyFlag(false);
+      if (!ranges.empty()) {
+        c["modernRanges"] = ranges;
+        c["modernPalette"] = 2;
+      }
+    } else vp.change(w,c);
+    gui.updateConfigWindow();
+    gui.updateSaveButtons();
+  } catch (const std::exception &e) {
+    if (!vp.liveConversion) gui.setBusyFlag(false);
+    gui.errorMessage(e.what());
+  }
+}

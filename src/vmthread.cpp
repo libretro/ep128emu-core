@@ -418,7 +418,7 @@ namespace Ep128Emu {
     // A heavily rewritten card may not fit even the minimum anchor set.
     // Do not retain an unusable over-budget 2DFX timeline while running.
     if (rewindForwardHistory.empty() &&
-        rewindCurrentRuntimeState.deviceState &&
+        (rewindCurrentRuntimeState.deviceState || rewindCurrentRuntimeState.memoryState) &&
         rewindEstimatedAllocatedBytes_() > rewindHistoryLimitBytes) {
       rewindClearHistory_();
       return;
@@ -444,6 +444,7 @@ namespace Ep128Emu {
 
   void VMThread::rewindClearHistory_()
   {
+    vm.releaseRewindMemory();
     rewindHistory.clear();
     rewindForwardHistory.clear();
     rewindCurrentState.clear();
@@ -574,6 +575,14 @@ namespace Ep128Emu {
       return;
     }
 
+    // RAM is outside the serialized payload; layout changes must still start
+    // a new timeline even when the small device-state payload has equal size.
+    const auto& oldMemory = rewindCurrentRuntimeState.memoryState;
+    const auto& newMemory = runtimeState.memoryState;
+    if (oldMemory && (!newMemory || oldMemory->owner != newMemory->owner ||
+                      oldMemory->generation != newMemory->generation))
+      rewindClearHistory_();
+
     if (rewindCurrentState.empty()) {
       rewindCurrentState.assign(stateData, stateData + stateSize);
       rewindCurrentDisplayState = displayState;
@@ -611,6 +620,39 @@ namespace Ep128Emu {
     rewindCurrentRuntimeState = runtimeState;
 
     rewindTrimToLimit_();
+  }
+
+  void VMThread::rewindPublishedFrame_()
+  {
+    if (!rewindCaptureEnabled && rewindCurrentState.empty() &&
+        rewindHistory.empty() && rewindForwardHistory.empty())
+      return;
+
+    // Media probes made by the guard and runtime checkpoint refer to the
+    // same completed frame; no guest execution occurs inside the scope.
+    // Validate the medium again before publishing the checkpoint. Any
+    // change discards the timeline; restore paths always use fresh probes.
+    vm.beginRewindFrameMediaCheck();
+    try {
+      const uint64_t hostIOEpoch = vm.getRewindHostIOEpoch();
+      const bool mediaSafe = vm.getIsRewindRestoreSupported();
+      rewindBlockedReason = (mediaSafe ? 0U
+                                  : rewindStatusBlockedReason_(vm));
+      if (hostIOEpoch != rewindLastHostIOEpoch || !mediaSafe ||
+          vm.getIsRecordingDemo() || vm.getIsPlayingDemo()) {
+        if (!rewindCurrentState.empty() || !rewindHistory.empty() ||
+            !rewindForwardHistory.empty())
+          rewindClearHistory_();
+      }
+      rewindLastHostIOEpoch = hostIOEpoch;
+      rewindCaptureFrame_();
+    }
+    catch (...) {
+      vm.endRewindFrameMediaCheck(false);
+      throw;
+    }
+    if (!vm.endRewindFrameMediaCheck(true))
+      rewindClearHistory_();
   }
 
   bool VMThread::rewindRestorePreviousFrameImpl_(bool renderFrame)
@@ -1150,8 +1192,19 @@ namespace Ep128Emu {
     if (newAudioPause != audioPauseApplied) {
       // Keep the host device transition on the same thread as audio writes,
       // outside VMThread's mutex to avoid blocking host UI/input on PortAudio.
-      vm.getAudioOutput().setEmulationPaused(newAudioPause);
-      audioPauseApplied = newAudioPause;
+      try {
+        vm.getAudioOutput().setEmulationPaused(newAudioPause);
+        audioPauseApplied = newAudioPause;
+      }
+      catch (Exception& e) {
+        // Audio lifecycle errors must not escape the VM worker and terminate
+        // emulation. Pause and report once; device reconfiguration can recover.
+        mutex_.lock();
+        pauseFlag = true;
+        mutex_.unlock();
+        audioPauseApplied = true;
+        errorCallback(userData, e.what());
+      }
     }
 #endif
     // The live VM step is only 2 ms. The former implementation opened each
@@ -1298,7 +1351,7 @@ namespace Ep128Emu {
           // The 50 ms guard protects against a broken/missing frame callback.
           size_t elapsedMicroseconds = 0;
           while (vm.getVideoDisplay().getFrameSequenceNumber() == startFrame &&
-                 elapsedMicroseconds < 50000) {
+                 elapsedMicroseconds < 50000 && !vm.getDemoPlaybackBoundary()) {
             vm.run(2000);
             elapsedMicroseconds += 2000;
           }
@@ -1339,6 +1392,7 @@ namespace Ep128Emu {
         curTime = speedTimer.getRealTime();
         nxtTime = curTime;
       }
+
     }
     catch (Exception& e) {
       mutex_.lock();
@@ -1353,6 +1407,15 @@ namespace Ep128Emu {
       this->cleanup();
       return false;
     }
+    if (vm.getDemoPlaybackBoundary()) {
+      mutex_.lock();
+      pauseFlag = true;
+      frameAdvanceRequests = rewindFrameRequests = 0;
+      rewindJumpRequest = 0;
+      rewindInputReconcilePending = true;
+      mutex_.unlock();
+      vm.acknowledgeDemoPlaybackBoundary();
+    }
     {
       // Only a completed host-visible frame can be published to rewind.
       // Do not touch host IMG paths during the intervening 2 ms quanta.
@@ -1360,25 +1423,7 @@ namespace Ep128Emu {
           vm.getVideoDisplay().getFrameSequenceNumber();
       if (frameSequence != rewindLastFrameSequence) {
         rewindLastFrameSequence = frameSequence;
-        if (rewindCaptureEnabled || !rewindCurrentState.empty() ||
-            !rewindHistory.empty() || !rewindForwardHistory.empty()) {
-          const uint64_t hostIOEpoch = vm.getRewindHostIOEpoch();
-          const bool mediaSafe = vm.getIsRewindRestoreSupported();
-          rewindBlockedReason = (mediaSafe ? 0U
-                                      : rewindStatusBlockedReason_(vm));
-          if (hostIOEpoch != rewindLastHostIOEpoch || !mediaSafe ||
-              vm.getIsRecordingDemo() || vm.getIsPlayingDemo()) {
-            if (!rewindCurrentState.empty() || !rewindHistory.empty() ||
-                !rewindForwardHistory.empty())
-              rewindClearHistory_();
-          }
-          rewindLastHostIOEpoch = hostIOEpoch;
-        }
-        // With capture disabled and no history, the HUD already reports
-        // disabled/speed-limited. Do not query disk identity just for a
-        // hidden status reason on every emulated frame. The transition
-        // above clears history and refreshes the epoch when re-enabled.
-        rewindCaptureFrame_();
+        rewindPublishedFrame_();
       }
     }
 
@@ -1890,7 +1935,7 @@ namespace Ep128Emu {
   void VMThread::Message_Reset::process()
   {
     vmThread.rewindClearHistory_();
-    vmThread.vm.reset(isColdReset);
+    vmThread.vm.resetForUser(isColdReset);
   }
 
   VMThread::Message_FileIOState::~Message_FileIOState()

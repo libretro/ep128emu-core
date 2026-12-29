@@ -21,11 +21,15 @@
 // distributed without any restrictions.
 
 #include "epimgconv.hpp"
+#include "identity.hpp"
 #include "imgwrite.hpp"
+#include "modern.hpp"
+#include "video.hpp"
 #include "img_cfg.hpp"
 #include "guicolor.hpp"
 
 #include <string>
+#include <cstdlib>
 
 #include <FL/Fl.H>
 #include <FL/Fl_Image.H>
@@ -92,6 +96,19 @@ static int convertColorValue(const char *s, bool isFixBias = false)
   return n;
 }
 
+static int modernInteger(const char *text, int low, int high)
+{
+  char *end = 0; long value = std::strtol(text, &end, 10);
+  if (!text[0] || !end || *end || value < low || value > high)
+    throw Ep128Emu::Exception("Invalid Modern numeric argument");
+  return int(value);
+}
+static int modernChoice(const char *text, const char * const *names)
+{
+  for (int i = 0; names[i]; ++i) if (!std::strcmp(text, names[i])) return i;
+  throw Ep128Emu::Exception("Invalid Modern choice");
+}
+
 static void parseCommandLine(Ep128ImgConv::ImageConvConfig& config,
                              std::string& infileName, std::string& outfileName,
                              bool& printUsageFlag, bool& helpFlag,
@@ -102,6 +119,12 @@ static void parseCommandLine(Ep128ImgConv::ImageConvConfig& config,
   printUsageFlag = false;
   helpFlag = false;
   bool    endOfOptions = false;
+  int requestedMode=-1, requestedOutput=-1;
+  bool legacyRaw=false;
+  bool heightSet=false, blockSet=false, weave=false, keepAttributes=false;
+  bool modernRequested = false, modernOptions = false, bayerOptions = false;
+  double bayerOverride = -1.0;
+  bool oddSet=false, evenSet=false, filterSet=false;
   for (int i = 1; i < argc; i++) {
     const char  *s = argv[i];
     if (s == (char *) 0 || s[0] == '\0')
@@ -118,10 +141,93 @@ static void parseCommandLine(Ep128ImgConv::ImageConvConfig& config,
     if (std::strcmp(s, "--") == 0) {
       endOfOptions = true;
     }
+    else if (std::strcmp(s, "--config") == 0 || std::strcmp(s, "-cfg") == 0) {
+      if (++i >= argc) throw Ep128Emu::Exception("Missing configuration file name");
+      if (!oddSet) config.oddColorErrorScale=0;
+      config.loadState(argv[i], false);
+    }
+    else if (std::strcmp(s, "--modern") == 0) { modernRequested = true; config.modern = true; }
+    else if (std::strcmp(s, "--overwrite") == 0) { modernOptions = true; config.modernOverwrite = true; }
+    else if (!std::strcmp(s,"--bayer-size")) {
+      bayerOptions=modernOptions=true;
+      if (++i>=argc) throw Ep128Emu::Exception("Missing Bayer size (auto, 2, 4, 8)");
+      int n=!std::strcmp(argv[i],"auto") ? 0 : modernInteger(argv[i],0,8);
+      if (n && n!=2 && n!=4 && n!=8)
+        throw Ep128Emu::Exception("Bayer size must be auto, 2, 4 or 8");
+      config.bayerSize=n;
+    }
+    else if (!std::strcmp(s,"--bayer-strength")) {
+      bayerOptions=modernOptions=true;
+      if (++i>=argc) throw Ep128Emu::Exception("Missing Bayer strength (0..1)");
+      char *end=nullptr;
+      double value=std::strtod(argv[i],&end);
+      // Reject non-numeric tokens even with finite-math optimizations.
+      if (end==argv[i] || *end || argv[i][std::strspn(argv[i],"0123456789.+-eE")] ||
+          !(value>=0 && value<=1))
+        throw Ep128Emu::Exception("Bayer strength must be in 0..1");
+      bayerOverride=value;
+    }
+    else if (!std::strcmp(s,"--no-optimize-attributes")) keepAttributes=true;
+    else if (!std::strcmp(s,"--skip-bias-colors")) config.skipBiasColors=true;
+    else if (!std::strcmp(s,"--half-width")) { modernOptions=true; config.halfWidth=true; }
+    else if (!std::strcmp(s,"--half-height")) { modernOptions=true; config.halfHeight=true; }
+    else if (!std::strcmp(s,"--interlace")) { modernOptions=true; weave=true; }
+    else if (!std::strcmp(s,"--block-height")) {
+      if (++i>=argc) throw Ep128Emu::Exception("Missing block height (1..256)");
+      blockSet=modernOptions=true;
+      config.blockHeight=modernInteger(argv[i],1,256);
+    }
+    else if (!std::strcmp(s,"--reserve")) {
+      if (++i>=argc) throw Ep128Emu::Exception("Missing reserved character count");
+      modernOptions=true;
+      config.characterReserve=modernInteger(argv[i],0,64);
+    }
+    else if (!std::strcmp(s,"--char-height")) {
+      if (++i>=argc) throw Ep128Emu::Exception("Missing character height (1..256)");
+      heightSet=modernOptions=true;
+      config.characterHeight=modernInteger(argv[i],1,256);
+    }
+    else if (!std::strcmp(s,"--sfx")) {
+      if (requestedOutput>=0 && requestedOutput!=61)
+        throw Ep128Emu::Exception("Conflicting SFX output format");
+      requestedOutput=61; modernOptions=true; config["outputFormat"]=18;
+    }
+    else if (!std::strcmp(s,"--raw-lpt")) {
+      if (requestedOutput>=0 && requestedOutput!=60)
+        throw Ep128Emu::Exception("Choose either --raw-lpt or -outfmt");
+      requestedOutput=60; modernOptions=true; config["outputFormat"]=17;
+    }
+    else if (std::strcmp(s, "--filter") == 0 || std::strcmp(s, "--fit") == 0 ||
+             std::strcmp(s, "--palette") == 0 || std::strcmp(s, "--palette-every") == 0 ||
+             std::strcmp(s, "--palette-ranges") == 0 || std::strcmp(s, "--palette-auto") == 0 ||
+             std::strcmp(s, "--threads") == 0) {
+      modernOptions = true;
+      if (++i >= argc) throw Ep128Emu::Exception("Missing Modern option argument");
+      if (!std::strcmp(s, "--filter")) {
+        static const char *names[] = {"nearest", "area", "bilinear", "lanczos3", "bilinear-sharp", 0};
+        filterSet=true;
+        config["modernFilter"] = modernChoice(argv[i], names);
+      } else if (!std::strcmp(s, "--fit")) {
+        static const char *names[] = {"fit", "fill", "native", 0};
+        config["modernFit"] = modernChoice(argv[i], names);
+      } else if (!std::strcmp(s, "--palette")) {
+        static const char *names[] = {"global", "line", 0};
+        config["modernPalette"] = modernChoice(argv[i], names);config["modernStep"] = 1;
+      } else if (!std::strcmp(s, "--palette-every")) {
+        config["modernPalette"] = 1;config["modernStep"] = modernInteger(argv[i], 1, 16384);
+      } else if (!std::strcmp(s, "--palette-ranges")) {
+        config["modernPalette"] = 2;config["modernRanges"] = std::string(argv[i]);
+      } else if (!std::strcmp(s, "--palette-auto")) {
+        config["modernPalette"] = 3;config["modernBudget"] = modernInteger(argv[i], 1, 512);
+      } else config["modernWorkers"] = modernInteger(argv[i], 0, 16);
+    }
     else if (std::strcmp(s, "-mode") == 0) {
       if (++i >= argc)
         throw Ep128Emu::Exception("missing argument for '-mode'");
-      config["conversionType"] = int(std::atoi(argv[i]));
+      int mode=modernInteger(argv[i],0,99);
+      if (requestedMode>=0 && requestedMode!=mode)
+        throw Ep128Emu::Exception("Conflicting -mode options. Specify a single mode");
+      requestedMode=mode; config["conversionType"]=mode;
     }
     else if (std::strcmp(s, "-size") == 0) {
       if (++i >= argc)
@@ -146,10 +252,30 @@ static void parseCommandLine(Ep128ImgConv::ImageConvConfig& config,
         throw Ep128Emu::Exception("missing argument for '-quality'");
       config["conversionQuality"] = int(std::atoi(argv[i]));
     }
+    else if (!std::strcmp(s,"--odd-chromaerr")) {
+      if (++i>=argc) throw Ep128Emu::Exception("missing argument for --odd-chromaerr");
+      char *end=nullptr;
+      double weight=std::strtod(argv[i],&end);
+      if (*end || std::strspn(argv[i],"0123456789.+-eE")!=std::strlen(argv[i]) ||
+          !(weight>=0.05 && weight<=1.0))
+        throw Ep128Emu::Exception("--odd-chromaerr must be between 0.05 and 1");
+      if (oddSet && config.oddColorErrorScale!=weight)
+        throw Ep128Emu::Exception("Conflicting --odd-chromaerr values");
+      config.oddColorErrorScale=weight;
+      oddSet=true;
+    }
     else if (std::strcmp(s, "-chromaerr") == 0) {
       if (++i >= argc)
         throw Ep128Emu::Exception("missing argument for '-chromaerr'");
-      config["colorErrorScale"] = std::atof(argv[i]);
+      char *end=nullptr;
+      double weight=std::strtod(argv[i],&end);
+      if (end==argv[i] || *end ||
+          std::strspn(argv[i],"0123456789.+-eE")!=std::strlen(argv[i]))
+        throw Ep128Emu::Exception("Invalid -chromaerr value");
+      if (evenSet && config.colorErrorScale!=weight)
+        throw Ep128Emu::Exception("Conflicting -chromaerr values");
+      config["colorErrorScale"] = weight;
+      evenSet=true;
     }
     else if (std::strcmp(s, "-dither") == 0) {
       if (++i >= argc)
@@ -219,11 +345,16 @@ static void parseCommandLine(Ep128ImgConv::ImageConvConfig& config,
     else if (std::strcmp(s, "-outfmt") == 0) {
       if (++i >= argc)
         throw Ep128Emu::Exception("missing argument for '-outfmt'");
-      config.setOutputFormat(int(std::atoi(argv[i])));
+      int fmt=modernInteger(argv[i],0,61);
+      if (fmt==61) modernOptions=true;
+      if (requestedOutput>=0 && requestedOutput!=fmt)
+        throw Ep128Emu::Exception("Conflicting output formats. Specify a single output");
+      requestedOutput=fmt; config.setOutputFormat(fmt);
     }
     else if (std::strcmp(s, "-raw") == 0) {
       if (++i >= argc)
         throw Ep128Emu::Exception("missing argument for '-raw'");
+      legacyRaw=true;
       config.setOutputFormat(int(bool(std::atoi(argv[i]))));
     }
     else if (std::strcmp(s, "-nocompress") == 0) {
@@ -247,12 +378,82 @@ static void parseCommandLine(Ep128ImgConv::ImageConvConfig& config,
       throw Ep128Emu::Exception("invalid command line option");
     }
   }
+  if (!infileName.empty() || !outfileName.empty()) {
+    bool modernPreset = config.modern;
+    config.modern = modernRequested;
+    if (modernPreset && !modernRequested)
+      throw Ep128Emu::Exception("Configuration requests Modern conversion; pass --modern explicitly");
+  }
+  else if (modernRequested) config.modern = true;
+  if (legacyRaw && requestedOutput==61)
+    throw Ep128Emu::Exception("Choose either Enterprise SFX or -raw");
+  if (filterSet && config.modern && config.modernFilter>0 &&
+      (config.modernFit<0 ? config.scaleMode : config.modernFit)==2)
+    std::fprintf(stderr,"Warning: ignoring --filter in native 1:1 mode\n");
+  if (modernOptions && !config.modern)
+    throw Ep128Emu::Exception("Modern options require --modern");
+  Ep128ImgConv::VideoMode v(config.conversionType);
+  if (!v.valid() || (v.family && !config.modern))
+    throw Ep128Emu::Exception("Invalid mode. Use 0..19 or select a Modern mode "
+                              "with --modern. See --help for the mode table.");
+  if (keepAttributes) {
+    if (config.modern && config.outputFormat==18 && v.base==6)
+      config.optimizeAttributes=false;
+    else std::fprintf(stderr,"Warning: ignoring --no-optimize-attributes outside Modern EP ATTR SFX\n");
+  }
+  if (config.skipBiasColors && (!config.modern || !v.canSkipBias())) {
+    std::fprintf(stderr,"Warning: ignoring --skip-bias-colors outside Modern EP 16-colour Pixel/Character modes\n");
+    config.skipBiasColors=false;
+  }
+  if (config.modern) {
+    if (!v.pixel && (config.halfWidth || config.halfHeight)) {
+      std::fprintf(stderr,"Warning: ignoring half resolution outside EP PIXEL mode %d\n",v.id);
+      config.halfWidth=config.halfHeight=false;
+    }
+    if (blockSet && v.base==6 && !v.block && config.blockHeight>1) {
+      config.conversionType+=20;
+      v=Ep128ImgConv::VideoMode(config.conversionType);
+    }
+    if (blockSet && !v.block && v.base!=6)
+      std::fprintf(stderr,"Warning: ignoring --block-height outside attribute modes\n");
+    if (config.characterReserve && !v.ch) {
+      std::fprintf(stderr,"Warning: ignoring --reserve outside character mode\n");
+      config.characterReserve=0;
+    } else if (config.characterReserve>v.reserveLimit()) {
+      std::fprintf(stderr,"Warning: limiting --reserve to %d for CH%d\n",v.reserveLimit(),v.count);
+      config.characterReserve=v.reserveLimit();
+    }
+    if (heightSet && !v.ch)
+      std::fprintf(stderr,"Warning: ignoring --char-height outside character mode\n");
+    if (weave && !v.fields) config.conversionType+=10;
+    if (requestedOutput==7 || requestedOutput==8 || requestedOutput==9 ||
+        requestedOutput==10 || requestedOutput==20 || requestedOutput==30 || requestedOutput==40)
+      throw Ep128Emu::Exception("Unknown Modern output format");
+    if (config.outputFormat==18 && config.noCompress)
+      std::fprintf(stderr,"Warning: ignoring -nocompress for Enterprise SFX program\n");
+    if (v.tvc && requestedOutput<0 && config.outputFormat==0) config.outputFormat=11;
+    if (v.tvc && config.modernPalette>0) {
+      std::fprintf(stderr,"Warning: TVC uses a single palette, ignoring bands\n");
+      config.modernPalette=0;
+    }
+    if (bayerOverride>=0 && config.ditherType==4 && v.base!=6 && !v.block)
+      config["ditherDiffusion"]=bayerOverride;
+    if (bayerOptions && config.ditherType!=4 && !infileName.empty())
+      std::fprintf(stderr,"Warning: ignoring Bayer settings without -dither 4\n");
+    if ((v.base==6 || v.block) && config.ditherType>=4) {
+      std::fprintf(stderr,"Warning: ignoring ordered dithering in attribute mode\n");
+      config.ditherType=0;
+    }
+  }
+  if (oddSet && !Ep128ImgConv::VideoMode(config.conversionType).fieldScales(config)) {
+    std::fprintf(stderr,"Warning: ignoring --odd-chromaerr outside Modern interlaced EP Pixel 2/4/16 and ATTR 8x1\n");
+    config.oddColorErrorScale=0;
+  }
 }
 
-int main(int argc, char **argv)
+static int runConverter(int argc, char **argv, bool& helpFlag)
 {
   bool    printUsageFlag = false;
-  bool    helpFlag = false;
   try {
     Fl::lock();
     fl_register_images();
@@ -271,12 +472,16 @@ int main(int argc, char **argv)
       config.resetDefaultSettings();
       try {
         // load configuration
-        Ep128Emu::File  f("epimgcfg.dat", true);
+        Ep128Emu::File  f(EPIMGCONV_CFG_FILENAME, true);
         config.registerChunkType(f);
         f.processAllChunks();
       }
       catch (...) {
       }
+      // Start the interactive session unlocked. Explicit presets and
+      // command-line settings below still take precedence.
+      if (config.oddColorErrorScale<0.05)
+        config.oddColorErrorScale=config.colorErrorScale;
       parseCommandLine(config, infileName, outfileName,
                        printUsageFlag, helpFlag, argc, argv);
       config.clearConfigurationChangeFlag();
@@ -287,7 +492,7 @@ int main(int argc, char **argv)
         // save configuration
         Ep128Emu::File  f;
         config.saveState(f);
-        f.writeFile("epimgcfg.dat", true);
+        f.writeFile(EPIMGCONV_CFG_FILENAME, true);
       }
       catch (...) {
       }
@@ -302,8 +507,19 @@ int main(int argc, char **argv)
         Ep128ImgConv::convertImage(infileName.c_str(), config);
     if (imgData) {
       try {
-        writeConvertedImageFile(outfileName.c_str(), *imgData,
-                                config.getOutputFormat(), config.noCompress);
+        if (config.getOutputFormat() == 60) {
+          const auto files = makeModernBundle(outfileName.c_str(), *imgData);
+          writeModernFiles(files, std::vector<bool>(files.size(), config.modernOverwrite));
+          for (const auto &unused : unusedModernFiles(files))
+            std::fprintf(stderr, "Unused companion left unchanged: %s\n", unused.c_str());
+          for (const auto& file : files)
+            std::fprintf(stderr, "Saved %s (%lu bytes)\n", file.path.c_str(),
+                         static_cast<unsigned long>(file.data.size()));
+        }
+        else
+          writeConvertedImageFile(outfileName.c_str(), *imgData,
+                                  config.getOutputFormat(), config.noCompress,
+                                  nullptr,nullptr,nullptr,nullptr,config.optimizeAttributes);
       }
       catch (...) {
         delete imgData;
@@ -318,19 +534,72 @@ int main(int argc, char **argv)
       std::fprintf(stderr, "Usage: %s [OPTIONS...] <infile> <outfile>\n",
                            argv[0]);
       std::fprintf(stderr, "Options:\n");
+      std::fprintf(stderr, "    --config FILE       load the same ASCII .cfg file as the GUI\n"
+                           "    --modern            enable Modern conversion (default: Classic)\n"
+        "\n"
+        "    -mode <N>           select video mode (default 2)\n"
+        "        Classic and Modern\n"
+        "          0, 1, 5   EP Pixel with 2, 4 or 256 colors\n"
+        "          2, 3, 4   EP Pixel with 16 colors (16 A, B or C)\n"
+        "                    Modern A pre-dithers. C tries more palettes than B.\n"
+        "          6         EP Attribute, one color pair per 8x1 pixels\n"
+        "          7, 8, 9   TVC Pixel with 2, 4 or 16 colors\n"
+        "\n"
+        "        Block modes (--modern) use one color pair per 8xN pixels\n"
+        "          26        EP Attribute, e.g. 8x8 for Spectrum-style blocks\n"
+        "          28        TVC 4-color bitmap with the same block limit\n"
+        "          29        TVC 16-color bitmap with the same limit (even width)\n"
+        "\n"
+        "        EP character modes (--modern). Read the column for your font size.\n"
+        "          CH64  CH128  CH256  Pixels wide   Color selection per cell\n"
+        "           40     60     80        8        2\n"
+        "           41     61     81        4        4 (native)\n"
+        "           42     62     82        8        2x2, one of two color pairs\n"
+        "           43     63     83        8        4x2, one of four color pairs\n"
+        "           45     65     85        4        2x4, one of two groups of four\n"
+        "           44     64     84        2        16\n"
+        "        New EP modes support program, --sfx and --raw-lpt. TVC uses KEP.\n"
+        "\n"
+        "        For interlace, add 10 to any code above (e.g. 65 becomes 75)\n"
+        "        or use --interlace with --modern. In -size W H, H is per field.\n"
+        "\n"
+        "    Modern options (require --modern)\n"
+        "    --block-height N    block height in pixels (1..256, default 8)\n"
+        "                        N > 1 also switches 6/16 to 26/36\n"
+        "    --char-height N     character height in pixels (1..256, default 9)\n"
+        "        The full image height must fit whole blocks or characters.\n"
+        "        Example for CH128, 2x4 colors, 9 rows per character\n"
+        "          --modern -mode 65 -size 40 180 --char-height 9\n"
+        "    --half-width        halve horizontal resolution in EP Pixel modes (LPIXEL)\n"
+        "    --half-height       halve vertical resolution by repeating EP Pixel lines\n"
+        "    --interlace         enable two fields for the selected mode\n"
+        "    --bayer-size auto|2|4|8   Bayer matrix for -dither 4 (default auto)\n"
+        "    --bayer-strength 0..1     override the strength in -dither 4 <strength>\n"
+        "    --odd-chromaerr 0.05..1   odd field weight for interlaced EP Pixel\n"
+        "                              (2/4/16 colors) and EP Attribute 8x1\n"
+        "    --reserve N         leave N slots free (max 16/32/64 for CH64/128/256)\n"
+        "    --skip-bias-colors   use indices 0..7 in EP 16-colour Pixel/Character modes\n"
+        "    --filter nearest|area|bilinear|lanczos3|bilinear-sharp\n"
+                           "    --fit fit|fill|native\n"
+                           "    --palette global|line | --palette-every N\n"
+                           "    --palette-ranges \"1-96:0;97-288:1\" (1-based, step 0: entire band)\n"
+                           "    --palette-auto N    suggest at most N bands; reports ranges\n"
+                           "    --threads N         palette workers, 0: bounded automatic\n"
+                           "    --sfx               self-extracting Enterprise .com (-outfmt 61, Modern)\n"
+                           "    --no-optimize-attributes  preserve original ATTR bytes in SFX\n"
+                           "    --raw-lpt           save .bin/.lpt and optional .atr/.fnt/.fxb\n"
+                           "    --overwrite         permit replacement of the Modern output group\n"
+                           "\n    General options\n");
       std::fprintf(stderr, "    -h | -help | --help\n");
       std::fprintf(stderr, "        print this message\n");
       std::fprintf(stderr, "    --\n");
       std::fprintf(stderr, "        interpret all remaining arguments as file "
                            "names\n");
-      std::fprintf(stderr, "    -mode <N>           (0 to 9, or 10 to 19 for "
-                           "interlace; default: 2)\n");
-      std::fprintf(stderr, "        select video mode\n");
       std::fprintf(stderr, "    -palres <N>         (0 or 1, default: 1)\n");
       std::fprintf(stderr, "        set palette resolution (0: fixed for the "
                            "whole image, 1: palette\n"
                            "        can be set independently for each line)\n");
-      std::fprintf(stderr, "    -outfmt <N>         (0 to 6 or 11 to 59; "
+      std::fprintf(stderr, "    -outfmt <N>         (0 to 6 or 11 to 61; "
                            "default: 0)\n");
       std::fprintf(stderr, "        write output as program (0) or image data "
                            "file:\n"
@@ -344,7 +613,9 @@ int main(int argc, char **argv)
                            "N/10 and compression\n"
                            "                   level N%%10\n"
                            "            50-59: TVC KEP format (50: "
-                           "uncompressed, 55: RLE)\n");
+                           "uncompressed, 55: RLE)\n"
+                           "            60: Modern raw image + LPT\n"
+                           "            61: Modern Enterprise SFX program\n");
       std::fprintf(stderr, "    -raw <N>            (0 or 1, default: 0)\n");
       std::fprintf(stderr, "        same as -outfmt, but allows uncompressed "
                            "IVIEW format only\n");
@@ -410,3 +681,20 @@ int main(int argc, char **argv)
   return 0;
 }
 
+int main(int argc, char **argv)
+{
+  bool helpFlag = false;
+  const int status = runConverter(argc, argv, helpFlag);
+#ifdef _WIN32
+  // MinGW can hang during static destruction even after printing help.
+  // Conversion objects have unwound. Keep normal shutdown for the GUI.
+#  ifndef DISABLE_OPENGL_DISPLAY
+  if (!helpFlag)
+    return status;
+#  endif
+  std::fflush(nullptr);
+  std::_Exit(status);
+#else
+  return status;
+#endif
+}

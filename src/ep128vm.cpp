@@ -323,16 +323,53 @@ namespace Ep128 {
           (n = vm.readMemory(uint16_t(R.PC.W.l + 3), true)) < 0x10)) {
       return;
     }
-    // Restoring FILE: as the default device may enable host file I/O.
-    // End the recording before returning the actual device selection.
-    // The existing deferred finalizer writes the demo stream outside this trap.
-    if (n == 0x0E && vm.fileIOEnabled && defaultDeviceIsFILE &&
-        vm.isRecordingDemo && !vm.isPlayingDemo)
-      vm.stopDemoRecording(false);
+    // Handle device queries below the series guard. Ordinary recordings
+    // end at the last replayable tick before the guest sees host state.
     if (vm.rewindRenderMode && vm.fileIOEnabled &&
         !vm.isRecordingDemo && !vm.isPlayingDemo) {
       throw Ep128Emu::Exception(
           "Rewind reconstruction encountered host FILE: I/O; history discarded");
+    }
+    // These are pure FILE: driver queries, not external I/O. Playback uses
+    // the recorded answer without changing the user's host configuration.
+    if (vm.demoPartMode && (vm.isRecordingDemo || vm.isPlayingDemo) &&
+        n >= 0x0E) {
+      if (vm.isPlayingDemo) {
+        if (n == 0x0E) R.AF.B.h = uint8_t(vm.demoPartDefaultFILE);
+        else if (vm.demoPartFileIOEnabled) vm.demoPartDefaultFILE = bool(R.AF.B.h);
+      }
+      else if (vm.fileIOEnabled) {
+        if (n == 0x0E) R.AF.B.h = uint8_t(defaultDeviceIsFILE);
+        else defaultDeviceIsFILE = bool(R.AF.B.h);
+      }
+      else if (n == 0x0E) R.AF.B.h = 0;
+      return;
+    }
+    if (n >= 0x01 && n <= 0x0C) {
+      if (vm.seriesRecording && vm.isRecordingDemo && vm.fileIOEnabled)
+        vm.finishSeriesPart(true);  // commit before any host side effect
+      if (vm.demoPartEnded) {
+        R.AF.B.h = uint8_t(n <= 0x0B ? 0xE7 : 0);
+        return; // an in-flight ED FE must never reach the host after EOF
+      }
+      if (vm.demoPartMode && vm.isPlayingDemo && vm.demoPartFileIOEnabled) {
+        vm.seriesPlayback = false;
+        vm.demoPartEnded = true;
+        vm.seriesInternal = true;
+        vm.stopDemoPlayback();
+        vm.seriesInternal = false;
+        throw Ep128Emu::Exception("Unexpected FILE: operation inside demo part");
+      }
+    }
+    // Finish ordinary capture before a FILE: call needs real host state.
+    // Playback keeps the original guard for existing demo files.
+    if (vm.fileIOEnabled && vm.isRecordingDemo &&
+        ((n >= 0x01 && n <= 0x0C) ||
+         (n == 0x0E && defaultDeviceIsFILE) ||
+         (n == 0x0F && bool(R.AF.B.h) != defaultDeviceIsFILE))) {
+      // Legacy EOF is consumed on the next NICK tick, before this host call.
+      if (vm.demoTimeCnt) --vm.demoTimeCnt;
+      vm.stopDemoRecording(true);
     }
     if ((!vm.fileIOEnabled) | vm.isRecordingDemo | vm.isPlayingDemo) {
       // file I/O is disabled while recording or playing demo
@@ -758,19 +795,29 @@ namespace Ep128 {
 
   void Ep128VM::stopDemoPlayback()
   {
+    if (!seriesInternal && (seriesRecording || seriesPlayback ||
+                            demoPartMode || demoPartEnded)) {
+      stopDemo();
+      return;
+    }
     if (isPlayingDemo) {
       isPlayingDemo = false;
       setCallback(&demoPlayCallback, this, false);
       demoTimeCnt = 0U;
       demoBuffer.clear();
-      // clear keyboard state at end of playback
-      for (int i = 0; i < 128; i++)
-        dave.setKeyboardState(i, 0);
+      // A part boundary preserves input until the next snapshot or resume.
+      if (!demoPartMode)
+        for (int i = 0; i < 128; i++)
+          dave.setKeyboardState(i, 0);
     }
   }
 
   void Ep128VM::stopDemoRecording(bool writeFile_)
   {
+    if (!seriesInternal && (seriesRecording || seriesPlayback)) {
+      stopDemo();
+      return;
+    }
     demoRecordPendingFile = (Ep128Emu::File *) 0;
     isRecordingDemo = false;
     setCallback(&demoRecordCallback, this, false);
@@ -871,6 +918,7 @@ namespace Ep128 {
 
   EP128EMU_REGPARM1 void Ep128VM::runDevices()
   {
+    if (EP128EMU_UNLIKELY(demoPartEnded)) return;
     do {
       nick.runOneSlot();
       nickCyclesRemainingH--;
@@ -878,8 +926,12 @@ namespace Ep128 {
       while (p) {
         Ep128VMCallback *nxt = p->nxt;
         p->func(p->userData);
+        if (demoPartEnded)
+          break;
         p = nxt;
       }
+      if (demoPartEnded)
+        break; // finish this CPU instruction without further device work
       daveCyclesRemaining += daveCyclesPerNickCycle;
       if (daveCyclesRemaining >= 0L) {
         do {
@@ -985,7 +1037,7 @@ namespace Ep128 {
                             bool diskReadOnly)
   {
     if (isRecordingDemo || isPlayingDemo || demoRecordPendingFile ||
-        rewindRestoreMode || rewindRenderMode)
+        seriesRecording || seriesPlayback || rewindRestoreMode || rewindRenderMode)
       throw Ep128Emu::Exception("CBM-MFT cannot be enabled during demo or rewind");
     if (cbmIEC)
       throw Ep128Emu::Exception("CBM-MFT already enabled");
@@ -1000,7 +1052,7 @@ namespace Ep128 {
   void Ep128VM::enableCbmMFTConfigured(const CbmMFTDriveConfig* drives,bool eoiCompatibility,bool printer)
   {
     if (isRecordingDemo || isPlayingDemo || demoRecordPendingFile ||
-        rewindRestoreMode || rewindRenderMode)
+        seriesRecording || seriesPlayback || rewindRestoreMode || rewindRenderMode)
       throw Ep128Emu::Exception("CBM-MFT cannot be enabled during demo or rewind");
     if (cbmIEC) throw Ep128Emu::Exception("CBM-MFT already enabled");
     std::unique_ptr<CbmIEC> candidate(new CbmIEC(unsigned(nickFrequency)));
@@ -1017,7 +1069,7 @@ namespace Ep128 {
   void Ep128VM::enableCbmMFTBus(bool eoiCompatibility)
   {
     if (isRecordingDemo || isPlayingDemo || demoRecordPendingFile ||
-        rewindRestoreMode || rewindRenderMode)
+        seriesRecording || seriesPlayback || rewindRestoreMode || rewindRenderMode)
       throw Ep128Emu::Exception("CBM-MFT cannot be enabled during demo or rewind");
     if (cbmIEC) throw Ep128Emu::Exception("CBM-MFT already enabled");
     activateCbmMFT(std::unique_ptr<CbmIEC>(new CbmIEC(unsigned(nickFrequency))),eoiCompatibility);
@@ -1938,9 +1990,21 @@ namespace Ep128 {
 #endif
 
 #ifdef ENABLE_A02_2DFX
+  void Ep128VM::setA02Model122(bool newer)
+  {
+    if (isRecordingDemo || isPlayingDemo || seriesRecording || seriesPlayback ||
+        demoRecordPendingFile)
+      throw Ep128Emu::Exception("cannot switch 2DFX model while recording or playing a demo");
+    if (a02Device.newer() == newer) return;
+    a02Device.setNewer(newer);
+    ++rewindHostIOEpoch;
+    a02UpdateIRQ();
+  }
+
   void Ep128VM::setA02Enabled(bool enabled)
   {
-    if (isRecordingDemo || isPlayingDemo)
+    if (isRecordingDemo || isPlayingDemo || seriesRecording || seriesPlayback ||
+        demoRecordPendingFile)
       throw Ep128Emu::Exception("cannot switch 2DFX while recording or playing a demo");
     if (a02Device.enabled() == enabled)
       return;
@@ -2312,6 +2376,14 @@ namespace Ep128 {
           evtData[i & 3] = vm.demoBuffer.readByte();
         switch (evtType) {
         case 0x00:
+          if (vm.demoPartMode) {
+            vm.demoPartEnded = true;
+            vm.setCallback(&demoPlayCallback, &vm, false);
+            vm.demoTimeCnt = 0;
+            vm.demoBuffer.clear();
+            // Keep the playback I/O guards until the CPU instruction completes.
+            return;
+          }
           vm.stopDemoPlayback();
           break;
         case 0x01:
@@ -2328,9 +2400,19 @@ namespace Ep128 {
           vm.isPlayingDemo = true;
           break;
         }
-        vm.demoTimeCnt = vm.demoBuffer.readUIntVLen();
+        if (vm.isPlayingDemo)
+          vm.demoTimeCnt = vm.demoBuffer.readUIntVLen();
       }
       catch (...) {
+        if (vm.demoPartMode) {
+          vm.demoPartEnded = true;
+          vm.seriesPlayback = false;
+          const bool internal = vm.seriesInternal;
+          vm.seriesInternal = true;
+          vm.stopDemoPlayback();
+          vm.seriesInternal = internal;
+          throw;
+        }
         vm.stopDemoPlayback();
       }
       if (!vm.isPlayingDemo) {
@@ -2347,6 +2429,8 @@ namespace Ep128 {
   {
     Ep128VM&  vm = *(reinterpret_cast<Ep128VM *>(userData));
     vm.demoTimeCnt++;
+    if (vm.seriesRecording)
+      ++vm.seriesPartTicks;
   }
 
   void Ep128VM::videoCaptureCallback(void *userData)
@@ -2634,6 +2718,12 @@ namespace Ep128 {
       externalDACOutput(0U),
       demoFile((Ep128Emu::File *) 0),
       demoRecordPendingFile((Ep128Emu::File *) 0),
+      seriesRecording(false), seriesPlayback(false), seriesInternal(false),
+      seriesOverwrite(false), seriesReplacePending(false),
+      demoPartMode(false), demoPartEnded(false), demoPartDefaultFILE(false),
+      demoPartFileIOEnabled(false),
+      seriesPlayIndex(0), seriesPartNumber(0),
+      seriesStartFrame(0), seriesPartTicks(0),
       demoBuffer(),
       isRecordingDemo(false),
       isPlayingDemo(false),
@@ -2809,6 +2899,9 @@ namespace Ep128 {
   {
     if (cbmIEC && cbmIEC->diskWritebackFailed())
       throw Ep128Emu::Exception("CBM-MFT: D64 write/sync failed; restore access and retry");
+    serviceDemoSeries();
+    if (demoPartEnded)
+      return; // the caller must acknowledge the boundary before guest I/O
     // Start only between VM slices, outside the Z80 FILE: trap.
     if (!rewindRestoreMode && !rewindRenderMode &&
         demoRecordPendingFile && !z80.hasOpenFiles()) {
@@ -2870,8 +2963,10 @@ namespace Ep128 {
       while (p) {
         Ep128VMCallback *nxt = p->nxt;
         p->func(p->userData);
+        if (demoPartEnded) break;
         p = nxt;
       }
+      if (demoPartEnded) break;
       daveCyclesRemaining += daveCyclesPerNickCycle;
       if (daveCyclesRemaining >= 0L) {
         do {
@@ -2883,8 +2978,11 @@ namespace Ep128 {
         } while (EP128EMU_UNLIKELY(daveCyclesRemaining >= 0L));
       }
       cpuCyclesRemaining += cpuCyclesPerNickCycle;
-      while (cpuCyclesRemaining >= 0L)
+      while (cpuCyclesRemaining >= 0L) {
         z80.executeInstruction();
+        if (demoPartEnded) break;
+      }
+      if (demoPartEnded) break;
       nick.runOneSlot();
     } while (EP128EMU_EXPECT(--nickCyclesRemainingH > 0));
     // Retire only at a safe slice boundary, never within traversal
@@ -2898,6 +2996,7 @@ namespace Ep128 {
       advanceCbmQuickLoad(microseconds);
     if (cbmNativeSelectUnit)
       advanceCbmNativeSelect(microseconds);
+    serviceDemoSeries();
   }
 
   void Ep128VM::reset(bool isColdReset)
@@ -3407,7 +3506,7 @@ namespace Ep128 {
   {
     if (cbmQuickLoadUsingTape) cancelCbmMFTQuickLoad();
     ++rewindHostIOEpoch;  // new host tape/cursor invalidates past and future
-    Ep128Emu::VirtualMachine::setTapeFileName(fileName);
+    Ep128Emu::VirtualMachine::setTapeFileName(fileName, 1, true);
     tapeQuietRelaySound.clear();
     cancelPendingTapeRelayRelease();
     setTapeMotorState(bool(remoteControlState));

@@ -28,6 +28,7 @@
 #include "memory.hpp"
 #include "nick.hpp"
 
+#include <algorithm>
 #include <GL/gl.h>
 #include <GL/glext.h>
 
@@ -170,14 +171,15 @@ namespace {
   static const char *crtShaderSource =
     "#version 110\n"
     "uniform sampler2D image;\n"
+    "uniform float texWidth, texHeight;\n"
     "uniform float chromaStep, transition, softness, lineStrength, footprint, gammaInv;\n"
     "vec3 sampleRGB(vec2 p) {\n"
-    "  float x = p.x * 1024.0 - 0.5;\n"
-    "  float lo = (floor(x) + 0.5) / 1024.0;\n"
+    "  float x = p.x * texWidth - 0.5;\n"
+    "  float lo = (floor(x) + 0.5) / texWidth;\n"
     "  float t = smoothstep(0.5 - transition, 0.5 + transition, fract(x));\n"
-    "  float y = mix((floor(p.y * 16.0) + 0.5) / 16.0, p.y, softness);\n"
+    "  float y = mix((floor(p.y * texHeight) + 0.5) / texHeight, p.y, softness);\n"
     "  return mix(texture2D(image, vec2(lo, y)).rgb,\n"
-    "             texture2D(image, vec2(lo + 1.0 / 1024.0, y)).rgb, t);\n"
+    "             texture2D(image, vec2(lo + 1.0 / texWidth, y)).rgb, t);\n"
     "}\n"
     "vec3 toYUV(vec3 c) {\n"
     "  float y = dot(c, vec3(0.299, 0.587, 0.114));\n"
@@ -199,8 +201,8 @@ namespace {
     "  if (footprint < 1.0)\n"
     "    aa = sin(3.141592654 * footprint) / max(3.141592654 * footprint, 0.000001);\n"
     "  float beam = 1.0 - lineStrength * 0.5\n"
-    "      - lineStrength * 0.5 * aa * cos(6.283185307 * (p.y * 16.0 - 1.0));\n"
-    "  gl_FragColor = vec4(pow(clamp(rgb, 0.0, 1.0), vec3(gammaInv)) * beam, 1.0);\n"
+    "      - lineStrength * 0.5 * aa * cos(6.283185307 * (p.y * texHeight - 1.0));\n"
+    "  gl_FragColor = vec4(pow(clamp(rgb, 0.0, 1.0), vec3(gammaInv)) * beam, gl_Color.a);\n"
     "}\n"
     ;
 }
@@ -409,7 +411,8 @@ void Ep128ImgConvGUI_Nick::loadImage(const Ep128ImgConv::ImageData& imgData,
   // set display parameters depending on the machine (Enterprise or TVC)
   Ep128Emu::VideoDisplay::DisplayParameters dp;
   dp.displayQuality = (isTVC ? 4 : 3);
-  dp.bufferingMode = 1;
+  // TVC uses the emulator renderer. Resample live fields to the monitor.
+  dp.bufferingMode = (isTVC && (interlaceFlags & 0x10) ? 2 : 1);
   dp.indexToRGBFunc = &Ep128::Nick::convertPixelToRGB;
   if (isTVC) {
     dp.blueGamma = 0.724542f;
@@ -439,7 +442,7 @@ Ep128ImgConvGUI_Display::Ep128ImgConvGUI_Display(Ep128ImgConvGUI& gui_,
     panX(0.0), panY(0.0), dragX(0), dragY(0), dragging(false),
     crtProgram(0), crtTexture(0), crtContext(0), crtFailed(false),
     crtTimeoutActive(false), crtRefreshRate(60.0), crtNextRefresh(0.0),
-    crtField(0), crtHeldFrames(0), crtFieldDivisor(1), crtSavedInterval(-1),
+    crtField(0), crtSavedInterval(-1), crtFraction(0.0),
     crtSwapContext(0), crtMonitor(0), crtSwapSynchronized(false)
 {
 }
@@ -449,6 +452,7 @@ Ep128ImgConvGUI_Display::~Ep128ImgConvGUI_Display()
   Fl::remove_timeout(&crtTimeout, this);
   if (context() && context() == crtContext && (crtProgram || crtTexture)) {
     make_current();
+    glDeleteTextures(2, fieldTextures);
     if (crtProgram) crtGLDeleteProgram(GLuint(crtProgram));
     if (crtTexture) {
       GLuint texture = GLuint(crtTexture);
@@ -459,17 +463,19 @@ Ep128ImgConvGUI_Display::~Ep128ImgConvGUI_Display()
 
 void Ep128ImgConvGUI_Display::resetView()
 {
+  invalidateFields();
   panX = panY = 0.0;
   dragging = false;
   crtTimer.reset();
   redraw();
 }
 
+static const double zoomScale[6] = { 0.0, 1.0, 1.5, 2.0, 3.0, 4.0 };
+
 void Ep128ImgConvGUI_Display::getViewGeometry(
     double& scale, double& left, double& top, double& width, double& height)
 {
-  bool converted = gui.previewEnabled && !gui.busyFlag && gui.imageData
-      && (gui.config.conversionType % 10) < 7;
+  bool converted = gui.useBitmapPreview();
   width = double(converted ? gui.imageData->getPixelWidth() : gui.imageFileWidth);
   height = double(converted ? gui.imageData->getPixelHeight() : gui.imageFileHeight);
   if (converted && !gui.memoryPixelAspect) {
@@ -477,14 +483,12 @@ void Ep128ImgConvGUI_Display::getViewGeometry(
     int rows = int((*gui.imageData)[6]) | (int((*gui.imageData)[7]) << 8);
     height = double(rows) * 2.0;
   }
-  static const double zoomScale[6] = { 0.0, 1.0, 1.5, 2.0, 3.0, 4.0 };
   scale = zoomScale[gui.previewZoom];
   if (gui.previewZoom == 0) {
     scale = double(w()) / width;
     if (double(h()) / height < scale)
       scale = double(h()) / height;
-    if (scale > 1.0)
-      scale = 1.0;
+    // Fit fills the viewport, including small character images in memory view.
   }
   width *= scale;
   height *= scale;
@@ -539,10 +543,32 @@ void Ep128ImgConvGUI_Display::setZoom(int level, int anchorX, int anchorY)
 
 int Ep128ImgConvGUI_Display::handle(int event)
 {
+  if (event == FL_HIDE) setPresentationPaused(true);
+  if (event == FL_FOCUS || event == FL_UNFOCUS)
+    return 1;
+  if (event == FL_PUSH && Fl::event_button() == FL_LEFT_MOUSE && !gui.busyFlag) {
+    // Clicking the image leaves text selection focus before Ctrl+C/Ctrl+V.
+    take_focus();
+    if (gui.previewZoom == 0)
+      return 1;
+  }
   bool enabled = !gui.busyFlag && (!gui.previewEnabled
                                  || (gui.config.conversionType % 10) < 7);
   if (event == FL_MOUSEWHEEL && enabled && Fl::event_dy() != 0) {
-    setZoom(gui.previewZoom + (Fl::event_dy() < 0 ? 1 : -1),
+    int next=gui.previewZoom+(Fl::event_dy()<0 ? 1 : -1);
+    if (!gui.previewZoom) {
+      double scale,left,top,width,height;
+      getViewGeometry(scale,left,top,width,height);
+      // Start on the requested side of Fit, even when Fit exceeds 100%.
+      if (next>0) {
+        while (next<=5 && zoomScale[next]<=scale) ++next;
+        if (next>5) return 1;
+      } else {
+        next=5;
+        while (next>0 && zoomScale[next]>=scale) --next;
+      }
+    }
+    setZoom(next,
             Fl::event_x_root() - x_root(), Fl::event_y_root() - y_root());
     return 1;
   }
@@ -576,6 +602,8 @@ bool Ep128ImgConvGUI_Display::initializeCRT()
 {
   if (crtContext != context()) {
     // GL object names belong to their context; old context destruction frees them.
+    fieldTextures[0] = fieldTextures[1] = 0;
+    invalidateFields();
     crtContext = context(); crtProgram = crtTexture = 0; crtFailed = false;
   }
   if (crtProgram)
@@ -622,17 +650,35 @@ bool Ep128ImgConvGUI_Display::initializeCRT()
   return true;
 }
 
-int Ep128ImgConvGUI_Display::chooseFieldDivisor(double hz)
+// The two EP fields are immutable until the next result. Upload directly
+// from alternate RGB rows. Oversized images keep the tiled rendering path.
+bool Ep128ImgConvGUI_Display::cacheFields(const unsigned char *pixels,
+                                         int width, int height)
 {
-  if (!(hz >= 20.0 && hz <= 1000.0)) hz = 60.0;
-  int best = 1;
-  double error = std::fabs(hz - 50.0);
-  // Keep whole refreshes; equal errors prefer the faster field rate.
-  for (int n = 2; double(n) * 30.0 <= hz; n++) {
-    double e = std::fabs(hz / double(n) - 50.0);
-    if (e < error - 1.0e-9) { best = n; error = e; }
+  if (!fieldsDirty) return fieldsCached;
+  fieldsDirty = fieldsCached = false;
+  GLint limit = 0;
+  glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+  if (width > limit || height > limit) return false;
+  if (!fieldTextures[0]) glGenTextures(2, fieldTextures);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, width * 2);
+  bool ok = true;
+  for (int i = 0; i < 2; i++) {
+    glBindTexture(GL_TEXTURE_2D, fieldTextures[i]);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0,
+                 GL_RGB, GL_UNSIGNED_BYTE, pixels + i * width * 3);
+    if (glGetError() != GL_NO_ERROR) ok = false;
   }
-  return best;
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glBindTexture(GL_TEXTURE_2D, GLuint(crtTexture));
+  fieldsCached = ok;
+  return ok;
 }
 
 void Ep128ImgConvGUI_Display::configureCRTPresentation()
@@ -646,10 +692,18 @@ void Ep128ImgConvGUI_Display::configureCRTPresentation()
     crtSwapContext = context();
     crtSavedInterval = swap_interval();
     crtMonitor = 0;
+    crtRefreshCount = 0;
     crtMonitorTimer.reset(2.0);
   }
-  if (monitor != crtMonitor || crtMonitorTimer.getRealTime() >= 1.0) {
+  const double elapsed = crtMonitorTimer.getRealTime();
+  if (monitor != crtMonitor || elapsed >= 1.0) {
+    // When the OS cannot report a rate, measure synchronized swaps over
+    // a full second. Ignore partial intervals on monitor/context changes.
     double hz = 60.0;
+    if (crtSwapSynchronized && monitor == crtMonitor && elapsed >= 1.0 &&
+        crtRefreshCount >= 20.0 * elapsed && crtRefreshCount <= 1000.0 * elapsed)
+      hz = double(crtRefreshCount) / elapsed;
+    crtRefreshCount = 0;
 #ifdef WIN32
     MONITORINFOEXA info;
     std::memset(&info, 0, sizeof(info)); info.cbSize = sizeof(info);
@@ -660,14 +714,11 @@ void Ep128ImgConvGUI_Display::configureCRTPresentation()
         mode.dmDisplayFrequency >= 20 && mode.dmDisplayFrequency <= 1000)
       hz = double(mode.dmDisplayFrequency);
 #endif
-    int divisor = chooseFieldDivisor(hz);
-    if (divisor != crtFieldDivisor || hz != crtRefreshRate) {
-      crtHeldFrames = 0; crtNextRefresh = 0.0;
-    }
-    crtRefreshRate = hz; crtFieldDivisor = divisor;
+    if (hz != crtRefreshRate) crtNextRefresh = 0.0;
+    crtRefreshRate = hz;
     crtMonitor = monitor; crtMonitorTimer.reset();
     // Multi-refresh swap intervals are unreliable on several GL drivers.
-    // Request interval 1, then hold field data for N completed presentations.
+    // Request one swap per refresh and interpolate at each presentation.
     swap_interval(1);
     crtSwapSynchronized = swap_interval() > 0;
   }
@@ -675,17 +726,24 @@ void Ep128ImgConvGUI_Display::configureCRTPresentation()
 
 void Ep128ImgConvGUI_Display::completeCRTPresentation()
 {
-  if (++crtHeldFrames >= crtFieldDivisor) {
-    crtHeldFrames = 0; crtField ^= 1;
-  }
+  // Linear interpolation between successive PAL fields at monitor cadence.
+  // An EP still needs only the two alternating fields, no producer queue.
+  crtRefreshCount++;
+  crtFraction += 50.0 / crtRefreshRate;
+  int advance = int(crtFraction + 1.0e-9);
+  crtField ^= (advance & 1);
+  crtFraction = std::max(0.0, crtFraction - advance);
 }
 
 void Ep128ImgConvGUI_Display::updateCRTTiming()
 {
-  bool animate = gui.useCRTPreview() && ((*gui.imageData)[5] & 0x10);
+  // Keep the last completed field visible while the CPU is converting.
+  // setBusyFlag() requests a redraw on both transitions.
+  bool animate = !editingCharacters && !(gui.busyFlag && gui.config.modern) &&
+                 gui.useCRTPreview() && ((*gui.imageData)[5] & 0x10);
   if (animate && !crtTimeoutActive) {
     crtTimer.reset(); crtNextRefresh = 0.0;
-    crtField = crtHeldFrames = 0;
+    crtField = 0; crtFraction = 0.0;
     crtSwapContext = 0; crtSavedInterval = -1;
     crtTimeoutActive = true;
     Fl::add_timeout(0.001, &crtTimeout, this);
@@ -734,13 +792,48 @@ void Ep128ImgConvGUI_Display::flush()
   }
 }
 
+void Ep128ImgConvGUI_Display::beginTVCPreview()
+{
+  awaitingSync = true;
+  gui.emulationTimer.reset();
+}
+
+void Ep128ImgConvGUI_Display::vsyncStateChange(bool newState, unsigned int slot)
+{
+  if (newState && awaitingSync) {
+    // Loading an LPT replaces the raster mid-field. Accept its first real
+    // VSYNC even if it is too early for the normal free-running decoder.
+    vsyncCnt = EP128EMU_VSYNC_MIN_LINES;
+    syncFrame = getFrameSequenceNumber();
+    awaitingSync = false;
+  }
+  Ep128Emu::OpenGLDisplay::vsyncStateChange(newState, slot);
+}
+
 bool Ep128ImgConvGUI_Display::checkEvents()
 {
+  // FLTK keeps a native window while iconified. With no flush to clear
+  // redrawFlag, requesting another redraw here can keep the event loop busy.
+  if (!visible_r()) {
+    setPresentationPaused(true);
+    gui.emulationTimer.reset();
+    return false;
+  }
   updateCRTTiming();
-  if (gui.previewEnabled && !gui.busyFlag && !gui.useBitmapPreview()) {
+  const bool tvc = gui.useConvertedPreview() && gui.convertedPreviewData.empty();
+  const bool live = tvc && ((*gui.imageData)[5] & 0x10);
+  // Remove the resampler idle callback before returning to an EP/source view.
+  setPresentationPaused(!live);
+  if (tvc) {
+    // Only interlaced TVC previews need the NICK clock after initial sync.
+    // Keep the last complete frame in the renderer for expose and resize.
+    // The first boundary after VSYNC ends the partial field.
+    if (!live && !awaitingSync && getFrameSequenceNumber() - syncFrame >= 2)
+      return haveFramesPending() && Ep128Emu::OpenGLDisplay::checkEvents();
     double  t = gui.emulationTimer.getRealTime();
     gui.emulationTimer.reset();
-    t = (t > 0.0 ? (t < 0.1 ? t : 0.1) : 0.0);
+    // Do not fill the display queue with missed fields after a modal loop.
+    t = (t > 0.0 ? (t < 0.04 ? t : 0.04) : 0.0);
     int     nickSlots = int(t * 889846.02 + 0.5);
     while (nickSlots--)
       gui.nick->runOneSlot();
@@ -759,7 +852,10 @@ bool Ep128ImgConvGUI_Display::checkEvents()
 
 void Ep128ImgConvGUI_Display::draw()
 {
-  if (gui.previewEnabled && !gui.busyFlag && !gui.useBitmapPreview()) {
+  if (gui.useConvertedPreview() && gui.convertedPreviewData.empty()) {
+    // A view change can request a draw without a new video frame.
+    if (!((*gui.imageData)[5] & 0x10))
+      clear_damage(damage() | FL_DAMAGE_EXPOSE);
     Ep128Emu::OpenGLDisplay::draw();
     return;
   }
@@ -788,6 +884,7 @@ void Ep128ImgConvGUI_Display::draw()
                                          : gui.imageFileData;
   double scale, x0, y0, destW, destH;
   getViewGeometry(scale, x0, y0, destW, destH);
+  gui.alignVideoStrip(converted ? int(y0) : 0, converted ? int(destH) : 0);
   glPushAttrib(GL_ALL_ATTRIB_BITS);
   glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
   GLint matrixMode;
@@ -828,13 +925,18 @@ void Ep128ImgConvGUI_Display::draw()
   glPixelTransferf(GL_BLUE_BIAS, 0.0f);
   glPixelTransferf(GL_ALPHA_BIAS, 0.0f);
   GLint savedProgram = 0;
+  const bool cached = crtMode && interlaced && cacheFields(pixels, width, height);
   if (crtMode) {
     glGetIntegerv(GL_CURRENT_PROGRAM, &savedProgram);
     crtGLUseProgram(GLuint(crtProgram));
     crtGLUniform1i(crtGLGetUniformLocation(GLuint(crtProgram), "image"), 0);
+    float texWidth = cached ? float(width) : 1024.0f;
+    crtGLUniform1f(crtGLGetUniformLocation(GLuint(crtProgram), "texWidth"), texWidth);
+    crtGLUniform1f(crtGLGetUniformLocation(GLuint(crtProgram), "texHeight"),
+                   cached ? float(height) : 16.0f);
     double ratio = double(width) / double((*gui.imageData)[8] * 16);
     crtGLUniform1f(crtGLGetUniformLocation(GLuint(crtProgram), "chromaStep"),
-                    float(gui.crtChroma * ratio / 1024.0));
+                    float(gui.crtChroma * ratio / texWidth));
     crtGLUniform1f(crtGLGetUniformLocation(GLuint(crtProgram), "transition"),
                     float(gui.crtSoftness * ratio * 0.6 + 0.00001));
     crtGLUniform1f(crtGLGetUniformLocation(GLuint(crtProgram), "softness"), float(gui.crtSoftness));
@@ -852,59 +954,81 @@ void Ep128ImgConvGUI_Display::draw()
     int py1 = int(std::ceil(clipTop * pixelRatioY));
     glScissor(px0, py0, px1 - px0, py1 - py0);
   }
-  int stepX = crtMode ? 1008 : 1024;
-  int stepY = crtMode ? 14 : 16;
-  // A field texel spans two display rows. At 0.5 line separation, beam
-  // centres are 2*k + parity + 0.5; smaller offsets converge symmetrically.
-  double fieldOffset = (crtMode && interlaced
-      ? (double(field) - 0.5) * scale * 2.0 * gui.crtInterlaceOffset : 0.0);
-  for (int yc = 0; yc < height; yc += stepY) {
-    int tileH = (height - yc < stepY ? height - yc : stepY);
-    for (int xc = 0; xc < width; xc += stepX) {
-      int tileW = (width - xc < stepX ? width - xc : stepX);
-      double left = x0 + double(xc) * destW / double(width);
-      double right = x0 + double(xc + tileW) * destW / double(width);
-      double top = y0 + double(yc) * destH / double(height) + fieldOffset;
-      double bottom = y0 + double(yc + tileH) * destH / double(height) + fieldOffset;
-      if (right <= 0.0 || left >= w() || bottom <= 0.0 || top >= h())
-        continue;
-      int uploadW = tileW + (crtMode ? 16 : 0);
-      int uploadH = tileH + (crtMode ? 2 : 0);
-      for (int y = 0; y < uploadH; y++) {
-        int sy = yc + y - (crtMode ? 1 : 0);
-        if (sy < 0) sy = 0;
-        if (sy >= height) sy = height - 1;
-        for (int x = 0; x < uploadW; x++) {
-          int sx = xc + x - (crtMode ? 8 : 0);
-          if (sx < 0) sx = 0;
-          if (sx >= width) sx = width - 1;
-          // Field data is fetched from its own fixed even/odd row positions.
-          const unsigned char *p = pixels
-              + (size_t(sy) * size_t(rowStride) + size_t(sx)
-                 + size_t(crtMode && interlaced ? field * width : 0)) * 3;
-          uint32_t red = p[0], green = p[1], blue = p[2];
-          if (blendFields) {
-            red = (red + p[width * 3] + 1) >> 1;
-            green = (green + p[width * 3 + 1] + 1) >> 1;
-            blue = (blue + p[width * 3 + 2] + 1) >> 1;
-          }
-          textureBuffer32[y * uploadW + x] = red | (green << 8)
-              | (blue << 16) | 0xFF000000U;
-        }
-      }
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, uploadW, uploadH,
-                     GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, textureSpace);
-      double tx0 = (crtMode ? 8.0 / 1024.0 : 0.0);
-      double ty0 = (crtMode ? 1.0 / 16.0 : 0.0);
-      double tx1 = double(tileW + (crtMode ? 8 : 0)) / 1024.0;
-      double ty1 = double(tileH + (crtMode ? 1 : 0)) / 16.0;
+  auto drawField = [&](int field) {
+    int stepX = crtMode ? 1008 : 1024;
+    int stepY = crtMode ? 14 : 16;
+    // A field texel spans two display rows. At 0.5 line separation, beam
+    // centres are 2*k + parity + 0.5; smaller offsets converge symmetrically.
+    double fieldOffset = (crtMode && interlaced
+        ? (double(field) - 0.5) * scale * 2.0 * gui.crtInterlaceOffset : 0.0);
+    if (cached) {
+      glBindTexture(GL_TEXTURE_2D, fieldTextures[field]);
+      const double top = y0 + fieldOffset;
       glBegin(GL_QUADS);
-      glTexCoord2d(tx0, ty0); glVertex2d(left, top);
-      glTexCoord2d(tx1, ty0); glVertex2d(right, top);
-      glTexCoord2d(tx1, ty1); glVertex2d(right, bottom);
-      glTexCoord2d(tx0, ty1); glVertex2d(left, bottom);
+      glTexCoord2f(0,0); glVertex2d(x0,top);
+      glTexCoord2f(1,0); glVertex2d(x0+destW,top);
+      glTexCoord2f(1,1); glVertex2d(x0+destW,top+destH);
+      glTexCoord2f(0,1); glVertex2d(x0,top+destH);
       glEnd();
+      return;
     }
+    for (int yc = 0; yc < height; yc += stepY) {
+      int tileH = (height - yc < stepY ? height - yc : stepY);
+      for (int xc = 0; xc < width; xc += stepX) {
+        int tileW = (width - xc < stepX ? width - xc : stepX);
+        double left = x0 + double(xc) * destW / double(width);
+        double right = x0 + double(xc + tileW) * destW / double(width);
+        double top = y0 + double(yc) * destH / double(height) + fieldOffset;
+        double bottom = y0 + double(yc + tileH) * destH / double(height) + fieldOffset;
+        if (right <= 0.0 || left >= w() || bottom <= 0.0 || top >= h())
+          continue;
+        int uploadW = tileW + (crtMode ? 16 : 0);
+        int uploadH = tileH + (crtMode ? 2 : 0);
+        for (int y = 0; y < uploadH; y++) {
+          int sy = yc + y - (crtMode ? 1 : 0);
+          if (sy < 0) sy = 0;
+          if (sy >= height) sy = height - 1;
+          for (int x = 0; x < uploadW; x++) {
+            int sx = xc + x - (crtMode ? 8 : 0);
+            if (sx < 0) sx = 0;
+            if (sx >= width) sx = width - 1;
+            // Field data is fetched from its own fixed even/odd row positions.
+            const unsigned char *p = pixels
+                + (size_t(sy) * size_t(rowStride) + size_t(sx)
+                   + size_t(crtMode && interlaced ? field * width : 0)) * 3;
+            uint32_t red = p[0], green = p[1], blue = p[2];
+            if (blendFields) {
+              red = (red + p[width * 3] + 1) >> 1;
+              green = (green + p[width * 3 + 1] + 1) >> 1;
+              blue = (blue + p[width * 3 + 2] + 1) >> 1;
+            }
+            textureBuffer32[y * uploadW + x] = red | (green << 8)
+                | (blue << 16) | 0xFF000000U;
+          }
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, uploadW, uploadH,
+                       GL_RGBA, GL_UNSIGNED_INT_8_8_8_8_REV, textureSpace);
+        double tx0 = (crtMode ? 8.0 / 1024.0 : 0.0);
+        double ty0 = (crtMode ? 1.0 / 16.0 : 0.0);
+        double tx1 = double(tileW + (crtMode ? 8 : 0)) / 1024.0;
+        double ty1 = double(tileH + (crtMode ? 1 : 0)) / 16.0;
+        glBegin(GL_QUADS);
+        glTexCoord2d(tx0, ty0); glVertex2d(left, top);
+        glTexCoord2d(tx1, ty0); glVertex2d(right, top);
+        glTexCoord2d(tx1, ty1); glVertex2d(right, bottom);
+        glTexCoord2d(tx0, ty1); glVertex2d(left, bottom);
+        glEnd();
+      }
+    }
+  };
+  glColor4f(1, 1, 1, 1);
+  drawField(field);
+  if (crtMode && interlaced && crtFraction > 0.002) {
+    // Blend rendered beams, including the user-selected vertical separation.
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4f(1, 1, 1, GLfloat(crtFraction));
+    drawField(field ^ 1);
   }
   if (crtMode)
     crtGLUseProgram(GLuint(savedProgram));
