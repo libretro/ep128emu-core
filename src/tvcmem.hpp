@@ -80,6 +80,8 @@ namespace TVC64 {
     inline uint8_t readRaw(uint32_t addr) const;
     inline void memsetRaw(uint32_t startAddr, uint32_t len, uint8_t value);
     inline void memmoveRaw(uint32_t dstAddr, uint32_t startAddr, uint16_t len);
+    inline void memmoveRawFromExt(uint32_t dstAddr, uint8_t *startPtr, uint16_t len);
+    inline void memmoveRawToExt(uint8_t* dstPtr, uint32_t startAddr, uint16_t len);
     inline uint8_t* memGet(uint16_t addr);
     inline void write(uint16_t addr, uint8_t value);
     inline void writeRaw(uint32_t addr, uint8_t value);
@@ -290,6 +292,15 @@ namespace TVC64 {
         len -= thisMoveLen;
       }
     }
+  }
+
+  inline void memmoveRawFromExt(uint32_t dstAddr, uint8_t *startPtr, uint16_t len)
+  {
+    
+  }
+  inline void memmoveRawToExt(uint8_t* dstPtr, uint32_t startAddr, uint16_t len)
+  {
+    
   }
 
   inline void Memory::writeROM(uint32_t addr, uint8_t value)
