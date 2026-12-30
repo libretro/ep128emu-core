@@ -1,60 +1,6 @@
 #ifndef EGG_C8_PONG_WOW_H
 #define EGG_C8_PONG_WOW_H
 
-/*
- * Egg C8 — WOW Pong
- * =================
- *
- * Start from the host computer with:
- *
- *     OUT 248,200        (200 = C8h)
- *
- * Purpose
- * -------
- * Builds a deliberately extravagant version of Pong through the public C API
- * while preserving the same game geometry and input model as C7. It combines:
- *
- * - generated striped paddle and circular ball sprites;
- * - one shared generated 16x8 1-bpp font and live score strings;
- * - a generated 16x8 tileset and animated tilemap background;
- * - four generated PATTERN_FILL patterns;
- * - TILEMAP, PATTERN_FILL, DRAW_TEXT, RECT and FILL_RECT commands;
- * - independent 2DPT and sprite shake after a score;
- * - ordered, nonblocking idle-F9 input.
- *
- * What appears on screen
- * ----------------------
- * A neon-styled Pong arena with animated patterned bars, a changing tilemap,
- * score panels, labels, a ball trail and hit/score flashes. All decoration is
- * intentionally kept inside the selected BASIC-safe playfield.
- *
- * Input
- * -----
- * Write one bit-mask byte with OUT 249,value while no normal 2dfx command
- * session is consuming F9h:
- *
- *     bit 7  N  new game, edge-triggered
- *     bit 3  Q  left paddle up
- *     bit 2  A  left paddle down
- *     bit 1  O  right paddle up
- *     bit 0  L  right paddle down
- *
- * The latest queued byte is treated as the current held-key state.
- *
- * Implementation style
- * --------------------
- * The .c file accesses 2dfx only through twodfx_api.h and twodfx_egg.h.
- * Deterministic artwork is generated offline by
- * tools/generate_egg_C8_assets.py and stored as separately named const arrays
- * in egg_C8_pong_wow_assets.h. It is uploaded directly from flash to RRAM, so
- * no persistent MCU-side font, pattern, tile or sprite work buffer exists.
- * Only the animated tilemap rows and changing score digits are constructed at
- * runtime in tiny stack buffers. All public 2DPT calls remain visible in the
- * scene builder; there are no raw command-packing wrappers, private
- * resource_ram writes or shadow-table access. All tunable resource, geometry,
- * timing, input, pattern, tile and colour constants live in this header.
- */
-
 /* ------------------------------------------------------------------------- */
 /* Resource allocation and descriptors                                       */
 /* ------------------------------------------------------------------------- */

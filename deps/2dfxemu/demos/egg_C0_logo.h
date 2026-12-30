@@ -6,56 +6,6 @@
 #include "twodfx_api.h"
 #include "logo_2dfx_asset.h"
 
-/*
- * Egg C0 — animated ENTERPRISE / 2dfx logo show
- * =================================================
- *
- * Start from either host computer with:
- *
- *     OUT 248,192        (192 = C0h)
- *
- * Purpose
- * -------
- * Demonstrates a large, completely sprite-driven presentation built through
- * the public C API. Ten independent letter sprites first move and bounce in a
- * chaotic field, then assemble into the word ENTERPRISE. Horizontal and
- * vertical card-turn animations are generated procedurally in resource RAM.
- * Six coloured stripe sprites form the familiar Enterprise rainbow, and the
- * large 2dfx logo finally drops from the top, bounces, settles and remains on
- * screen while the stripes circulate.
- *
- * What appears on screen
- * ----------------------
- * 1. Ten doubled letter sprites bounce independently.
- * 2. Boundary bounces trigger smooth generated card-turn phases instead of
- *    instant flip-bit changes.
- * 3. The letters assemble into ENTERPRISE and flipped letters are corrected
- *    from left to right only when their visual symmetry requires it.
- * 4. Six rainbow stripes sit underneath the word.
- * 5. After a short pause, the large 2dfx logo falls under simple fixed-point
- *    gravity, bounces, and settles at the machine-specific final Y position.
- * 6. The rainbow stripe positions then rotate forever.
- *
- * Collision demonstration
- * -----------------------
- * The T letter and the last stripe participate in the global sprite collision
- * detector. While their previous completed-frame collision result is true, a
- * temporary marker reusing the final stripe asset appears in the lower part of
- * the active machine profile.
- *
- * Implementation style
- * --------------------
- * All renderer interaction uses twodfx_api.h. Source artwork is converted in
- * ordinary MCU work buffers and uploaded with twodfx_upload_raw(); sprites are
- * submitted with twodfx_sprite_set(); collision is read with
- * twodfx_collision_detected(). The egg never accesses resource_ram, raw SPBs,
- * shadow tables, private machine profiles or 2dfx.h.
- *
- * Large source-art arrays live in egg_C0_logo_assets.h so this configuration
- * header remains readable. All tunable resource, geometry, timing, animation,
- * colour-remap and sprite-allocation constants live here.
- */
-
 /* ------------------------------------------------------------------------- */
 /* Animation state                                                           */
 /* ------------------------------------------------------------------------- */
@@ -105,7 +55,7 @@ typedef enum {
 #define EGG_C0_Y_FLIP   TWODFX_SPRITE_Y_FLIP
 
 /* ------------------------------------------------------------------------- */
-/* Resource allocation and MCU work buffers                                  */
+
 /* ------------------------------------------------------------------------- */
 
 #define EGG_C0_RESOURCE_BASE 0x300000u
@@ -215,7 +165,7 @@ typedef enum {
  * Chaos-phase bounce limits.  Maximum values are exclusive right/bottom
  * edges, because the bounce code subtracts each sprite's displayed size.
  *
- * Enterprise X is expressed before the historical +28 raw-X correction, so
+ * Enterprise X is expressed before the +28 raw-X coordinate correction, so
  * the displayed sprite edges touch the measured NICK rectangle exactly:
  * 88..811 horizontally and 18..305 vertically.  TVC retains its established
  * presentation bounds.

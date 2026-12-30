@@ -3,26 +3,6 @@
 
 #include <stdint.h>
 
-/*
- * Editable Boulder-style tile graphics for the 2dfx TILEMAP demo egg.
- *
- * Each hardware tile is 16x8 pixels and uses 4bpp color indices.
- * A Boulder-style logical game cell is composed from 2x2 hardware tiles,
- * making one visually square-ish 32x16 logical-pixel object.
- *
- * IMPORTANT BYTE ORDER FOR HUMAN EDITING:
- *   In this header, each byte is written in the readable/import order:
- *
- *       high nibble = left pixel
- *       low nibble  = right pixel
- *
- *   Example:
- *       0x37 means left pixel color 3, right pixel color 7.
- *
- *   The egg loader converts this to the internal 2dfx/PIO byte order when it
- *   copies the tiles into resource RAM.
- */
-
 #define BOULDER_TILE_COUNT 29u
 
 typedef enum {

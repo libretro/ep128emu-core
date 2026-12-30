@@ -5,38 +5,6 @@
 
 #include "twodfx_api.h"
 
-/*
- * C3h — text and fixed-cell font showcase
- * ========================================
- *
- * Start from the host with:
- *
- *     OUT 248,195
- *
- * The egg demonstrates five simultaneous font descriptors, transparent and
- * filled text cells, and a live counter whose string bytes change without
- * rebuilding the 2DPT. The visible panel contains:
- *
- *   - a 32x16 title;
- *   - normal 16x8, narrow 8x8 and wide 32x8 lines;
- *   - tall 16x16 and big 32x16 lines;
- *   - transparent-background and filled-background text examples;
- *   - a FRAME 0000..9999 counter updated directly in RRAM.
- *
- * Static font artwork is authored in egg_C3_text_fonts.h. The offline tool
- * tools/generate_egg_C3_assets.py expands each sparse source table into a
- * complete 128-glyph bank, compresses every bank as its own forward ZX1
- * stream, and writes egg_C3_text_assets.h. The runtime egg includes only the
- * generated asset header: it never builds fonts in MCU RAM and never accesses
- * private resource-RAM storage.
- *
- * One reusable RRAM staging address is used to install the five separately
- * named font streams in sequence. The screen remains blank during this short
- * asynchronous loading interval. Once all fonts are ready, descriptors and
- * the scene are submitted through the public twodfx_* API. Static strings are
- * small raw const flash assets; only the live counter is generated at runtime.
- */
-
 /* ------------------------------------------------------------------------- */
 /* Offline font-loading state                                                */
 /* ------------------------------------------------------------------------- */

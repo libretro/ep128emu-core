@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_CA_boulder.h"
 
 #include <stdbool.h>
@@ -27,7 +30,6 @@ static uint16_t g_camera_y;
 static uint16_t g_target_x;
 static uint16_t g_target_y;
 
-/* Ordinary MCU-side build buffers; all RRAM access goes through the API. */
 static uint8_t g_tile_buffer[EGG_CA_TILE_BYTES];
 static uint8_t g_level_row_pair[EGG_CA_OBJECT_ROWS][EGG_CA_LEVEL_COLUMNS];
 static uint8_t g_player_sprite[EGG_CA_PLAYER_BYTES];
@@ -180,11 +182,7 @@ static void write_object_to_row_pair(uint8_t object_x,
 
 static void build_and_upload_level(void)
 {
-    /*
-     * Generate one 2-tile-high object row at a time and upload its 320 map
-     * bytes immediately. The complete 16 KiB level therefore lives only in
-     * RRAM, not in permanent MCU BSS.
-     */
+    
     for (uint8_t object_y = 0u;
          object_y < EGG_CA_LEVEL_OBJECT_ROWS;
          ++object_y) {
@@ -480,4 +478,36 @@ void egg_CA_boulder_tick(void)
 {
     update_camera_route();
     build_scene();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_CA_boulder_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_view_columns,8);
+  STATE_U(g_view_rows,8);
+  STATE_U(g_screen_x,16);
+  STATE_U(g_screen_y,16);
+  STATE_U(g_player_x,16);
+  STATE_U(g_player_y,16);
+  STATE_U(g_phase,32);
+  STATE_U(g_phase_tick,16);
+  STATE_U(g_route_index,8);
+  STATE_U(g_camera_x,16);
+  STATE_U(g_camera_y,16);
+  STATE_U(g_target_x,16);
+  STATE_U(g_target_y,16);
+  for(size_t i0=0;i0<sizeof(g_tile_buffer)/sizeof((g_tile_buffer)[0]);++i0){
+  STATE_U(g_tile_buffer[i0],8);
+  }
+  for(size_t i0=0;i0<sizeof(g_level_row_pair)/sizeof((g_level_row_pair)[0]);++i0){
+  for(size_t i1=0;i1<sizeof(g_level_row_pair[i0])/sizeof((g_level_row_pair[i0])[0]);++i1){
+  STATE_U(g_level_row_pair[i0][i1],8);
+  }
+  }
+  for(size_t i0=0;i0<sizeof(g_player_sprite)/sizeof((g_player_sprite)[0]);++i0){
+  STATE_U(g_player_sprite[i0],8);
+  }
+ return offset;
 }

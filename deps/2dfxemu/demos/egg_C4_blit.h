@@ -5,40 +5,6 @@
 
 #include "twodfx_api.h"
 
-/*
- * C4h — BLIT exact/transparent showcase
- * =====================================
- *
- * Start from the host with:
- *
- *     OUT 248,196
- *
- * The egg demonstrates four separately stored packed 4-bpp bitmap descriptors
- * with both BLIT modes:
- *
- *   - EXACT copies every source pixel, including transparent index 0;
- *   - TRANSPARENT preserves the destination wherever the source pixel is 0.
- *
- * The displayed copies sit over a filled stage and crossing background lines,
- * making the difference between the two modes easy to inspect. A final copy
- * moves horizontally near the bottom, while a small marker travels along the
- * stage edge.
- *
- * The four badges are deterministic animation artwork generated offline by
- * tools/generate_egg_C4_assets.py. Enterprise and TVC each have a separately
- * named ZX1 animation bank per object because their colour numbering and
- * transparent H detail are different. Each bank contains 64 precomputed
- * frames. The four objects keep phase offsets 0/16/32/48 while all diagonal
- * bands move continuously at runtime. No complete image is generated or
- * rewritten in MCU RAM.
- *
- * A cyan rectangle is part of every bitmap itself and occupies its outermost
- * pixels. Therefore every visible BLIT copy clearly shows the exact 128x64
- * object boundary, without relying on a separate RECT primitive around the
- * destination. Transparent corners and the profile-specific centre cuts remain
- * inside this cyan boundary.
- */
-
 /* ------------------------------------------------------------------------- */
 /* Offline asset-loading state                                               */
 /* ------------------------------------------------------------------------- */

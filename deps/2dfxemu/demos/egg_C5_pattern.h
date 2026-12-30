@@ -74,7 +74,7 @@
 #define EGG_C5_EP_Y      TWODFX_ENTERPRISE_BASIC_SAFE_MIN_Y
 /*
  * Pattern destinations align X and width down to even. Use the even 640-pixel
- * full corrected X=124..763 safe range so pattern panels and their stroked
+ * full X=124..763 safe range so pattern panels and their stroked
  * frames share exact boundaries.
  */
 #define EGG_C5_EP_WIDTH 640u
@@ -85,7 +85,7 @@
 /*
  * TVC/VT-BASIC outer rectangle.
  *
- * X/Y start at the corrected VT-BASIC-safe top-left corner. Height 216 ends
+ * X/Y start at the VT-BASIC-safe top-left corner. Height 216 ends
  * at Y=264, leaving Y=265..288 free at the bottom for a deliberately open
  * lower margin while the upper content is moved closer to the safe-area top.
  */

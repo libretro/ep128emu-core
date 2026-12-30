@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_D0_tvc_crisp_tearing.h"
 
 #include <stdbool.h>
@@ -139,4 +142,17 @@ void egg_D0_tvc_crisp_tearing_tick(void)
     if (g_mode_tick >= EGG_D0_MODE_TICKS) {
         select_next_mode();
     }
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_D0_tvc_crisp_tearing_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_mode,32);
+  STATE_U(g_mode_tick,16);
+  STATE_U(g_flash_phase,8);
+  STATE_U(g_boundary_x,16);
+  STATE_S(g_boundary_step,16);
+  STATE_U(g_apply_test_transparency_at_next_update,8);
+ return offset;
 }

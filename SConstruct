@@ -490,9 +490,8 @@ if enableSpriteExt:
                         'deps/2dfxemu/demos/egg_D1_ruler.c',
                         'deps/2dfxemu/demos/egg_D2_xy_offset.c',
                         'deps/2dfxemu/demos/egg_D3_elite_showcase.c',
-                        'deps/2dfxemu/demos/egg_D4_3d_scope.c',
+                        'deps/2dfxemu/demos/egg_D4_graphics_test.c',
                         'deps/2dfxemu/demos/egg_D5_public_mesh.c',
-                        'deps/2dfxemu/demos/egg_DF_graphics_test.c',
                         'deps/2dfxemu/demos/firmware_page.c' ]
 
 ep128Lib = ep128LibEnvironment.StaticLibrary('ep128', Split('''

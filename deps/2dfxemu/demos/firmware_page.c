@@ -1,3 +1,7 @@
+#include "portable_support.h"
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "firmware_page.h"
 
 #include <stdbool.h>
@@ -11,13 +15,6 @@
 #include "firmware_page_font.h"
 #include "firmware_page_qr.h"
 
-/*
- * SHOW_FW is an internal, terminal firmware page, but its scene is deliberately
- * built through the same supported C API used by the converted eggs.  The
- * firmware-page job owns the shadow scene exclusively while this function is
- * running, so no normal core0 egg/API publication can race these calls.
- */
-
 #define FW_PAGE_FONT_ID          0u
 #define FW_PAGE_LOGO_BITMAP_ID   0u
 #define FW_PAGE_QR_BITMAP_ID     1u
@@ -28,6 +25,7 @@
 #define FW_PAGE_STRING_BASE      0x7C5000u
 #define FW_PAGE_STR_VER_ADDR     (FW_PAGE_STRING_BASE + 0x000u)
 #define FW_PAGE_STR_MODE_ADDR    (FW_PAGE_STRING_BASE + 0x040u)
+#define FW_PAGE_STR_TYPE_ADDR    (FW_PAGE_STRING_BASE + 0x080u)
 
 /*
  * QR data is doubled on X to compensate for the display's 2:1 pixel aspect.
@@ -73,6 +71,7 @@
 #define FW_PAGE_TVC_TEXT_X           (FW_PAGE_TVC_LOGO_X + FW_PAGE_TEXT_X_OFFSET)
 #define FW_PAGE_TVC_TEXT_Y1           71u
 #define FW_PAGE_TVC_TEXT_Y2          (FW_PAGE_TVC_TEXT_Y1 + FW_PAGE_TEXT_LINE_GAP)
+#define FW_PAGE_TVC_TEXT_Y3          (FW_PAGE_TVC_TEXT_Y2 + FW_PAGE_TEXT_LINE_GAP)
 #define FW_PAGE_TVC_QR_BOX_X         493u
 #define FW_PAGE_TVC_QR_BOX_Y          55u
 
@@ -81,7 +80,7 @@
  * IS-BASIC text-screen safe rectangle X=124..763, Y=38..262 inclusive.
  *
  * The 515x198 logo is centred horizontally and bottom-aligned to Y=262.  The
- * two text rows retain the established spacing.  The QR panel starts one
+ * three text rows retain the established spacing.  The QR panel starts one
  * pixel below the safe-area top, at Y=39, and remains right-aligned with the
  * logo.
  */
@@ -94,6 +93,7 @@
 #define FW_PAGE_EP_TEXT_X              (FW_PAGE_EP_LOGO_X + FW_PAGE_TEXT_X_OFFSET)
 #define FW_PAGE_EP_TEXT_Y1             (TWODFX_ENTERPRISE_BASIC_SAFE_MIN_Y + 8u)
 #define FW_PAGE_EP_TEXT_Y2             (FW_PAGE_EP_TEXT_Y1 + FW_PAGE_TEXT_LINE_GAP)
+#define FW_PAGE_EP_TEXT_Y3             (FW_PAGE_EP_TEXT_Y2 + FW_PAGE_TEXT_LINE_GAP)
 #define FW_PAGE_EP_QR_BOX_X \
     (FW_PAGE_EP_LOGO_X + LOGO_2DFX_WIDTH - FW_PAGE_EP_QR_BOX_W)
 #define FW_PAGE_EP_QR_BOX_Y            (TWODFX_ENTERPRISE_BASIC_SAFE_MIN_Y + 1u)
@@ -103,34 +103,34 @@
     (128u * FW_PAGE_FONT_WIDTH_UNITS * FW_PAGE_FONT_HEIGHT_UNITS * 8u)
 
 /* Compile-time layout guards for the measured Enterprise safe rectangle. */
-_Static_assert(FW_PAGE_EP_LOGO_X >= TWODFX_ENTERPRISE_BASIC_SAFE_MIN_X,
+TWODFX_STATIC_ASSERT(FW_PAGE_EP_LOGO_X >= TWODFX_ENTERPRISE_BASIC_SAFE_MIN_X,
                "SHOW_FW Enterprise logo starts left of IS-BASIC safe area");
-_Static_assert((FW_PAGE_EP_LOGO_X + LOGO_2DFX_WIDTH - 1u) <=
+TWODFX_STATIC_ASSERT((FW_PAGE_EP_LOGO_X + LOGO_2DFX_WIDTH - 1u) <=
                    TWODFX_ENTERPRISE_BASIC_SAFE_MAX_X,
                "SHOW_FW Enterprise logo ends right of IS-BASIC safe area");
-_Static_assert(FW_PAGE_EP_LOGO_Y >= TWODFX_ENTERPRISE_BASIC_SAFE_MIN_Y,
+TWODFX_STATIC_ASSERT(FW_PAGE_EP_LOGO_Y >= TWODFX_ENTERPRISE_BASIC_SAFE_MIN_Y,
                "SHOW_FW Enterprise logo starts above IS-BASIC safe area");
-_Static_assert((FW_PAGE_EP_LOGO_Y + LOGO_2DFX_HEIGHT - 1u) ==
+TWODFX_STATIC_ASSERT((FW_PAGE_EP_LOGO_Y + LOGO_2DFX_HEIGHT - 1u) ==
                    TWODFX_ENTERPRISE_BASIC_SAFE_MAX_Y,
                "SHOW_FW Enterprise logo must bottom-align to safe area");
-_Static_assert(FW_PAGE_EP_QR_BOX_X >= TWODFX_ENTERPRISE_BASIC_SAFE_MIN_X,
+TWODFX_STATIC_ASSERT(FW_PAGE_EP_QR_BOX_X >= TWODFX_ENTERPRISE_BASIC_SAFE_MIN_X,
                "SHOW_FW Enterprise QR starts left of safe area");
-_Static_assert((FW_PAGE_EP_QR_BOX_X + FW_PAGE_EP_QR_BOX_W - 1u) <=
+TWODFX_STATIC_ASSERT((FW_PAGE_EP_QR_BOX_X + FW_PAGE_EP_QR_BOX_W - 1u) <=
                    TWODFX_ENTERPRISE_BASIC_SAFE_MAX_X,
                "SHOW_FW Enterprise QR ends right of safe area");
-_Static_assert((FW_PAGE_EP_QR_BOX_Y + FW_PAGE_QR_BOX_H - 1u) <=
+TWODFX_STATIC_ASSERT((FW_PAGE_EP_QR_BOX_Y + FW_PAGE_QR_BOX_H - 1u) <=
                    TWODFX_ENTERPRISE_BASIC_SAFE_MAX_Y,
                "SHOW_FW Enterprise QR ends below safe area");
 
 #define FW_PAGE_LOGO_VISIBLE_MIN_SOURCE_X 2u
 #define FW_PAGE_LOGO_VISIBLE_MAX_SOURCE_X 511u
-_Static_assert((FW_PAGE_TVC_LOGO_X + FW_PAGE_LOGO_VISIBLE_MIN_SOURCE_X) >=
+TWODFX_STATIC_ASSERT((FW_PAGE_TVC_LOGO_X + FW_PAGE_LOGO_VISIBLE_MIN_SOURCE_X) >=
                    TWODFX_TVC_BASIC_SAFE_MIN_X,
                "SHOW_FW TVC visible logo starts left of BASIC safe area");
-_Static_assert((FW_PAGE_TVC_LOGO_X + FW_PAGE_LOGO_VISIBLE_MAX_SOURCE_X) <=
+TWODFX_STATIC_ASSERT((FW_PAGE_TVC_LOGO_X + FW_PAGE_LOGO_VISIBLE_MAX_SOURCE_X) <=
                    TWODFX_TVC_BASIC_SAFE_MAX_X,
                "SHOW_FW TVC visible logo ends right of BASIC safe area");
-_Static_assert((FW_PAGE_TVC_QR_BOX_X + FW_PAGE_TVC_QR_BOX_W - 1u) <=
+TWODFX_STATIC_ASSERT((FW_PAGE_TVC_QR_BOX_X + FW_PAGE_TVC_QR_BOX_W - 1u) <=
                    TWODFX_TVC_BASIC_SAFE_MAX_X,
                "SHOW_FW TVC QR ends right of BASIC safe area");
 
@@ -140,6 +140,7 @@ typedef struct {
     uint16_t text_x;
     uint16_t text_y1;
     uint16_t text_y2;
+    uint16_t text_y3;
     uint16_t qr_box_x;
     uint16_t qr_box_y;
     uint16_t qr_box_w;
@@ -159,6 +160,7 @@ static fw_page_profile_t fw_page_profile(void)
             .text_x = FW_PAGE_TVC_TEXT_X,
             .text_y1 = FW_PAGE_TVC_TEXT_Y1,
             .text_y2 = FW_PAGE_TVC_TEXT_Y2,
+            .text_y3 = FW_PAGE_TVC_TEXT_Y3,
             .qr_box_x = FW_PAGE_TVC_QR_BOX_X,
             .qr_box_y = FW_PAGE_TVC_QR_BOX_Y,
             .qr_box_w = FW_PAGE_TVC_QR_BOX_W,
@@ -176,6 +178,7 @@ static fw_page_profile_t fw_page_profile(void)
         .text_x = FW_PAGE_EP_TEXT_X,
         .text_y1 = FW_PAGE_EP_TEXT_Y1,
         .text_y2 = FW_PAGE_EP_TEXT_Y2,
+        .text_y3 = FW_PAGE_EP_TEXT_Y3,
         .qr_box_x = FW_PAGE_EP_QR_BOX_X,
         .qr_box_y = FW_PAGE_EP_QR_BOX_Y,
         .qr_box_w = FW_PAGE_EP_QR_BOX_W,
@@ -322,6 +325,7 @@ static void install_strings(const char *version_string,
 
     install_text_resource(FW_PAGE_STR_VER_ADDR, version_line);
     install_text_resource(FW_PAGE_STR_MODE_ADDR, mode_line);
+    install_text_resource(FW_PAGE_STR_TYPE_ADDR, "TYPE: EMU");
 }
 
 void twodfx_firmware_page_build_shadow_scene(const char *version_string)
@@ -332,6 +336,7 @@ void twodfx_firmware_page_build_shadow_scene(const char *version_string)
     const uint16_t qr_y =
         (uint16_t)(profile.qr_box_y + FW_PAGE_QR_MARGIN_Y);
 
+    twodfx_reset_sprites();
     twodfx_reset_2dpt_all();
     twodfx_reset_resource_descriptors();
 
@@ -367,7 +372,7 @@ void twodfx_firmware_page_build_shadow_scene(const char *version_string)
                    TWODFX_BLIT_EXACT);
     twodfx_2d_ret(TWODFX_LAYER_BACKGROUND, 4u);
 
-    /* Foreground: both firmware-information text lines. */
+    /* Foreground: firmware-information text lines. */
     twodfx_2d_set_color(TWODFX_LAYER_FOREGROUND,
                         0u,
                         profile.white,
@@ -384,5 +389,11 @@ void twodfx_firmware_page_build_shadow_scene(const char *version_string)
                         profile.text_y2,
                         FW_PAGE_FONT_ID,
                         FW_PAGE_STR_MODE_ADDR);
-    twodfx_2d_ret(TWODFX_LAYER_FOREGROUND, 3u);
+    twodfx_2d_draw_text(TWODFX_LAYER_FOREGROUND,
+                        3u,
+                        profile.text_x,
+                        profile.text_y3,
+                        FW_PAGE_FONT_ID,
+                        FW_PAGE_STR_TYPE_ADDR);
+    twodfx_2d_ret(TWODFX_LAYER_FOREGROUND, 4u);
 }

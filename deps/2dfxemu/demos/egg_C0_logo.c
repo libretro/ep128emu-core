@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_C0_logo.h"
 
 #include <stdbool.h>
@@ -5,8 +8,7 @@
 #include <string.h>
 
 #include "egg_C0_logo_assets.h"
-#include "pico/rand.h"
-#include "pico/stdlib.h"
+#include "portable_support.h"
 
 typedef struct {
     uint16_t x, y;
@@ -59,9 +61,6 @@ static const uint8_t logo_word_glyph[EGG_C0_LETTER_COUNT] =
 
 static const logo_asset_t stripe_assets[EGG_C0_STRIPE_COUNT] =
     EGG_C0_STRIPE_ASSET_VALUES;
-
-
-
 
 static bool g_active = false;
 static egg_C0_phase_t g_phase = EGG_C0_PHASE_CHAOS;
@@ -709,11 +708,6 @@ static void install_assets(void)
         g_letters[i].stable_yflip = false;
     }
 
-    /*
-     * Install the six rainbow stripes. Enterprise retains the established
-     * source artwork byte-for-byte. TVC uses vivid fixed-palette colours; its
-     * orange substitute is a 96x6 single-pixel red/yellow checkerboard.
-     */
     static const uint8_t tvc_solid_colours[EGG_C0_STRIPE_COUNT] = {
         EGG_C0_TVC_STRIPE_RED_COLOUR,
         0u, /* checkerboard is generated separately */
@@ -1214,4 +1208,93 @@ void egg_C0_logo_tick(void)
     }
 
     commit_logo_scene();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_C0_logo_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_rng,32);
+  STATE_U(g_active,8);
+  STATE_U(g_phase,32);
+  STATE_U(g_phase_timer,32);
+  for(size_t i0=0;i0<sizeof(g_letters)/sizeof((g_letters)[0]);++i0){
+  STATE_U(g_letters[i0].x,16);
+  STATE_U(g_letters[i0].y,16);
+  STATE_U(g_letters[i0].tx,16);
+  STATE_U(g_letters[i0].ty,16);
+  STATE_S(g_letters[i0].vx,16);
+  STATE_S(g_letters[i0].vy,16);
+  STATE_U(g_letters[i0].w,16);
+  STATE_U(g_letters[i0].h,16);
+  STATE_U(g_letters[i0].addr,32);
+  STATE_U(g_letters[i0].transform,8);
+  STATE_U(g_letters[i0].glyph,8);
+  STATE_U(g_letters[i0].xturn_active,8);
+  STATE_U(g_letters[i0].xturn_step,8);
+  STATE_U(g_letters[i0].stable_xflip,8);
+  STATE_U(g_letters[i0].yturn_active,8);
+  STATE_U(g_letters[i0].yturn_step,8);
+  STATE_U(g_letters[i0].stable_yflip,8);
+  }
+  for(size_t i0=0;i0<sizeof(g_strips)/sizeof((g_strips)[0]);++i0){
+  STATE_U(g_strips[i0].x,16);
+  STATE_U(g_strips[i0].y,16);
+  STATE_U(g_strips[i0].tx,16);
+  STATE_U(g_strips[i0].ty,16);
+  STATE_S(g_strips[i0].vx,16);
+  STATE_S(g_strips[i0].vy,16);
+  STATE_U(g_strips[i0].w,16);
+  STATE_U(g_strips[i0].h,16);
+  STATE_U(g_strips[i0].addr,32);
+  STATE_U(g_strips[i0].transform,8);
+  STATE_U(g_strips[i0].glyph,8);
+  STATE_U(g_strips[i0].xturn_active,8);
+  STATE_U(g_strips[i0].xturn_step,8);
+  STATE_U(g_strips[i0].stable_xflip,8);
+  STATE_U(g_strips[i0].yturn_active,8);
+  STATE_U(g_strips[i0].yturn_step,8);
+  STATE_U(g_strips[i0].stable_yflip,8);
+  }
+  STATE_U(g_logo_2dfx.x,16);
+  STATE_U(g_logo_2dfx.y,16);
+  STATE_U(g_logo_2dfx.tx,16);
+  STATE_U(g_logo_2dfx.ty,16);
+  STATE_S(g_logo_2dfx.vx,16);
+  STATE_S(g_logo_2dfx.vy,16);
+  STATE_U(g_logo_2dfx.w,16);
+  STATE_U(g_logo_2dfx.h,16);
+  STATE_U(g_logo_2dfx.addr,32);
+  STATE_U(g_logo_2dfx.transform,8);
+  STATE_U(g_logo_2dfx.glyph,8);
+  STATE_U(g_logo_2dfx.xturn_active,8);
+  STATE_U(g_logo_2dfx.xturn_step,8);
+  STATE_U(g_logo_2dfx.stable_xflip,8);
+  STATE_U(g_logo_2dfx.yturn_active,8);
+  STATE_U(g_logo_2dfx.yturn_step,8);
+  STATE_U(g_logo_2dfx.stable_yflip,8);
+  STATE_U(g_2dfx_drop_started,8);
+  STATE_U(g_2dfx_drop_settled,8);
+  STATE_S(g_2dfx_y_fp,32);
+  STATE_S(g_2dfx_vy_fp,32);
+  for(size_t i0=0;i0<sizeof(g_glyph_xturn_addr)/sizeof((g_glyph_xturn_addr)[0]);++i0){
+  for(size_t i1=0;i1<sizeof(g_glyph_xturn_addr[i0])/sizeof((g_glyph_xturn_addr[i0])[0]);++i1){
+  STATE_U(g_glyph_xturn_addr[i0][i1],32);
+  }
+  }
+  for(size_t i0=0;i0<sizeof(g_glyph_yturn_addr)/sizeof((g_glyph_yturn_addr)[0]);++i0){
+  for(size_t i1=0;i1<sizeof(g_glyph_yturn_addr[i0])/sizeof((g_glyph_yturn_addr[i0])[0]);++i1){
+  STATE_U(g_glyph_yturn_addr[i0][i1],32);
+  }
+  }
+  STATE_U(g_flipback_index,8);
+  STATE_U(g_flipback_wait,16);
+  for(size_t i0=0;i0<sizeof(g_asset_work)/sizeof((g_asset_work)[0]);++i0){
+  STATE_U(g_asset_work[i0],8);
+  }
+  for(size_t i0=0;i0<sizeof(g_logo_row_work)/sizeof((g_logo_row_work)[0]);++i0){
+  STATE_U(g_logo_row_work[i0],8);
+  }
+  STATE_U(g_is_tvc,8);
+ return offset;
 }

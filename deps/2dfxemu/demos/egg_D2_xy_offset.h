@@ -37,7 +37,7 @@
  * ----------------
  * The scene was authored in the original 744x288 Enterprise design space.
  * Both profiles scale that design into their measured BASIC-safe rectangles:
- * Enterprise X=124..763, Y=38..262; TVC uses the corrected 512x240 BASIC-safe
+ * Enterprise X=124..763, Y=38..262; TVC uses the 512x240 BASIC-safe
  * beginning at X=126, Y=49. This preserves the composition while keeping the
  * host BASIC border/text area untouched.
  *

@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_CF_tvc_bitpattern.h"
 
 #include <stdint.h>
@@ -106,4 +109,14 @@ void egg_CF_tvc_bitpattern_tick(void)
 {
     /* Keep the diagnostic independent of stale scene changes from the host. */
     build_scene();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_CF_tvc_bitpattern_state(uint8_t *data,int load){
+ size_t offset=0;
+  for(size_t i0=0;i0<sizeof(g_timing_row)/sizeof((g_timing_row)[0]);++i0){
+  STATE_U(g_timing_row[i0],8);
+  }
+ return offset;
 }

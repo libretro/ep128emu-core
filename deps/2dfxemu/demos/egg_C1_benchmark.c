@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_C1_benchmark.h"
 #include "egg_C1_benchmark_assets.h"
 
@@ -5,8 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "pico/rand.h"
-#include "pico/stdlib.h"
+#include "portable_support.h"
 
 typedef struct {
     int32_t x;
@@ -415,7 +417,6 @@ static void enter_moving_stage(void)
     build_scene_for_phase(g_phase);
 }
 
-
 static void begin_visible_benchmark(void)
 {
     seed_random_generator();
@@ -542,4 +543,27 @@ void egg_C1_benchmark_tick(void)
             break;
     }
 
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_C1_benchmark_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_asset_load_state,32);
+  for(size_t i0=0;i0<sizeof(g_sprite)/sizeof((g_sprite)[0]);++i0){
+  STATE_S(g_sprite[i0].x,32);
+  STATE_S(g_sprite[i0].y,32);
+  STATE_S(g_sprite[i0].velocity_x,16);
+  STATE_S(g_sprite[i0].velocity_y,16);
+  STATE_U(g_sprite[i0].width,16);
+  STATE_U(g_sprite[i0].height,16);
+  STATE_U(g_sprite[i0].resource_address,32);
+  }
+  STATE_U(g_stage,32);
+  STATE_U(g_phase,32);
+  STATE_U(g_frame_counter,32);
+  STATE_U(g_visible_small_count,8);
+  STATE_U(g_rng,32);
+ return offset;
 }

@@ -3,44 +3,6 @@
 
 #include "twodfx_api.h"
 
-/*
- * Egg CF — TVC external-colour bit-pattern timing test
- * ===================================================
- *
- * Start from the TVC with:
- *
- *     OUT 248,207        (207 = CFh)
- *
- * Purpose
- * -------
- * Provides a deliberately sharp, repetitive EC0..EC3 timing pattern for
- * oscilloscope, logic-analyser and display-path checks on the TVC profile.
- * The registry marks this egg as TVC-only, so selecting CFh on Enterprise
- * leaves no egg active.
- *
- * What appears on screen
- * ----------------------
- * Sixteen horizontal bars are shown, one for every four-bit value 0000..1111.
- * Inside each bar the four bits repeat continuously across the line. A zero
- * bit is black and a one bit is white, producing only the two extreme TVC
- * external-colour levels.
- *
- * The 604-pixel-wide timing bitmap begins at X=84 and spans Y=49..288. It is
- * centred vertically inside the stored TVC 704x256 framebuffer and sits
- * inside the measured TVC visible window. The surrounding visible area is
- * filled with opaque black.
- *
- * Implementation style
- * --------------------
- * One packed 302-byte row is generated in MCU RAM for each four-bit pattern
- * and uploaded repeatedly for that bar's fifteen rows. The complete result is
- * then presented by one exact BLIT. The public API remains visible directly
- * in the scene builder; this egg never accesses resource_ram, raw 2DPBs,
- * shadow tables, profile internals or private renderer helpers.
- *
- * All resource, geometry, pattern and colour constants live in this header.
- */
-
 /* ------------------------------------------------------------------------- */
 /* Resource allocation                                                       */
 /* ------------------------------------------------------------------------- */

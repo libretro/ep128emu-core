@@ -223,14 +223,14 @@ typedef enum {
 
 /*
  * Maps the original smiley artwork onto the fixed EXOS/IS-BASIC colours.
- * Only old bright-red 9 and bright-cyan E depended on NICK BIAS; all other
+ * Source bright-red 9 and bright-cyan E depend on NICK BIAS; all other
  * source indices already belong to the fixed 0..7 palette.
  */
 #define EGG_C1_ENTERPRISE_SMILEY_COLOUR_LUT \
     { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, \
       0u, 2u, 2u, 3u, 4u, 5u, 6u, 7u }
 
-/* Maps old smiley colour indices to vivid fixed TVC colours. */
+/* Maps source smiley colour indices to vivid fixed TVC colours. */
 #define EGG_C1_TVC_SMILEY_COLOUR_LUT \
     { 0u, 1u, 3u, 9u, 5u, 11u, 7u, 7u, \
       9u, 13u, 11u, 13u, 9u, 11u, 15u, 15u }

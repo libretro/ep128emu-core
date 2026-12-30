@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_C9_wriggler.h"
 
 #include <stdbool.h>
@@ -159,11 +162,7 @@ static uint8_t remap_body_colour(uint8_t source_colour, uint8_t body_colour)
 
 static void build_and_upload_normal_phases(void)
 {
-    /*
-     * Pre-generate eight phases for every body colour. Only one 512-byte
-     * phase is held in MCU RAM at a time; the complete 60 KiB bank lives in
-     * 2dfx resource RAM.
-     */
+    
     for (uint8_t colour = 1u;
          colour <= EGG_C9_BODY_COLOUR_COUNT;
          ++colour) {
@@ -211,12 +210,7 @@ static void write_giant_row_pixel(uint16_t x, uint8_t colour)
 
 static void build_and_upload_giant_phases(void)
 {
-    /*
-     * Expand one 64-pixel source row to one 256-pixel giant row, duplicate it
-     * four times vertically in the same 512-byte work buffer, then upload that
-     * complete four-row strip. The egg therefore never reserves an 8 KiB
-     * giant-phase buffer in MCU RAM.
-     */
+    
     for (uint8_t phase = 0u; phase < EGG_C9_PHASE_COUNT; ++phase) {
         const uint8_t *source = wrig_sources[phase];
         const uint32_t phase_base =
@@ -633,4 +627,34 @@ void egg_C9_wriggler_tick(void)
     }
 
     submit_current_scene();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_C9_wriggler_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_scene,32);
+  STATE_U(g_scene_tick,16);
+  for(size_t i0=0;i0<sizeof(g_worms)/sizeof((g_worms)[0]);++i0){
+  STATE_S(g_worms[i0].x,16);
+  STATE_S(g_worms[i0].y,16);
+  STATE_S(g_worms[i0].dx,8);
+  STATE_S(g_worms[i0].dy,8);
+  STATE_U(g_worms[i0].phase,8);
+  STATE_U(g_worms[i0].phase_tick,8);
+  STATE_U(g_worms[i0].phase_hold,8);
+  STATE_U(g_worms[i0].colour,8);
+  STATE_U(g_worms[i0].x_flipped,8);
+  STATE_U(g_worms[i0].active,8);
+  }
+  STATE_U(g_visible_worms,8);
+  STATE_S(g_giant_x,16);
+  STATE_U(g_giant_phase,8);
+  STATE_U(g_giant_phase_tick,8);
+  STATE_U(g_random_state,32);
+  for(size_t i0=0;i0<sizeof(g_conversion_buffer)/sizeof((g_conversion_buffer)[0]);++i0){
+  STATE_U(g_conversion_buffer[i0],8);
+  }
+ return offset;
 }

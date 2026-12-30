@@ -5,7 +5,6 @@
 typedef struct { int32_t x, y, z; } egg3d_vec_q8_t;
 typedef struct { int16_t sy, cy, sp, cp, sr, cr; } egg3d_angles_q12_t;
 
-
 static inline int32_t egg3d_round_div(int32_t value, int32_t positive_den)
 {
     return value >= 0 ? (value + positive_den / 2) / positive_den
@@ -42,9 +41,8 @@ static inline uint16_t egg3d_project_axis(
     return (uint16_t)value;
 }
 
-
 /* D3: Elite showcase, cooperative main-loop geometry builder.
- * v1.0.4l: five Elite ships, 30 seconds each, no diagnostics.
+ * Five Elite ships, 30 seconds each, no diagnostics.
  * egg_D3_elite_tick() executes at VSYNC only AFTER publication. */
 void egg_D3_elite_start(void);
 void egg_D3_elite_tick(void);

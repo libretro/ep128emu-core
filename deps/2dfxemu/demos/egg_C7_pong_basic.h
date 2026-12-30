@@ -1,52 +1,6 @@
 #ifndef EGG_C7_PONG_BASIC_H
 #define EGG_C7_PONG_BASIC_H
 
-/*
- * Egg C7 — classic Pong
- * =====================
- *
- * Start from the host computer with:
- *
- *     OUT 248,199        (199 = C7h)
- *
- * Purpose
- * -------
- * Demonstrates a small interactive game built only from the public C API:
- *
- * - three generated sprites for the two paddles and the ball;
- * - a background 2DPT made from SET_XY_OFFSET, RECT and FILL_RECT commands;
- * - seven-segment scores assembled from ordinary filled rectangles;
- * - ordered, nonblocking idle-F9 input through twodfx_egg_read_f9();
- * - frame-by-frame sprite and 2DPT updates without private renderer access.
- *
- * What appears on screen
- * ----------------------
- * A deliberately simple retro Pong court. Q/A move the left paddle, O/L move
- * the right paddle and N starts a new game. When a point is scored, SET_XY_OFFSET
- * briefly shakes the complete 2DPT court while the sprites stay independent.
- *
- * Input
- * -----
- * Write one bit-mask byte with OUT 249,value while no normal 2dfx command
- * session is consuming F9h:
- *
- *     bit 7  N  new game, edge-triggered
- *     bit 3  Q  left paddle up
- *     bit 2  A  left paddle down
- *     bit 1  O  right paddle up
- *     bit 0  L  right paddle down
- *
- * The latest queued byte is treated as the current held-key state.
- *
- * Implementation style
- * --------------------
- * The .c file accesses 2dfx only through twodfx_api.h and twodfx_egg.h. Sprite
- * graphics are assembled in ordinary MCU arrays and uploaded with
- * twodfx_upload_raw(). Every 2DPT and sprite operation is a visible public API
- * call; the egg does not touch resource_ram, raw SPBs/2DPBs or shadow tables.
- * All tunable resource, geometry, timing, input and colour constants live here.
- */
-
 /* ------------------------------------------------------------------------- */
 /* Resource allocation and sprite slots                                      */
 /* ------------------------------------------------------------------------- */

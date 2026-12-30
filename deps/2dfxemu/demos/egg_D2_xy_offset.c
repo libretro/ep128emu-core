@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_D2_xy_offset.h"
 
 #include <stdbool.h>
@@ -430,4 +433,13 @@ void egg_D2_xy_offset_tick(void)
         design_y(EGG_D2_BUCKET_SEED_Y_DESIGN));
 
     twodfx_2d_ret(TWODFX_LAYER_BACKGROUND, slot);
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_D2_xy_offset_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_tick,16);
+ return offset;
 }

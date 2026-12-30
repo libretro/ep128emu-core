@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_CC_diag.h"
 
 #include <stdbool.h>
@@ -185,7 +188,7 @@ static void build_address_stage(void)
                           0u);
     }
 
-    /* Same low address, different high bits: catches old low-address tags. */
+    /* Same low address, different high bits: detects incomplete address tags. */
     for (uint8_t i = 0u; i < 4u; ++i) {
         upload_stage0_cache_asset(i, g_cache_resources[i]);
 
@@ -485,4 +488,17 @@ void egg_CC_diag_tick(void)
         g_zx1_queued = false;
         build_stage();
     }
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_CC_diag_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_stage_tick,16);
+  STATE_U(g_stage,32);
+  STATE_U(g_zx1_queued,8);
+  STATE_U(g_frame_width,16);
+  STATE_U(g_frame_height,16);
+ return offset;
 }

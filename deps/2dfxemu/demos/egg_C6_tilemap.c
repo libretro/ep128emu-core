@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_C6_tilemap.h"
 
 #include <stdint.h>
@@ -240,4 +243,22 @@ void egg_C6_tilemap_tick(void)
 {
     ++g_tick;
     build_and_upload_tilemap();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_C6_tilemap_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_tick,16);
+  for(size_t i0=0;i0<sizeof(g_tiles)/sizeof((g_tiles)[0]);++i0){
+  for(size_t i1=0;i1<sizeof(g_tiles[i0])/sizeof((g_tiles[i0])[0]);++i1){
+  STATE_U(g_tiles[i0][i1],8);
+  }
+  }
+  for(size_t i0=0;i0<sizeof(g_map)/sizeof((g_map)[0]);++i0){
+  for(size_t i1=0;i1<sizeof(g_map[i0])/sizeof((g_map[i0])[0]);++i1){
+  STATE_U(g_map[i0][i1],8);
+  }
+  }
+ return offset;
 }

@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_C3_text.h"
 #include "egg_C3_text_assets.h"
 
@@ -345,4 +348,14 @@ void egg_C3_text_tick(void)
     }
 
     upload_counter_string();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_C3_text_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_font_load_state,32);
+  STATE_U(g_frame_counter,16);
+ return offset;
 }

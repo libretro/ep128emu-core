@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_D1_ruler.h"
 
 #include <stdbool.h>
@@ -480,4 +483,17 @@ void egg_D1_ruler_tick(void)
 
     build_frame();
     advance_state();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_D1_ruler_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_mode,32);
+  STATE_U(g_coordinate,16);
+  STATE_U(g_frame_hold,8);
+  STATE_U(g_pause_ticks,16);
+  STATE_U(g_apply_default_transparency_at_next_update,8);
+  STATE_U(g_is_tvc,8);
+ return offset;
 }

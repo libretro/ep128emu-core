@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_C4_blit.h"
 #include "egg_C4_blit_assets.h"
 
@@ -345,4 +348,16 @@ void egg_C4_blit_tick(void)
 
     define_current_animation_frames();
     build_scene();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_C4_blit_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_asset_load_state,32);
+  STATE_U(g_tick,16);
+  STATE_S(g_moving_x,16);
+  STATE_S(g_moving_dx,16);
+ return offset;
 }

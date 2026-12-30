@@ -25,34 +25,8 @@ extern "C" {
 #define TWODFX_EGG_MACHINE_BOTH \
     (TWODFX_EGG_MACHINE_ENTERPRISE | TWODFX_EGG_MACHINE_TVC)
 
-/**
- * Egg initialization callback.
- *
- * It is called once on core0 when a requested egg reaches the next safe scene-
- * update point, immediately after the egg manager has restored clean
- * power-on-style public graphics defaults. Use it to select any non-default
- * global modes, upload assets, define descriptors and construct the initial
- * shadow scene.
- *
- * It must not sleep or busy-wait for a long asynchronous operation. If it
- * starts RRAM clear or UNZX1 work, store an initialization phase in the egg's
- * own static state and continue from tick after the resource-job status reports
- * completion.
- */
 typedef void (*twodfx_egg_start_fn)(void);
 
-/**
- * Egg scene-update callback.
- *
- * It is called on accepted core0 scene-update opportunities according to the
- * selected 25/50 fps cadence, immediately before shadow state is published for
- * the next render. A tick can be delayed while an earlier render or resource
- * job remains busy, so it is not a guaranteed wall-clock timer.
- *
- * Only changing state normally belongs here. A sprite, descriptor or 2DPT slot
- * rewritten on every tick will overwrite a host-side F8h/F9h tweak of the same
- * object on the next tick. A static egg may register a NULL tick callback.
- */
 typedef void (*twodfx_egg_tick_fn)(void);
 
 /** One compile-time egg registration entry; registry array index is the ID. */
@@ -85,29 +59,6 @@ typedef struct {
 extern const twodfx_egg_definition_t
     twodfx_egg_registry[TWODFX_EGG_COUNT];
 
-/**
- * Reads and removes the oldest pending idle/unclaimed F9h byte.
- *
- * @param value
- *     Receives one byte when available. NULL returns false.
- *
- * @return
- *     true when a byte was returned; false immediately when the FIFO is empty.
- *
- * This operation is nonblocking, bounded-time and safe from normal core0 egg
- * code or core0 interrupt context. Bytes are returned in original order.
- *
- * Only writes already reaching the command parser's existing idle/unclaimed
- * F9h path are queued. Parameters and payload bytes consumed by uploads,
- * descriptor commands, 2DPT commands, ALTER_SPB or other active sessions are
- * not mirrored. Existing command-session behavior is otherwise unchanged.
- *
- * Selecting an egg immediately begins a fresh pending input stream, so an
- * idle F9h byte written after the C0h..DFh start command is retained even
- * before the deferred start callback runs. The previous egg cannot consume
- * that pending stream. Selecting another egg replaces it, and stopping egg
- * mode clears it.
- */
 bool twodfx_egg_read_f9(uint8_t *value);
 
 /**

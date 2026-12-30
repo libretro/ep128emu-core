@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_C5_pattern.h"
 
 #include <stdbool.h>
@@ -65,7 +68,7 @@ static void build_patterns(void)
 
             uint8_t dots;
             if (g_is_tvc) {
-                /* Keep the hardware-approved TVC pattern byte-for-byte. */
+                
                 dots = 9u;
                 if (((x == 3u || x == 11u) && (y == 2u || y == 6u)) ||
                     ((x == 7u || x == 15u) && y == 4u)) {
@@ -437,4 +440,18 @@ void egg_C5_pattern_tick(void)
 {
     ++g_tick;
     build_scene();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_C5_pattern_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_tick,16);
+  STATE_U(g_is_tvc,8);
+  for(size_t i0=0;i0<sizeof(g_patterns)/sizeof((g_patterns)[0]);++i0){
+  for(size_t i1=0;i1<sizeof(g_patterns[i0])/sizeof((g_patterns[i0])[0]);++i1){
+  STATE_U(g_patterns[i0][i1],8);
+  }
+  }
+ return offset;
 }

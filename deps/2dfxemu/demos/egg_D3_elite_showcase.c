@@ -1,22 +1,12 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_D3_elite_showcase.h"
 #include "egg_D3_elite_showcase_data.h"
 #include "twodfx_api.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
-
-/*
- * D3 Elite showcase cooperative scene builder (core0 ONLY).
- *
- * Each worker_step() performs ONE bounded task in main-loop idle time:
- * a vertex projection, face classification, planning one face, or writing
- * one 2DPT command.  Only complete shadow scenes are published at VSYNC.
- * This is egg-only scheduling; PIO, DMA and normal 2DPT API are unchanged.
- *
- * Adding a ship: add immutable geometry/metadata to egg_D3_elite_showcase_data.h,
- * then append its model descriptor.  No new worker or scene builder needed.
- */
-
 
 static int16_t sample_q12(uint32_t phase_q8)
 {
@@ -126,8 +116,8 @@ static void d3_classify_one(uint8_t f)
         d3.visible[f]=(facing>0);
         return;
     }
-    /* Preserve v1.0.4a per-triangle Cobra face visibility, including the
-     * original inward winding and the bent lower wing quadrilaterals. */
+    /* Cobra face visibility accounts for the model's inward winding and
+     * bent lower-wing quadrilaterals. */
     for(uint8_t k=1;k+1u<p->count;k++) {
         d3_rotated_t a=d3.rotated[p->vertex[0]];
         d3_rotated_t b=d3.rotated[p->vertex[k]];
@@ -364,4 +354,56 @@ void egg_D3_elite_step(void)
         d3.state=D3_READY;break;
     case D3_READY: case D3_IDLE: default: break;
     }
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_D3_elite_showcase_state(uint8_t *data,int load){
+ size_t offset=0;
+  {uint8_t model=255;for(unsigned j=0;j<D3_MODEL_COUNT;j++)if(d3.model==&d3_models[j])model=j;STATE_U(model,8);if(load)d3.model=model<D3_MODEL_COUNT?&d3_models[model]:NULL;}
+  STATE_S(d3.angles.sy,16);
+  STATE_S(d3.angles.cy,16);
+  STATE_S(d3.angles.sp,16);
+  STATE_S(d3.angles.cp,16);
+  STATE_S(d3.angles.sr,16);
+  STATE_S(d3.angles.cr,16);
+  for(size_t i0=0;i0<sizeof(d3.rotated)/sizeof((d3.rotated)[0]);++i0){
+  STATE_S(d3.rotated[i0].x,16);
+  STATE_S(d3.rotated[i0].y,16);
+  STATE_S(d3.rotated[i0].z,16);
+  }
+  for(size_t i0=0;i0<sizeof(d3.screen)/sizeof((d3.screen)[0]);++i0){
+  STATE_U(d3.screen[i0].x,16);
+  STATE_U(d3.screen[i0].y,16);
+  }
+  for(size_t i0=0;i0<sizeof(d3.visible)/sizeof((d3.visible)[0]);++i0){
+  STATE_U(d3.visible[i0],8);
+  }
+  for(size_t i0=0;i0<sizeof(d3.visible_tri)/sizeof((d3.visible_tri)[0]);++i0){
+  for(size_t i1=0;i1<sizeof(d3.visible_tri[i0])/sizeof((d3.visible_tri[i0])[0]);++i1){
+  STATE_U(d3.visible_tri[i0][i1],8);
+  }
+  }
+  for(size_t i0=0;i0<sizeof(d3.depth)/sizeof((d3.depth)[0]);++i0){
+  STATE_S(d3.depth[i0],16);
+  }
+  for(size_t i0=0;i0<sizeof(d3.sorted)/sizeof((d3.sorted)[0]);++i0){
+  STATE_U(d3.sorted[i0],8);
+  }
+  for(size_t i0=0;i0<sizeof(d3.bg)/sizeof((d3.bg)[0]);++i0){
+  STATE_U(d3.bg[i0].type,8);
+  STATE_U(d3.bg[i0].a,8);
+  STATE_U(d3.bg[i0].b,8);
+  STATE_U(d3.bg[i0].c,8);
+  STATE_U(d3.bg[i0].colour,8);
+  }
+  STATE_U(d3.bg_count,16);
+  STATE_U(d3.emit_index,16);
+  STATE_U(d3.item,8);
+  STATE_U(d3.model_idx,8);
+  STATE_U(d3.phase_tick,16);
+  STATE_U(d3.tvc,8);
+  STATE_U(d3.fault,8);
+  STATE_U(d3.state,32);
+ return offset;
 }

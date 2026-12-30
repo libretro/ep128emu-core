@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_CB_arcpie_benchmark.h"
 
 #include <stdbool.h>
@@ -215,4 +218,16 @@ void egg_CB_arcpie_benchmark_start(void)
 void egg_CB_arcpie_benchmark_tick(void)
 {
     /* Static scene: no per-frame table rebuild, preserving stable timing. */
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_CB_arcpie_benchmark_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_raw_x,16);
+  STATE_U(g_raw_y,16);
+  STATE_U(g_raw_width,16);
+  STATE_U(g_raw_height,16);
+ return offset;
 }

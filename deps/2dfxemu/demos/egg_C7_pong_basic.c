@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_C7_pong_basic.h"
 
 #include <stdbool.h>
@@ -510,4 +513,38 @@ void egg_C7_pong_basic_tick(void)
     update_game();
     build_scene();
     update_sprites();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_C7_pong_basic_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_geometry.field_x,16);
+  STATE_U(g_geometry.field_y,16);
+  STATE_U(g_geometry.field_width,16);
+  STATE_U(g_geometry.field_height,16);
+  STATE_U(g_is_tvc,8);
+  STATE_S(g_left_paddle_y,16);
+  STATE_S(g_right_paddle_y,16);
+  STATE_S(g_ball_x,16);
+  STATE_S(g_ball_y,16);
+  STATE_S(g_ball_dx,16);
+  STATE_S(g_ball_dy,16);
+  STATE_U(g_left_score,8);
+  STATE_U(g_right_score,8);
+  STATE_U(g_previous_input,8);
+  STATE_U(g_current_input,8);
+  STATE_U(g_serve_delay,16);
+  STATE_U(g_flash_timer,16);
+  STATE_U(g_tick,16);
+  for(size_t i0=0;i0<sizeof(g_left_paddle_pixels)/sizeof((g_left_paddle_pixels)[0]);++i0){
+  STATE_U(g_left_paddle_pixels[i0],8);
+  }
+  for(size_t i0=0;i0<sizeof(g_right_paddle_pixels)/sizeof((g_right_paddle_pixels)[0]);++i0){
+  STATE_U(g_right_paddle_pixels[i0],8);
+  }
+  for(size_t i0=0;i0<sizeof(g_ball_pixels)/sizeof((g_ball_pixels)[0]);++i0){
+  STATE_U(g_ball_pixels[i0],8);
+  }
+ return offset;
 }

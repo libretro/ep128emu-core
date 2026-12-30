@@ -3,19 +3,6 @@
 
 #include <stdint.h>
 
-/*
- * Generated C8 WOW Pong assets. DO NOT EDIT BY HAND.
- *
- * Generator: tools/generate_egg_C8_assets.py
- * Artwork/constants: egg_C8_pong_wow.h
- *
- * Profile-specific colour artwork is emitted separately for Enterprise and
- * TVC. These arrays are already in final internal 2dfx format and live in
- * flash. The egg uploads them directly to RRAM without any persistent
- * MCU-side staging buffer. The animated tilemap and score digits remain
- * runtime-generated because they are genuine live state.
- */
-
 /* egg_C8_ep_left_paddle_raw: 288 bytes. */
 static const uint8_t egg_C8_ep_left_paddle_raw[] = {
     0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x17, 0x11, 0x11, 0x11, 0x11, 0x71,

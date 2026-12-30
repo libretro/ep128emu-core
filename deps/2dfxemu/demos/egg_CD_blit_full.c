@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_CD_blit_full.h"
 
 #include <stdbool.h>
@@ -332,4 +335,25 @@ void egg_CD_blit_full_tick(void)
         g_stage = (uint8_t)((g_stage + 1u) % EGG_CD_STAGE_COUNT);
         build_scene();
     }
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_CD_blit_full_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_stage_tick,16);
+  STATE_U(g_stage,8);
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_bitmap_x,16);
+  STATE_U(g_bitmap_y,16);
+  STATE_U(g_bitmap_width,16);
+  STATE_U(g_bitmap_height,16);
+  STATE_U(g_bitmap_row_bytes,16);
+  for(size_t i0=0;i0<sizeof(g_bitmap_row)/sizeof((g_bitmap_row)[0]);++i0){
+  STATE_U(g_bitmap_row[i0],8);
+  }
+  for(size_t i0=0;i0<sizeof(g_smiley_pixels)/sizeof((g_smiley_pixels)[0]);++i0){
+  STATE_U(g_smiley_pixels[i0],8);
+  }
+ return offset;
 }

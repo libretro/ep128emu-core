@@ -3,18 +3,6 @@
 
 #include <stdint.h>
 
-/*
- * Generated CC diagnostic assets. DO NOT EDIT BY HAND.
- *
- * Generator: tools/generate_egg_CC_assets.py
- * Artwork/constants: egg_CC_diag.h
- *
- * Every deterministic resource remains separately named and is already
- * in final internal 2dfx format. The diagnostic uploads each array to its
- * deliberately chosen RRAM address when the corresponding stage begins;
- * no mutable MCU-side pixel work buffer is required.
- */
-
 #define EGG_CC_DIAG_ZX1_SPRITE_W       16u
 #define EGG_CC_DIAG_ZX1_SPRITE_H        8u
 #define EGG_CC_DIAG_ZX1_UNPACKED_BYTES 64u

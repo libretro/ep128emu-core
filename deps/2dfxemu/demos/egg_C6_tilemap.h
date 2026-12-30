@@ -3,40 +3,6 @@
 
 #include "twodfx_api.h"
 
-/*
- * Egg C6 — TILEMAP showcase
- * =========================
- *
- * Start from the host computer with:
- *
- *     OUT 248,198        (198 = C6h)
- *
- * Purpose
- * -------
- * Demonstrates the public C API for:
- *
- * - generating and uploading a bank of fixed 16x8 tiles;
- * - generating and updating a row-major tilemap in RRAM;
- * - defining tileset and tilemap descriptors;
- * - drawing a complete tilemap viewport with one TILEMAP command;
- * - changing only map bytes while leaving the 2DPT playlist and descriptors
- *   unchanged.
- *
- * What appears on screen
- * ----------------------
- * A framed 16x12-cell map contains a patterned border and several repeating
- * decorative tiles. One bright marker tile moves through the map. A solid bar
- * below the map makes profile-specific colour and geometry easy to inspect.
- *
- * Implementation style
- * --------------------
- * The .c file accesses 2dfx only through twodfx_api.h. Tiles and map cells are
- * assembled in ordinary MCU arrays and uploaded with twodfx_upload_raw(); it
- * does not touch resource_ram, raw 2DPBs, shadow tables or private renderer
- * helpers. All tunable resource, geometry, animation, tile and colour
- * constants live in this header.
- */
-
 /* ------------------------------------------------------------------------- */
 /* Resource allocation and descriptors                                       */
 /* ------------------------------------------------------------------------- */

@@ -3,45 +3,6 @@
 
 #include "twodfx_api.h"
 
-/*
- * Egg CA — Boulder-style smooth TILEMAP viewport
- * =================================================
- *
- * Start from the host computer with:
- *
- *     OUT 248,202        (202 = CAh)
- *
- * Purpose
- * -------
- * Demonstrates the practical large-level/small-window TILEMAP model:
- *
- * - one complete 160x100-cell level remains resident in RRAM;
- * - one tileset and one tilemap descriptor describe that resident data;
- * - the TILEMAP command selects a moving source-cell viewport;
- * - drawing one extra row and column allows sub-tile destination shifting;
- * - mask rectangles hide the shifted overscan strips;
- * - a normal sprite stays fixed at the viewport centre while the world moves.
- *
- * What appears on screen
- * ----------------------
- * A framed Boulder-style cave scrolls through a deterministic route. The
- * player remains fixed in the centre while the map moves underneath. TVC uses
- * a smaller VT-BASIC-safe viewport and additionally visits source positions
- * near the map edges to demonstrate clipping without wrapping.
- *
- * Implementation style
- * --------------------
- * Editable graphics remain in egg_CA_boulder_tiles.h in readable/import nibble
- * order. The .c file converts one tile and one two-row map strip at a time in small
- * MCU work buffers, uploads them with twodfx_upload_raw(), defines public
- * descriptors, and builds the scene with direct twodfx_2d_* calls. It never
- * touches resource_ram, raw SPBs/2DPBs, shadow tables or private renderer
- * helpers.
- *
- * All tunable resource, geometry, route, timing, colour and slot constants
- * live in this header.
- */
-
 /* ------------------------------------------------------------------------- */
 /* Resource allocation and descriptors                                       */
 /* ------------------------------------------------------------------------- */

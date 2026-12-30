@@ -1,4 +1,7 @@
-#include "egg_DF_graphics_test.h"
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
+#include "egg_D4_graphics_test.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -8,41 +11,41 @@
 
 static bool g_is_tvc;
 static uint32_t g_tick;
-static uint8_t g_patterns[EGG_DF_PATTERN_COUNT][TWODFX_PATTERN_BYTES];
+static uint8_t g_patterns[EGG_D4_PATTERN_COUNT][TWODFX_PATTERN_BYTES];
 
 /* One raw 4bpp bitmap, low nibble = left pixel. Intentionally odd width
- * to exercise the corrected ordinary BLIT row stride as well as odd crops. */
-#define EGG_DF_BITMAP_ID    60u
-#define EGG_DF_BITMAP_ADDR  0x5B0000u
-#define EGG_DF_BITMAP_W     161u
-#define EGG_DF_BITMAP_H     104u
-#define EGG_DF_PHASE_TICKS   1000u /* 20 seconds at 50 render ticks/second */
-#define EGG_DF_PHASE_COUNT   8u
-#define EGG_DF_PULSE_TICKS  250u /* 5-second shrink/grow cycle */
-/* Resources used only by DF clipping diagnostic, deliberately isolated from D3. */
-#define EGG_DF_CLIP_FONT_ID   61u
-#define EGG_DF_CLIP_FONT_ADDR 0x5C0000u
-#define EGG_DF_CLIP_STR_ADDR  0x5C0800u
-#define EGG_DF_CLIP_TILESET_ID 61u
-#define EGG_DF_CLIP_TILESET_ADDR 0x5C1000u
-#define EGG_DF_CLIP_TILEMAP_ID  29u
-#define EGG_DF_CLIP_TILEMAP_ADDR 0x5C2000u
+ * to demonstrate packed BLIT row stride as well as odd crops. */
+#define EGG_D4_BITMAP_ID    60u
+#define EGG_D4_BITMAP_ADDR  0x5B0000u
+#define EGG_D4_BITMAP_W     161u
+#define EGG_D4_BITMAP_H     104u
+#define EGG_D4_PHASE_TICKS   1000u /* 20 seconds at 50 render ticks/second */
+#define EGG_D4_PHASE_COUNT   6u
+#define EGG_D4_PULSE_TICKS  250u /* 5-second shrink/grow cycle */
+/* Resources used only by D4 clipping diagnostic, deliberately isolated from D3. */
+#define EGG_D4_CLIP_FONT_ID   61u
+#define EGG_D4_CLIP_FONT_ADDR 0x5C0000u
+#define EGG_D4_CLIP_STR_ADDR  0x5C0800u
+#define EGG_D4_CLIP_TILESET_ID 61u
+#define EGG_D4_CLIP_TILESET_ADDR 0x5C1000u
+#define EGG_D4_CLIP_TILEMAP_ID  29u
+#define EGG_D4_CLIP_TILEMAP_ADDR 0x5C2000u
 static uint8_t g_clip_font[128u * 8u];
 static uint8_t g_clip_tile[64u];
 static uint8_t g_clip_map[6u * 6u];
-static uint8_t g_test_bitmap[EGG_DF_BITMAP_H][(EGG_DF_BITMAP_W + 1u) / 2u];
+static uint8_t g_test_bitmap[EGG_D4_BITMAP_H][(EGG_D4_BITMAP_W + 1u) / 2u];
 
 static void build_bitmap_resource(void)
 {
-    for (uint16_t y = 0; y < EGG_DF_BITMAP_H; ++y) {
-        for (uint16_t x = 0; x < EGG_DF_BITMAP_W; ++x) {
+    for (uint16_t y = 0; y < EGG_D4_BITMAP_H; ++y) {
+        for (uint16_t x = 0; x < EGG_D4_BITMAP_W; ++x) {
             uint8_t c;
             /* High-contrast geometric texture: lines, coloured tiles and a
              * diagonal pattern make wrong source phase/scale obvious. */
             if ((x % 23u) < 2u || (y % 19u) < 2u)
                 c = g_is_tvc ? 15u : 4u;
             else if (((x / 16u) + (y / 13u)) % 4u == 0u)
-                c = g_is_tvc ? 3u : 3u;
+                c = 3u;
             else if (((x + 2u * y) / 11u) % 3u == 0u)
                 c = g_is_tvc ? 7u : 6u;
             else if (x < 80u)
@@ -54,10 +57,10 @@ static void build_bitmap_resource(void)
             else *dst = (uint8_t)((*dst & 0xF0u) | (c & 0x0Fu));
         }
     }
-    twodfx_upload_raw(EGG_DF_BITMAP_ADDR, &g_test_bitmap[0][0],
+    twodfx_upload_raw(EGG_D4_BITMAP_ADDR, &g_test_bitmap[0][0],
                       sizeof(g_test_bitmap));
-    twodfx_define_bitmap(EGG_DF_BITMAP_ID, EGG_DF_BITMAP_ADDR,
-                         EGG_DF_BITMAP_W, EGG_DF_BITMAP_H);
+    twodfx_define_bitmap(EGG_D4_BITMAP_ID, EGG_D4_BITMAP_ADDR,
+                         EGG_D4_BITMAP_W, EGG_D4_BITMAP_H);
 }
 
 static uint8_t pack_pixels(uint8_t left, uint8_t right)
@@ -93,12 +96,12 @@ static uint8_t frame_colour(void)
 
 static uint8_t accent_a(void)
 {
-    return g_is_tvc ? 3u : 3u;
+    return 3u;
 }
 
 static uint8_t accent_b(void)
 {
-    return g_is_tvc ? 5u : 5u;
+    return 5u;
 }
 
 static uint8_t accent_c(void)
@@ -131,14 +134,18 @@ static void build_patterns(void)
                 c1 = accent_a();
             }
             set_pattern_pixel(1u, x, y, c1);
+            /* Comparison pattern: transparent holes, target pixels, and asymmetric
+             * stripes make both nibble alignment and local phase visible. */
+            set_pattern_pixel(2u, x, y,
+                ((x + 3u*y) & 7u) < 3u ? 0u : ((x & 4u) ? target : accent_a()));
         }
     }
 
-    twodfx_upload_raw(EGG_DF_PATTERN_BANK_ADDRESS,
+    twodfx_upload_raw(EGG_D4_PATTERN_BANK_ADDRESS,
                       g_patterns,
                       sizeof(g_patterns));
-    twodfx_define_pattern(EGG_DF_PATTERN_DESCRIPTOR,
-                          EGG_DF_PATTERN_BANK_ADDRESS);
+    twodfx_define_pattern(EGG_D4_PATTERN_DESCRIPTOR,
+                          EGG_D4_PATTERN_BANK_ADDRESS);
 }
 
 static int16_t triangle_wave(uint16_t tick, uint16_t period, int16_t amplitude)
@@ -151,108 +158,51 @@ static int16_t triangle_wave(uint16_t tick, uint16_t period, int16_t amplitude)
                      (int32_t)half);
 }
 
+/* Four identical concave arrow polygons provide a direct comparison:
+ * top-left local/opaque, top-right screen/opaque; bottom repeats with
+ * transparent source pixels. The seed moves with its polygon. */
 static void build_pattern_scene(void)
 {
-    const uint16_t safe_x = TWODFX_BASIC_SAFE_MIN_X;
-    const uint16_t safe_y = TWODFX_BASIC_SAFE_MIN_Y;
-    const uint16_t safe_w = TWODFX_BASIC_SAFE_WIDTH;
-    const uint16_t safe_h = TWODFX_BASIC_SAFE_HEIGHT;
-
-    const uint16_t margin_x = 20u;
-    const uint16_t margin_y = 16u;
-    const uint16_t gap = 20u;
-    const uint16_t panel_y = (uint16_t)(safe_y + margin_y);
-    const uint16_t panel_h = (uint16_t)(safe_h - margin_y * 2u);
-    const uint16_t panel_w = (uint16_t)((safe_w - margin_x * 2u - gap) / 2u);
-    const uint16_t left_x = (uint16_t)(safe_x + margin_x);
-    const uint16_t right_x = (uint16_t)(left_x + panel_w + gap);
-
-    const uint8_t target = target_colour();
-    const uint8_t frame = frame_colour();
+    const uint16_t sx = TWODFX_BASIC_SAFE_MIN_X;
+    const uint16_t sy = TWODFX_BASIC_SAFE_MIN_Y;
+    const uint16_t sw = TWODFX_BASIC_SAFE_WIDTH;
+    const uint16_t sh = TWODFX_BASIC_SAFE_HEIGHT;
+    const uint16_t w = (uint16_t)(((sw - 60u) / 2u) | 1u);
+    const uint16_t h = (uint16_t)((sh - 60u) / 2u);
+    const int8_t ox = (int8_t)triangle_wave((uint16_t)g_tick, 112u, 9);
+    const int8_t oy = (int8_t)triangle_wave((uint16_t)(g_tick + 23u), 128u, 5);
     uint8_t slot = 0u;
-
     twodfx_reset_2dpt_all();
+    twodfx_2d_set_color(TWODFX_LAYER_BACKGROUND, slot++, target_colour(), 0u);
+    twodfx_2d_fill_rect(TWODFX_LAYER_BACKGROUND, slot++, sx, sy, sw, sh);
+    twodfx_2d_set_xy_offset(TWODFX_LAYER_BACKGROUND, slot++, ox, oy);
 
-    /* Solid target-colour field. The white outlines isolate two regions. */
-    twodfx_2d_set_color(TWODFX_LAYER_BACKGROUND, slot++, target, 0u);
-    twodfx_2d_fill_rect(TWODFX_LAYER_BACKGROUND, slot++,
-                        safe_x, safe_y, safe_w, safe_h);
-
-    twodfx_2d_set_color(TWODFX_LAYER_BACKGROUND, slot++, frame, 0u);
-    twodfx_2d_rect(TWODFX_LAYER_BACKGROUND, slot++,
-                   safe_x, safe_y, safe_w, safe_h, 1u);
-
-    /*
-     * Move both enclosed regions with one replay-state SET_XY_OFFSET. The solid
-     * target field and outer frame above remain stationary. PATTERN_BUCKET_FILL
-     * is intentionally anchored to absolute screen coordinates, so the dither
-     * field itself must remain visually stationary while the outlines move
-     * across it. Moving an edge by one pixel therefore exposes the opposite
-     * AB/BABA phase instead of shifting/flashing the whole pattern.
-     */
-    const int8_t scene_offset_x = (int8_t)triangle_wave(
-        (uint16_t)(g_tick + 11u),
-        EGG_DF_OFFSET_X_PERIOD,
-        EGG_DF_OFFSET_X_AMPLITUDE);
-    const int8_t scene_offset_y = (int8_t)triangle_wave(
-        (uint16_t)(g_tick + 37u),
-        EGG_DF_OFFSET_Y_PERIOD,
-        EGG_DF_OFFSET_Y_AMPLITUDE);
-
-    twodfx_2d_set_xy_offset(TWODFX_LAYER_BACKGROUND, slot++,
-                            scene_offset_x, scene_offset_y);
-
-    /* Left: ellipse outline; transparent paper preserves target-colour interior. */
-    const uint16_t left_cx = (uint16_t)(left_x + panel_w / 2u);
-    const uint16_t left_cy = (uint16_t)(panel_y + panel_h / 2u);
-    const uint16_t left_rx = (uint16_t)(panel_w / 2u - 8u);
-    const uint16_t left_ry = (uint16_t)(panel_h / 2u - 8u);
-    twodfx_2d_ellipse(TWODFX_LAYER_BACKGROUND, slot++,
-                      left_cx, left_cy, left_rx, left_ry, 1u);
-
-    /* Right: deliberately non-rectangular closed polygon made from LINEs. */
-    const uint16_t rx0 = (uint16_t)(right_x + 8u);
-    const uint16_t rx1 = (uint16_t)(right_x + panel_w - 9u);
-    const uint16_t ry0 = (uint16_t)(panel_y + 10u);
-    const uint16_t ry1 = (uint16_t)(panel_y + panel_h - 11u);
-    const uint16_t rym = (uint16_t)((ry0 + ry1) / 2u);
-    const uint16_t inset = (uint16_t)(panel_w / 5u);
-
-    twodfx_2d_line(TWODFX_LAYER_BACKGROUND, slot++, rx0, ry0,
-                   (uint16_t)(rx1 - inset), ry0, 1u);
-    twodfx_2d_line(TWODFX_LAYER_BACKGROUND, slot++,
-                   (uint16_t)(rx1 - inset), ry0, rx1, rym, 1u);
-    twodfx_2d_line(TWODFX_LAYER_BACKGROUND, slot++, rx1, rym,
-                   (uint16_t)(rx1 - inset), ry1, 1u);
-    twodfx_2d_line(TWODFX_LAYER_BACKGROUND, slot++,
-                   (uint16_t)(rx1 - inset), ry1, (uint16_t)(rx0 + inset), ry1, 1u);
-    twodfx_2d_line(TWODFX_LAYER_BACKGROUND, slot++,
-                   (uint16_t)(rx0 + inset), ry1, rx0, rym, 1u);
-    twodfx_2d_line(TWODFX_LAYER_BACKGROUND, slot++, rx0, rym, rx0, ry0, 1u);
-
-    /*
-     * The seeds move independently inside the offset shapes. Pattern phase must
-     * remain independent of the seed and locked to absolute screen coordinates.
-     */
-    int16_t dx0 = triangle_wave((uint16_t)(g_tick + 7u), 80u, 12);
-    int16_t dy0 = triangle_wave((uint16_t)(g_tick + 19u), 96u, 8);
-    int16_t dx1 = triangle_wave((uint16_t)(g_tick + 31u), 88u, 10);
-    int16_t dy1 = triangle_wave((uint16_t)(g_tick + 3u), 72u, 8);
-
-    twodfx_2d_pattern_bucket_fill(TWODFX_LAYER_BACKGROUND, slot++,
-                                  (uint16_t)((int32_t)left_cx + dx0),
-                                  (uint16_t)((int32_t)left_cy + dy0),
-                                  EGG_DF_PATTERN_DESCRIPTOR, 0u);
-
-    twodfx_2d_pattern_bucket_fill(TWODFX_LAYER_BACKGROUND, slot++,
-                                  (uint16_t)((int32_t)((rx0 + rx1) / 2u) + dx1),
-                                  (uint16_t)((int32_t)rym + dy1),
-                                  EGG_DF_PATTERN_DESCRIPTOR, 1u);
-
+    for (uint8_t i = 0u; i < 4u; ++i) {
+        const uint16_t x = (uint16_t)((sx + 15u + (i & 1u) * (sw / 2u)) | 1u);
+        const uint16_t y = (uint16_t)(sy + 15u + (i >> 1) * (sh / 2u));
+        const uint16_t neck = (uint16_t)(w * 3u / 5u);
+        const uint16_t upper = (uint16_t)(h / 4u);
+        const uint16_t lower = (uint16_t)(h * 3u / 4u);
+        const uint16_t vx[7] = {x, x + neck, x + neck, x + w - 1u,
+                               x + neck, x + neck, x};
+        const uint16_t vy[7] = {y + upper, y + upper, y, y + h / 2u,
+                               y + h - 1u, y + lower, y + lower};
+        twodfx_2d_set_color(TWODFX_LAYER_BACKGROUND, slot++, frame_colour(), 0u);
+        for (uint8_t edge = 0u; edge < 7u; ++edge) {
+            const uint8_t next = (uint8_t)((edge + 1u) % 7u);
+            twodfx_2d_line(TWODFX_LAYER_BACKGROUND, slot++,
+                          vx[edge], vy[edge], vx[next], vy[next], 1u);
+        }
+        const uint8_t flags = (uint8_t)(
+            ((i & 1u) ? TWODFX_PATTERN_SCREEN_ORIGIN : 0u) |
+            ((i & 2u) ? TWODFX_PATTERN_TRANSPARENT : 0u));
+        twodfx_2d_pattern_bucket_fill_ex(TWODFX_LAYER_BACKGROUND, slot++,
+            x + w / 3u, y + h / 2u, EGG_D4_PATTERN_DESCRIPTOR, 2u, flags);
+    }
     twodfx_2d_ret(TWODFX_LAYER_BACKGROUND, slot);
 }
 
-static void build_bitmap_scene(uint8_t phase)
+static void build_bitmap_scene(bool stretch)
 {
     const uint16_t bx = (uint16_t)(TWODFX_BASIC_SAFE_MIN_X + 29u);
     const uint16_t by = (uint16_t)(TWODFX_BASIC_SAFE_MIN_Y + 35u);
@@ -268,40 +218,29 @@ static void build_bitmap_scene(uint8_t phase)
                         g_is_tvc ? 15u : 4u, 0u);
     twodfx_2d_rect(TWODFX_LAYER_BACKGROUND, slot++,
                    (uint16_t)(bx - 1u), (uint16_t)(by - 1u),
-                   EGG_DF_BITMAP_W + 2u, EGG_DF_BITMAP_H + 2u, 1u);
+                   EGG_D4_BITMAP_W + 2u, EGG_D4_BITMAP_H + 2u, 1u);
     twodfx_2d_blit(TWODFX_LAYER_BACKGROUND, slot++, bx, by,
-                   EGG_DF_BITMAP_ID, TWODFX_BLIT_EXACT);
+                   EGG_D4_BITMAP_ID, TWODFX_BLIT_EXACT);
     /* Source selection in red on both Enterprise and TVC: visibly distinct
      * from the white/yellow frame around the full source bitmap. */
     twodfx_2d_set_color(TWODFX_LAYER_BACKGROUND, slot++, 3u, 0u);
     twodfx_2d_rect(TWODFX_LAYER_BACKGROUND, slot++,
                    (uint16_t)(bx + sx), (uint16_t)(by + sy), sw, sh, 1u);
 
-    /* Only the right-hand object is translated. The left source bitmap and
-     * selected rectangle stay fixed for a direct side-by-side comparison. */
-    int8_t ox = 0, oy = 0;
-    if (phase == 2u || phase == 4u) {
-        ox = (int8_t)triangle_wave((uint16_t)g_tick, 96u, 10);
-        oy = (int8_t)triangle_wave((uint16_t)(g_tick + 25u), 128u, 7);
-    }
-    twodfx_2d_set_xy_offset(TWODFX_LAYER_BACKGROUND, slot++, ox, oy);
-    if (phase == 1u || phase == 2u) {
+    if (!stretch) {
         twodfx_2d_crop_blit(TWODFX_LAYER_BACKGROUND, slot++,
-                            EGG_DF_BITMAP_ID, TWODFX_BLIT_EXACT,
+                            EGG_D4_BITMAP_ID, TWODFX_BLIT_EXACT,
                             sx, sy, sw, sh, dx, (uint16_t)(dy + 34u));
     } else {
         twodfx_2d_stretch_blit(TWODFX_LAYER_BACKGROUND, slot++,
-                               EGG_DF_BITMAP_ID, TWODFX_BLIT_EXACT,
+                               EGG_D4_BITMAP_ID, TWODFX_BLIT_EXACT,
                                sx, sy, sw, sh, dx, dy, 153u, 149u);
     }
-    twodfx_2d_set_xy_offset(TWODFX_LAYER_BACKGROUND, slot++, 0, 0);
-
     twodfx_2d_ret(TWODFX_LAYER_BACKGROUND, slot);
 }
 
-
 /* 8x8 1bpp text proof for DRAW_TEXT clipping. Four glyphs are enough. */
-static void df_prepare_clip_assets(void)
+static void prepare_clip_assets(void)
 {
     static const uint8_t glyph_c[8] = {0x3c,0x42,0x40,0x40,0x40,0x42,0x3c,0};
     static const uint8_t glyph_l[8] = {0x40,0x40,0x40,0x40,0x40,0x40,0x7e,0};
@@ -313,9 +252,9 @@ static void df_prepare_clip_assets(void)
     memcpy(&g_clip_font['L' * 8u], glyph_l, 8u);
     memcpy(&g_clip_font['I' * 8u], glyph_i, 8u);
     memcpy(&g_clip_font['P' * 8u], glyph_p, 8u);
-    twodfx_upload_raw(EGG_DF_CLIP_FONT_ADDR, g_clip_font, sizeof(g_clip_font));
-    twodfx_upload_raw(EGG_DF_CLIP_STR_ADDR, text, sizeof(text));
-    twodfx_define_font(EGG_DF_CLIP_FONT_ID, EGG_DF_CLIP_FONT_ADDR, 1u, 1u);
+    twodfx_upload_raw(EGG_D4_CLIP_FONT_ADDR, g_clip_font, sizeof(g_clip_font));
+    twodfx_upload_raw(EGG_D4_CLIP_STR_ADDR, text, sizeof(text));
+    twodfx_define_font(EGG_D4_CLIP_FONT_ID, EGG_D4_CLIP_FONT_ADDR, 1u, 1u);
     for (uint8_t y = 0u; y < 8u; y++) {
         for (uint8_t x = 0u; x < 16u; x += 2u) {
             uint8_t a = ((x + y) & 4u) ? accent_a() : accent_b();
@@ -324,18 +263,18 @@ static void df_prepare_clip_assets(void)
         }
     }
     memset(g_clip_map, 0, sizeof(g_clip_map));
-    twodfx_upload_raw(EGG_DF_CLIP_TILESET_ADDR, g_clip_tile, sizeof(g_clip_tile));
-    twodfx_upload_raw(EGG_DF_CLIP_TILEMAP_ADDR, g_clip_map, sizeof(g_clip_map));
-    twodfx_define_tileset(EGG_DF_CLIP_TILESET_ID, EGG_DF_CLIP_TILESET_ADDR);
-    twodfx_define_tilemap(EGG_DF_CLIP_TILEMAP_ID, EGG_DF_CLIP_TILEMAP_ADDR,
-                          6u, 6u, EGG_DF_CLIP_TILESET_ID);
+    twodfx_upload_raw(EGG_D4_CLIP_TILESET_ADDR, g_clip_tile, sizeof(g_clip_tile));
+    twodfx_upload_raw(EGG_D4_CLIP_TILEMAP_ADDR, g_clip_map, sizeof(g_clip_map));
+    twodfx_define_tileset(EGG_D4_CLIP_TILESET_ID, EGG_D4_CLIP_TILESET_ADDR);
+    twodfx_define_tilemap(EGG_D4_CLIP_TILEMAP_ID, EGG_D4_CLIP_TILEMAP_ADDR,
+                          6u, 6u, EGG_D4_CLIP_TILESET_ID);
 }
 
 /* All three final phases render the SAME moving scene.  The full-screen
  * phase has no SET_CLIP_RECT; the other two vary only the clipping window.
  * Keeping identical scene commands makes frame-time scope comparisons useful.
  * These max-visible extents are measured separately for Enterprise and TVC. */
-static uint8_t df_build_clip_scene(uint8_t phase)
+static uint8_t build_clip_scene(uint8_t phase)
 {
     const uint16_t visible_x = TWODFX_MAX_VISIBLE_MIN_X;
     const uint16_t visible_y = TWODFX_MAX_VISIBLE_MIN_Y;
@@ -346,8 +285,8 @@ static uint8_t df_build_clip_scene(uint8_t phase)
     const uint16_t safe_w = TWODFX_BASIC_SAFE_WIDTH;
     const uint16_t safe_h = TWODFX_BASIC_SAFE_HEIGHT;
 
-    /* The original fixed viewport also defines fixed object positions. All
-     * geometry stays stationary relative to it in phases 6, 7 and 8; only
+    /* The fixed viewport also defines fixed object positions. All
+     * geometry stays stationary relative to it in scenes 4, 5 and 6; only
      * SET_CLIP_RECT changes, never the source geometry or the wave timing. */
     const uint16_t base_x = (uint16_t)(safe_x + safe_w / 4u + 1u);
     const uint16_t base_y = (uint16_t)(safe_y + 33u);
@@ -359,15 +298,15 @@ static uint8_t df_build_clip_scene(uint8_t phase)
 
     uint16_t clip_x = base_x, clip_y = base_y;
     uint16_t clip_w = base_w, clip_h = base_h;
-    if (phase == 7u) {
+    if (phase == 5u) {
         /* Four complete full-to-small-to-full cycles in this 20s phase.
          * Keep both axes centred so the clip genuinely grows/shrinks.
          * Odd widths exercise the 4bpp nibble clipping path repeatedly. */
-        const uint16_t local_tick = (uint16_t)(g_tick % EGG_DF_PHASE_TICKS);
-        const uint16_t wave = (uint16_t)(local_tick % EGG_DF_PULSE_TICKS);
-        const uint16_t half = EGG_DF_PULSE_TICKS / 2u;
+        const uint16_t local_tick = (uint16_t)(g_tick % EGG_D4_PHASE_TICKS);
+        const uint16_t wave = (uint16_t)(local_tick % EGG_D4_PULSE_TICKS);
+        const uint16_t half = EGG_D4_PULSE_TICKS / 2u;
         const uint16_t shrink = (wave <= half) ? wave :
-                                 (uint16_t)(EGG_DF_PULSE_TICKS - wave);
+                                 (uint16_t)(EGG_D4_PULSE_TICKS - wave);
         const uint16_t max_w = (uint16_t)(visible_w - 6u);
         const uint16_t max_h = (uint16_t)(visible_h - 6u);
         const uint16_t min_w = (uint16_t)(visible_w / 5u);
@@ -390,7 +329,7 @@ static uint8_t df_build_clip_scene(uint8_t phase)
     twodfx_2d_set_color(TWODFX_LAYER_BACKGROUND, slot++, g_is_tvc ? 8u : 1u, 0u);
     twodfx_2d_fill_rect(TWODFX_LAYER_BACKGROUND, slot++,
                         visible_x, visible_y, visible_w, visible_h);
-    if (phase != 5u) {
+    if (phase != 3u) {
         twodfx_2d_set_clip_rect(TWODFX_LAYER_BACKGROUND, slot++,
                                 clip_x, clip_y, clip_w, clip_h);
     }
@@ -412,16 +351,14 @@ static uint8_t df_build_clip_scene(uint8_t phase)
     twodfx_2d_set_color(TWODFX_LAYER_BACKGROUND, slot++, target_colour(), 0u);
     twodfx_2d_fill_rect(TWODFX_LAYER_BACKGROUND, slot++,
                         base_x, base_y, base_w / 2u, base_h);
-    /* Keep the four-colour seed inside the smallest centred clip.  The old
-     * seed near base_x left the clip at minimum size and the fill correctly
-     * became a no-op, giving the impression that the pattern vanished. */
+    /* Keep the four-colour seed inside the smallest centred clip. */
     twodfx_2d_pattern_bucket_fill(TWODFX_LAYER_BACKGROUND, slot++,
                                   (uint16_t)(center_x - 25u), center_y,
-                                  EGG_DF_PATTERN_DESCRIPTOR, 1u);
+                                  EGG_D4_PATTERN_DESCRIPTOR, 1u);
 
     /* The XY offset uses phase-local time, so each mode repeats the same
      * translations at the same points in its 20-second scope window. */
-    const uint16_t t = (uint16_t)(g_tick % EGG_DF_PHASE_TICKS);
+    const uint16_t t = (uint16_t)(g_tick % EGG_D4_PHASE_TICKS);
     const int8_t ox = (int8_t)triangle_wave(t, 110u, 23);
     const int8_t oy = (int8_t)triangle_wave((uint16_t)(t + 21u), 130u, 12);
     twodfx_2d_set_xy_offset(TWODFX_LAYER_BACKGROUND, slot++, ox, oy);
@@ -444,14 +381,14 @@ static uint8_t df_build_clip_scene(uint8_t phase)
     twodfx_2d_pattern_fill(TWODFX_LAYER_BACKGROUND, slot++,
         (uint16_t)(visible_x + 11u), (uint16_t)(visible_y + 19u),
         (uint16_t)(visible_w - 22u), (uint16_t)(visible_h / 3u),
-        EGG_DF_PATTERN_DESCRIPTOR, 0u);
+        EGG_D4_PATTERN_DESCRIPTOR, 0u);
     twodfx_2d_crop_blit(TWODFX_LAYER_BACKGROUND, slot++,
-                        EGG_DF_BITMAP_ID, TWODFX_BLIT_EXACT,
+                        EGG_D4_BITMAP_ID, TWODFX_BLIT_EXACT,
                         7u, 7u, 67u, 65u,
                         (uint16_t)(base_x + base_w - 38u),
                         (uint16_t)(base_y - 16u));
     twodfx_2d_stretch_blit(TWODFX_LAYER_BACKGROUND, slot++,
-                           EGG_DF_BITMAP_ID, TWODFX_BLIT_EXACT,
+                           EGG_D4_BITMAP_ID, TWODFX_BLIT_EXACT,
                            17u, 9u, 67u, 65u,
                            (uint16_t)(base_x - 46u),
                            (uint16_t)(base_y + base_h - 70u),
@@ -459,17 +396,17 @@ static uint8_t df_build_clip_scene(uint8_t phase)
     twodfx_2d_blit(TWODFX_LAYER_BACKGROUND, slot++,
                    (uint16_t)(base_x + base_w - 40u),
                    (uint16_t)(base_y + base_h - 59u),
-                   EGG_DF_BITMAP_ID, TWODFX_BLIT_EXACT);
+                   EGG_D4_BITMAP_ID, TWODFX_BLIT_EXACT);
     twodfx_2d_draw_text(TWODFX_LAYER_BACKGROUND, slot++,
                         (uint16_t)(base_x + base_w - 18u),
                         (uint16_t)(base_y + 13u),
-                        EGG_DF_CLIP_FONT_ID, EGG_DF_CLIP_STR_ADDR);
+                        EGG_D4_CLIP_FONT_ID, EGG_D4_CLIP_STR_ADDR);
     twodfx_2d_tilemap(TWODFX_LAYER_BACKGROUND, slot++,
                       (uint16_t)(base_x + base_w - 29u),
                       (uint16_t)(base_y + base_h - 18u),
-                      EGG_DF_CLIP_TILEMAP_ID, 0u, 0u, 6u, 6u);
+                      EGG_D4_CLIP_TILEMAP_ID, 0u, 0u, 6u, 6u);
 
-    /* Zero-area clip remains an explicit regression inside all three phases.
+    /* A zero-area clip suppresses drawing inside all three phases.
      * It may not leak even a nibble, then the full clip is restored. */
     twodfx_2d_set_clip_rect(TWODFX_LAYER_BACKGROUND, slot++,
                             clip_x, clip_y, 0u, 0u);
@@ -487,7 +424,7 @@ static uint8_t df_build_clip_scene(uint8_t phase)
     twodfx_2d_set_color(TWODFX_LAYER_FOREGROUND, fg++, outline, 0u);
     twodfx_2d_rect(TWODFX_LAYER_FOREGROUND, fg++,
                    visible_x, visible_y, visible_w, visible_h, 1u);
-    if (phase != 5u) {
+    if (phase != 3u) {
         twodfx_2d_rect(TWODFX_LAYER_FOREGROUND, fg++,
                        clip_x, clip_y, clip_w, clip_h, 1u);
     }
@@ -496,13 +433,13 @@ static uint8_t df_build_clip_scene(uint8_t phase)
 
 /* The same foreground progress strip is displayed in EVERY phase.  It is
  * outside the background's clip state and unaffected by XY translation.
- * Eight 17x5 bars are small enough for the narrowest TVC BASIC-safe area. */
-static void df_draw_phase_indicator(uint8_t phase, uint8_t slot)
+ * Six 17x5 bars fit within both BASIC-safe areas. */
+static void draw_phase_indicator(uint8_t phase, uint8_t slot)
 {
     const uint16_t x = (uint16_t)(TWODFX_BASIC_SAFE_MIN_X + 34u);
     const uint16_t y = (uint16_t)(TWODFX_BASIC_SAFE_MIN_Y +
                                    TWODFX_BASIC_SAFE_HEIGHT - 12u);
-    for (uint8_t i = 0u; i < EGG_DF_PHASE_COUNT; i++) {
+    for (uint8_t i = 0u; i < EGG_D4_PHASE_COUNT; i++) {
         twodfx_2d_set_color(TWODFX_LAYER_FOREGROUND, slot++,
                             i == phase ? (g_is_tvc ? 15u : 4u) :
                                          (g_is_tvc ? 8u : 5u), 0u);
@@ -512,26 +449,54 @@ static void df_draw_phase_indicator(uint8_t phase, uint8_t slot)
     twodfx_2d_ret(TWODFX_LAYER_FOREGROUND, slot);
 }
 
-void egg_DF_graphics_test_start(void)
+void egg_D4_graphics_test_start(void)
 {
     twodfx_reset_sprites();
     g_is_tvc = twodfx_get_machine() == TWODFX_MACHINE_TVC;
     g_tick = 0u;
     build_patterns();
     build_bitmap_resource();
-    df_prepare_clip_assets();
+    prepare_clip_assets();
     build_pattern_scene();
-    df_draw_phase_indicator(0u, 0u);
+    draw_phase_indicator(0u, 0u);
 }
 
-void egg_DF_graphics_test_tick(void)
+void egg_D4_graphics_test_tick(void)
 {
     g_tick++;
-    const uint8_t phase = (uint8_t)((g_tick / EGG_DF_PHASE_TICKS) %
-                                     EGG_DF_PHASE_COUNT);
+    const uint8_t phase = (uint8_t)((g_tick / EGG_D4_PHASE_TICKS) %
+                                     EGG_D4_PHASE_COUNT);
     uint8_t fg_slot = 0u;
     if (phase == 0u) build_pattern_scene();
-    else if (phase >= 5u) fg_slot = df_build_clip_scene(phase);
-    else build_bitmap_scene(phase);
-    df_draw_phase_indicator(phase, fg_slot);
+    else if (phase <= 2u) build_bitmap_scene(phase == 2u);
+    else fg_slot = build_clip_scene(phase);
+    draw_phase_indicator(phase, fg_slot);
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_D4_graphics_test_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_tick,32);
+  for(size_t i0=0;i0<sizeof(g_patterns)/sizeof((g_patterns)[0]);++i0){
+  for(size_t i1=0;i1<sizeof(g_patterns[i0])/sizeof((g_patterns[i0])[0]);++i1){
+  STATE_U(g_patterns[i0][i1],8);
+  }
+  }
+  for(size_t i0=0;i0<sizeof(g_clip_font)/sizeof((g_clip_font)[0]);++i0){
+  STATE_U(g_clip_font[i0],8);
+  }
+  for(size_t i0=0;i0<sizeof(g_clip_tile)/sizeof((g_clip_tile)[0]);++i0){
+  STATE_U(g_clip_tile[i0],8);
+  }
+  for(size_t i0=0;i0<sizeof(g_clip_map)/sizeof((g_clip_map)[0]);++i0){
+  STATE_U(g_clip_map[i0],8);
+  }
+  for(size_t i0=0;i0<sizeof(g_test_bitmap)/sizeof((g_test_bitmap)[0]);++i0){
+  for(size_t i1=0;i1<sizeof(g_test_bitmap[i0])/sizeof((g_test_bitmap[i0])[0]);++i1){
+  STATE_U(g_test_bitmap[i0][i1],8);
+  }
+  }
+ return offset;
 }

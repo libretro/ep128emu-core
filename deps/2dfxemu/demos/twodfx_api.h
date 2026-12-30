@@ -1,28 +1,6 @@
 #ifndef TWODFX_API_H
 #define TWODFX_API_H
 
-/*
- * 2dfx firmware-extension C API
- *
- * This is the supported source-level interface for firmware-resident eggs and
- * third-party firmware extensions. It exposes typed operations over the same
- * renderer state used by the F8h/F9h host protocol without exposing protocol
- * opcodes, GPIO/PIO/DMA details, raw SPB/2DPB layouts or renderer-cache
- * internals.
- *
- * Calling model
- * -------------
- * - Call these functions from core0 egg start/tick code unless a function
- *   explicitly states that interrupt use is supported.
- * - Sprite, descriptor and 2DPT calls update shadow scene state. The normal
- *   frame-synchronous publication path presents that state to core1.
- * - Resource-RAM writes are immediate. Do not overwrite a resource that an
- *   in-progress render may still be reading.
- * - Host F8h/F9h commands and this C API operate on the same shadow scene.
- *   The later write wins. State rewritten by an egg on every tick will replace
- *   a host-side interactive change on the next tick.
- */
-
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -45,7 +23,9 @@ typedef enum {
     TWODFX_MESH_FILLED = 1,
     TWODFX_MESH_FWE = 2
 } twodfx_mesh_mode_t;
-/* Counts 1..256 vertices, 1..512 triangles; invalid definitions become inert. */
+/* Mesh IDs 0..255; logical counts 1..256 vertices, 1..512 triangles.
+ * This C API accepts actual counts; only the wire encodes count-minus-one.
+ * Invalid definitions become inert. */
 void twodfx_3d_define_mesh(uint8_t id, uint32_t resource_addr,
                           uint16_t vertices, uint16_t triangles);
 void twodfx_3d_set_projection(uint16_t fx, uint16_t fy,
@@ -58,22 +38,12 @@ void twodfx_3d_draw_mesh(uint8_t layer, uint8_t slot, uint8_t id,
 /* Boot-selected machine and practical geometry                              */
 /* ------------------------------------------------------------------------- */
 
-/** Machine profile selected from the GPIO20 strap during firmware boot. */
+/** Machine profile selected when the device is created. */
 typedef enum {
     TWODFX_MACHINE_ENTERPRISE = 0,
     TWODFX_MACHINE_TVC        = 1
 } twodfx_machine_t;
 
-/**
- * Returns the machine profile selected when 2dfx started.
- *
- * @return
- *     TWODFX_MACHINE_ENTERPRISE or TWODFX_MACHINE_TVC.
- *
- * An egg may use the result to choose machine-appropriate colours, resources,
- * layout or presentation behavior. The selected profile cannot change until
- * the RP2354 is reset.
- */
 twodfx_machine_t twodfx_get_machine(void);
 
 /*
@@ -202,21 +172,6 @@ typedef enum {
     TWODFX_ENGINE_FORCED_ON
 } twodfx_engine_mode_t;
 
-/**
- * Changes the 2dfx engine mode.
- *
- * @param mode
- *     TWODFX_ENGINE_OFF, TWODFX_ENGINE_NORMAL or
- *     TWODFX_ENGINE_FORCED_ON.
- *
- * OFF leaves the computer's normal display visible, electrically releases
- * EC0..EC3 and prevents new render jobs. Scanout PIO/DMA remain running
- * internally so a later enable is immediate. A render already running is
- * allowed to finish. Because normal egg
- * ticks follow accepted scene-update opportunities, an egg that turns the
- * engine off cannot rely on receiving another tick to turn it back on; another
- * code path or a host F8h/F9h command must re-enable it.
- */
 void twodfx_set_engine_mode(twodfx_engine_mode_t mode);
 
 /** Scene-update cadence; physical video scanout remains 50 Hz. */
@@ -251,17 +206,17 @@ void twodfx_set_fps(twodfx_fps_t fps);
 void twodfx_set_transparent_color(uint8_t color_index);
 
 /**
- * Enables or disables the flashing on-screen render-overrun indicator.
+ * Enables or disables the flashing on-screen render/input/resource-overrun indicator.
  *
  * @param enabled
  *     true enables the indicator; false disables it.
  *
- * This does not clear an already-set sticky render-overrun status.
+ * This does not clear an already-set shared sticky render/input/resource-overrun status.
  */
 void twodfx_set_render_overrun_visual(bool enabled);
 
 /**
- * Clears the sticky render-overrun status.
+ * Clears the shared sticky render/input/resource-overrun status.
  *
  * This also releases the corresponding host status indication. It does not
  * change whether the flashing on-screen indicator is enabled.
@@ -311,6 +266,9 @@ void twodfx_clear_raster_pending(void);
  * uses white index 15 and red index 3. The logo renders above both 2DPT layers
  * and all sprites.
  */
+/* half_size=false: 206x79; true: 103x40. TVC still uses fixed white/red. */
+void twodfx_show_builtin_logo_ex(uint16_t x, uint16_t y,
+                               uint8_t main_color, uint8_t accent_color, bool half_size);
 void twodfx_show_builtin_logo(uint16_t x, uint16_t y,
                               uint8_t main_color,
                               uint8_t accent_color);
@@ -322,6 +280,48 @@ void twodfx_show_builtin_logo(uint16_t x, uint16_t y,
  * logo is no longer drawn.
  */
 void twodfx_hide_builtin_logo(void);
+
+/* Pointer overlay. Full-resolution raw screen coordinates; ignores
+ * 2DPT offsets/clips. Position, shape and cached custom bitmap are latched
+ * together at frame acceptance. Ordinary 25/50 fps cadence applies.
+ */
+#define TWODFX_POINTER_WIDTH 24u
+#define TWODFX_POINTER_HEIGHT 12u
+#define TWODFX_POINTER_USER_BYTES 144u
+typedef enum {
+    TWODFX_POINTER_OFF = 0,
+    TWODFX_POINTER_ARROW_LEFT = 1,
+    TWODFX_POINTER_ARROW_RIGHT = 2,
+    TWODFX_POINTER_HOURGLASS = 3,
+    TWODFX_POINTER_IBEAM = 4,
+    TWODFX_POINTER_HAND_POINT = 5,
+    TWODFX_POINTER_HAND_GRAB = 6,
+    TWODFX_POINTER_CROSSHAIR = 7,
+    TWODFX_POINTER_RESIZE_H = 8,
+    TWODFX_POINTER_RESIZE_V = 9,
+    TWODFX_POINTER_RESIZE_NWSE = 10,
+    TWODFX_POINTER_RESIZE_NESW = 11,
+    TWODFX_POINTER_MOVE = 12,
+    TWODFX_POINTER_FORBIDDEN = 13,
+    TWODFX_POINTER_PENCIL = 14,
+    TWODFX_POINTER_USER = 15
+} twodfx_pointer_id_t;
+typedef struct {
+    uint16_t min_x, min_y, max_x, max_y; /* Inclusive raw coordinates. */
+} twodfx_pointer_bounds_t;
+
+/* 0 hides and preserves position; 1..15 enable/select, >15 ignored entirely.
+ * First enable uses the profile centre. Colour arguments use their low nibble;
+ * built-in role colours equal to the transparent index are skipped. Colours
+ * are ignored for the custom image. An undefined custom image draws nothing. */
+void twodfx_set_pointer_mode(uint8_t id, uint8_t outer_color, uint8_t inner_color);
+/* Move the hotspot, clamped to visible framebuffer bounds. BOTH commands are
+ * discarded while mode is OFF, before and after first enable. */
+void twodfx_set_pointer_pos(uint16_t x, uint16_t y);
+void twodfx_set_pointer_rel(int8_t dx, int8_t dy);
+
+bool twodfx_define_user_pointer(uint32_t resource_addr, uint8_t hotspot_x, uint8_t hotspot_y);
+twodfx_pointer_bounds_t twodfx_get_pointer_bounds(void);
 
 /**
  * Clears all 64 shadow sprite parameter blocks.
@@ -376,24 +376,6 @@ void twodfx_reset_raster_interrupts(void);
 /** Highest valid 23-bit resource RAM address. */
 #define TWODFX_RRAM_LAST_ADDRESS 0x7FFFFFu
 
-/**
- * Copies byte-exact data into 2dfx resource RAM.
- *
- * @param destination_address
- *     First destination byte. Only address bits 22..0 are used.
- *
- * @param source
- *     Pointer to source bytes in RP2354 flash or SRAM. NULL performs no
- *     operation.
- *
- * @param length
- *     Number of bytes to copy. Zero performs no operation.
- *
- * A range crossing the end of the 8 MiB resource space wraps to address zero.
- * Unlike the Z80 UPLOAD_RAW transport command, zero does not mean 65536 bytes.
- * The operation is synchronous and does not stop rendering; do not overwrite
- * a resource that the current render may still be reading.
- */
 void twodfx_upload_raw(uint32_t destination_address,
                        const void *source,
                        uint32_t length);
@@ -468,7 +450,6 @@ typedef enum {
     /** No asynchronous resource job has run since initialization/reset. */
     TWODFX_RESOURCE_JOB_NONE = 0,
 
-    /** A resource job is queued or running on core1. */
     TWODFX_RESOURCE_JOB_BUSY,
 
     /** The most recent resource job completed successfully. */
@@ -484,9 +465,9 @@ typedef enum {
  * @return
  *     TWODFX_RESOURCE_JOB_NONE, BUSY, SUCCESS or ERROR.
  *
- * Starting an accepted job changes the state to BUSY. After completion the
- * state remains SUCCESS or ERROR until another job starts or full firmware
- * reset restores NONE.
+ * BUSY covers the entire accepted FIFO. Once empty, SUCCESS or ERROR
+ * describes the last completed job. A rejected request does not replace
+ * that result. Reset, terminal entry and clean demo activation restore NONE.
  */
 twodfx_resource_job_status_t twodfx_resource_job_status(void);
 
@@ -507,22 +488,10 @@ twodfx_resource_job_status_t twodfx_resource_job_status(void);
  */
 bool twodfx_reset_rram(void);
 
-/**
- * Queues asynchronous ZX1 decompression with byte-exact output.
- *
- * @param source_address
- *     Address of a ZX1-compressed stream previously stored byte-exact in RRAM.
- *
- * @param destination_address
- *     First destination address for decompressed output.
- *
- * @return
- *     true if accepted; false if another resource job is pending/running.
- *
- * The job runs on core1 after an already-running render completes. No new
- * render starts while it is pending/running; the current front framebuffer
- * remains displayed. Poll twodfx_resource_job_status() for completion.
- */
+/* FIFO capacity is 16 including the running job. Source regions must remain
+ * stable until consumed; records contain addresses, not compressed bytes.
+ * Overflow rejects only the new request and sets sticky STATUS5. Resource
+ * servicing uses host sync callbacks independently of scene cadence. */
 bool twodfx_unzx1_raw(uint32_t source_address,
                       uint32_t destination_address);
 
@@ -538,8 +507,7 @@ bool twodfx_unzx1_raw(uint32_t source_address,
  *     address bits 22..0 are used.
  *
  * @return
- *     true if the job was accepted; false if another resource job is already
- *     pending/running or terminal/reset state prevents it.
+ *     true if accepted; false if the 16-job FIFO is full or terminal state prevents it.
  *
  * Literal output bytes use the same conversion as twodfx_upload_nick(); ZX1
  * match copies reproduce already-converted destination bytes. Store the
@@ -561,8 +529,7 @@ bool twodfx_unzx1_nick(uint32_t source_address,
  *     address bits 22..0 are used.
  *
  * @return
- *     true if the job was accepted; false if another resource job is already
- *     pending/running or terminal/reset state prevents it.
+ *     true if accepted; false if the 16-job FIFO is full or terminal state prevents it.
  *
  * Literal output bytes use the same conversion as twodfx_upload_tvc(); ZX1
  * match copies reproduce already-converted destination bytes. Store the
@@ -627,15 +594,14 @@ void twodfx_define_font(uint8_t font,
  *     Address of the first packed byte. Only bits 22..0 are used.
  *
  * @param width
- *     Source width in pixels, 0..1023. Odd width is rounded down to the
- *     previous even value.
+ *     Source width in pixels, 0..1023. Odd widths are exact.
  *
  * @param height
  *     Source height in pixels, 0..511.
  *
  * Rows are consecutive without padding or separate stride; row length is
- * effective_even_width / 2 bytes. Pixel X=0 is in the low nibble and X=1 in
- * the high nibble. Zero effective width or zero height invalidates the
+ * (width+1) / 2 bytes. Pixel X=0 is in the low nibble and X=1 in
+ * the high nibble. Zero width or zero height invalidates the
  * descriptor. The source bytes must already exist in RRAM.
  */
 void twodfx_define_bitmap(uint8_t bitmap,
@@ -1267,11 +1233,18 @@ void twodfx_2d_ellipse(twodfx_layer_t layer,
 #define TWODFX_ANGLE_LEFT   192u
 
 /**
- * Draw the three sides of one arbitrary triangle using 1-pixel LINE strokes.
+ * Draw a triangle with a one-pixel outline.
+ * If paper differs from the transparent index, fill the interior with paper
+ * before drawing ink edges. The _stroke variant accepts native pixel widths
+ * 1..4 across the minor raster axis, without horizontal aspect scaling.
+ * Edges are centred; even widths put the extra pixel on the negative side.
  * All three coordinates: X=0..1023, Y=0..511. The vertex order does not
  * affect visibility or winding; out-of-screen segments are clipped.
  * Each triangle occupies ONE 2DPT slot, including on the public F8/F9 port.
  */
+void twodfx_2d_triangle_stroke(twodfx_layer_t layer, uint8_t slot,
+                              uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1,
+                              uint16_t x2, uint16_t y2, uint8_t stroke);
 void twodfx_2d_triangle(twodfx_layer_t layer, uint8_t slot,
                         uint16_t x0, uint16_t y0,
                         uint16_t x1, uint16_t y1,
@@ -1514,9 +1487,17 @@ void twodfx_2d_stretch_blit(twodfx_layer_t layer, uint8_t slot,
  *
  * Repetition phase is anchored to the requested top-left even when clipped.
  * Copying is exact: transparent-index pixels are still written and current
- * colours are unused. After SET_XY_OFFSET, effective X and width are aligned down
- * to even. Zero effective width or zero height draws nothing.
+ * colours are unused. Odd X/width are exact, including after SET_XY_OFFSET.
+ * Zero width or height draws nothing. The _ex variant additionally accepts the
+ * flags below; local phase uses the effective UNCLIPPED rectangle origin.
  */
+/* OR these flags. Zero selects local origin and an exact opaque copy. */
+#define TWODFX_PATTERN_LOCAL_ORIGIN  0x00u
+#define TWODFX_PATTERN_SCREEN_ORIGIN 0x40u
+#define TWODFX_PATTERN_TRANSPARENT   0x80u
+void twodfx_2d_pattern_fill_ex(twodfx_layer_t layer, uint8_t slot,
+    uint16_t x, uint16_t y, uint16_t width, uint16_t height,
+    uint8_t pattern, uint8_t pattern_number, uint8_t flags);
 void twodfx_2d_pattern_fill(twodfx_layer_t layer,
                             uint8_t slot,
                             uint16_t x,
@@ -1558,8 +1539,16 @@ void twodfx_2d_pattern_fill(twodfx_layer_t layer,
  * pattern row. Consequently choosing a different seed inside the same connected
  * region produces the same final image. SET_XY_OFFSET affects the seed position
  * but does not introduce an additional pattern phase. Pattern pixels are copied
- * exactly; no transparency test is performed.
+ * exactly; no transparency test is performed by this convenience C wrapper.
+ * The _ex variant accepts the same flags as pattern_fill_ex. With bit6 clear,
+ * phase is anchored to the effective seed before clipping; bit7 skips each
+ * source pixel matching the transparent index. Visited pixels are tracked even
+ * when a transparent/target-colour pattern pixel leaves the destination intact.
+ * The wire format with bit6=0 is seed-relative. This convenience wrapper
+ * explicitly sets bit6 for screen-relative phase.
  */
+void twodfx_2d_pattern_bucket_fill_ex(twodfx_layer_t layer, uint8_t slot,
+    uint16_t x, uint16_t y, uint8_t pattern, uint8_t pattern_number, uint8_t flags);
 void twodfx_2d_pattern_bucket_fill(twodfx_layer_t layer,
                                    uint8_t slot,
                                    uint16_t x,
@@ -1633,13 +1622,14 @@ void twodfx_2d_tilemap(twodfx_layer_t layer,
 bool twodfx_collision_detected(void);
 
 /**
- * Returns the sticky render-budget overrun status.
+ * Returns the shared sticky render/input/resource-overrun status.
  *
  * @return
- *     true if a render exceeded the available update budget since the status
- *     was last cleared; false otherwise.
+ *     true if a render exceeded its budget, an input byte was lost, or a
+ *     resource request was rejected by a full FIFO since the last clear.
  *
- * The approximate budget is 20 ms in 50 fps mode and 40 ms in 25 fps mode.
+ * The portable emulator raises this status for resource FIFO overflow;
+ * it does not simulate execution-duration or input-byte timing overruns.
  * Once set, it remains true until twodfx_clear_render_overrun(). This status is
  * independent of the optional flashing visual indicator.
  */

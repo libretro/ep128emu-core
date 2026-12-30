@@ -3,25 +3,6 @@
 
 #include <stdint.h>
 
-/*
- * Editable source glyph tables for the C3 text showcase.
- *
- * This header is input to tools/generate_egg_C3_assets.py; the firmware does
- * not include it. The generator expands each sparse table into a complete
- * 128-glyph font bank and writes the separately named ZX1 streams in
- * egg_C3_text_assets.h. Keeping the authored glyphs here makes the artwork
- * readable without reserving flash or MCU RAM for these source structures at
- * runtime.
- *
- * The 16x8, 32x8 and 32x16 tables use their available cell width, with strokes
- * chosen so inner gaps and curves stay readable on a real Enterprise display.
- * No runtime scaling is performed.
- *
- * 1-bpp byte format:
- *   bit7 = leftmost pixel of an 8-pixel byte group
- *   bit0 = rightmost pixel of an 8-pixel byte group
- */
-
 #define TEXT_SHOWCASE_FONT_GLYPH_COUNT 128u
 
 typedef struct { uint8_t ch; uint8_t data[8];  } text_glyph8x8_t;

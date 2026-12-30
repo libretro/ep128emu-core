@@ -1,46 +1,8 @@
+#include "portable_support.h"
 #ifndef EGG_C9_WRIGGLER_H
 #define EGG_C9_WRIGGLER_H
 
 #include "twodfx_api.h"
-
-/*
- * Egg C9 — Wriggler invasion
- * ==========================
- *
- * Start from the host computer with:
- *
- *     OUT 248,201        (201 = C9h)
- *
- * Purpose
- * -------
- * Demonstrates a large animated sprite scene built entirely through the
- * public C API:
- *
- * - up to 63 independently animated normal sprites;
- * - per-sprite source-address animation across eight artwork phases;
- * - X flipping for worms entering from the right;
- * - pre-generated colour variants in resource RAM;
- * - a giant sprite using X_DOUBLE and Y_DOUBLE;
- * - profile-specific staging for Enterprise and TVC.
- *
- * What appears on screen
- * ----------------------
- * Both machine profiles start directly with the edge-head reveal, followed by
- * the full invasion and the giant worm entering from the right. The obsolete
- * Enterprise-only pair of single-worm crossings has been removed completely.
- *
- * Implementation style
- * --------------------
- * The source artwork in egg_C9_wriggler_assets.h uses readable/import packing
- * (high nibble = left pixel). The .c file converts one normal phase or one four-row giant strip at a time into a
- * small MCU work buffer, then uploads it with
- * twodfx_upload_raw(). It never touches resource_ram, raw SPBs, shadow tables
- * or private renderer helpers. Every visible sprite is submitted with the
- * public twodfx_sprite_set() call.
- *
- * All tunable resource, geometry, timing, colour and animation constants live
- * in this header.
- */
 
 /* ------------------------------------------------------------------------- */
 /* Resource allocation and sprite slots                                      */
@@ -175,7 +137,7 @@
  * scale, X_DOUBLE and X_FLIP that is 480 visible raw pixels, followed by a
  * 32-pixel transparent tail inside the nominal 512-pixel sprite box.
  * Moving the TVC giant 30 pixels right leaves its visible artwork at X=635,
- * two pixels inside the corrected BASIC safe-area right edge (637).
+ * two pixels inside the BASIC safe-area right edge (637).
  */
 #define EGG_C9_GIANT_FINAL_VISIBLE_SOURCE_PIXELS 60u
 #define EGG_C9_GIANT_FINAL_VISIBLE_WIDTH \
@@ -186,7 +148,7 @@
     (TWODFX_TVC_BASIC_SAFE_MIN_X + EGG_C9_TVC_GIANT_TARGET_OFFSET_X)
 #define EGG_C9_GIANT_Y              92u
 
-_Static_assert(EGG_C9_TVC_GIANT_TARGET_X +
+TWODFX_STATIC_ASSERT(EGG_C9_TVC_GIANT_TARGET_X +
                    EGG_C9_GIANT_FINAL_VISIBLE_WIDTH - 1u <=
                TWODFX_TVC_BASIC_SAFE_MAX_X,
                "TVC giant worm visible artwork must remain inside safe area");

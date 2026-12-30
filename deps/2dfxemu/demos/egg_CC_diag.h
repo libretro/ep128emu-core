@@ -3,45 +3,6 @@
 
 #include "twodfx_api.h"
 
-/*
- * Egg CC — five-stage renderer/resource diagnostic suite
- * ======================================================
- *
- * Start from the host computer with:
- *
- *     OUT 248,204        (204 = CCh)
- *
- * Purpose
- * -------
- * Holds five deliberately diagnostic scenes for approximately 20 seconds each
- * so visual behavior and STATUS0 render timing can be inspected separately:
- *
- *   stage 0 — 23-bit sprite addresses and cache-tag separation;
- *   stage 1 — all useful SPB transform-flag combinations;
- *   stage 2 — left/right/top/bottom clipping and transformed clipping;
- *   stage 3 — mixed sprites, BLIT, PATTERN_FILL and TILEMAP resources;
- *   stage 4 — asynchronous raw ZX1 decompression smoke test.
- *
- * What appears on screen
- * ----------------------
- * Every stage has a dark renderer-window background and a small coloured stage
- * marker at the top. The diagnostic graphics then change every 20 seconds.
- * The final stage initially shows an empty destination and then displays the
- * decompressed doubled sprite after the core1 resource job completes.
- *
- * Implementation style
- * --------------------
- * Every deterministic diagnostic resource is generated offline by
- * tools/generate_egg_CC_assets.py and stored as a separately named const array
- * in egg_CC_diag_assets.h. Each stage uploads those final-format bytes directly
- * from flash to the deliberately selected RRAM addresses, preserving the
- * address/cache tests without a mutable MCU pixel work buffer. Descriptors,
- * sprites and 2DPT commands are submitted only through the public API. The egg
- * never touches resource_ram, shadow tables, raw SPBs/2DPBs or private
- * renderer/resource helpers. All tunable addresses, sizes, coordinates,
- * colours, timings and descriptor IDs live in this header.
- */
-
 /* ------------------------------------------------------------------------- */
 /* Stage timing and state                                                    */
 /* ------------------------------------------------------------------------- */
@@ -143,12 +104,6 @@ typedef enum {
 /* ------------------------------------------------------------------------- */
 /* Offline-generated assets                                                  */
 /* ------------------------------------------------------------------------- */
-
-/*
- * All fixed resources are emitted in final internal packed format in
- * egg_CC_diag_assets.h. The largest individual asset is the 96x64 clipping
- * sprite, but it occupies flash and RRAM only—not MCU BSS.
- */
 
 /* ------------------------------------------------------------------------- */
 /* Stage 0: address and cache-tag sprites                                     */

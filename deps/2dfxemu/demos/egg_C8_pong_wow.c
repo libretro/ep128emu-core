@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_C8_pong_wow.h"
 
 #include <stdbool.h>
@@ -38,7 +41,6 @@ static uint16_t g_serve_delay;
 static uint16_t g_flash_timer;
 static uint16_t g_hit_timer;
 static uint16_t g_tick;
-
 
 static const int8_t g_scene_shake_x[8] = EGG_C8_SCENE_SHAKE_X_VALUES;
 static const int8_t g_scene_shake_y[8] = EGG_C8_SCENE_SHAKE_Y_VALUES;
@@ -115,7 +117,6 @@ static void select_geometry(void)
             g_geometry.field_y + EGG_C8_EP_TILEMAP_Y_INSET);
     }
 }
-
 
 static void upload_fixed_assets(void)
 {
@@ -783,4 +784,34 @@ void egg_C8_pong_wow_tick(void)
     upload_score_strings();
     build_scene();
     update_sprites();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_C8_pong_wow_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_geometry.field_x,16);
+  STATE_U(g_geometry.field_y,16);
+  STATE_U(g_geometry.field_width,16);
+  STATE_U(g_geometry.field_height,16);
+  STATE_U(g_geometry.tilemap_x,16);
+  STATE_U(g_geometry.tilemap_y,16);
+  STATE_U(g_geometry.tilemap_columns,8);
+  STATE_U(g_geometry.tilemap_rows,8);
+  STATE_U(g_is_tvc,8);
+  STATE_S(g_left_paddle_y,16);
+  STATE_S(g_right_paddle_y,16);
+  STATE_S(g_ball_x,16);
+  STATE_S(g_ball_y,16);
+  STATE_S(g_ball_dx,16);
+  STATE_S(g_ball_dy,16);
+  STATE_U(g_left_score,8);
+  STATE_U(g_right_score,8);
+  STATE_U(g_previous_input,8);
+  STATE_U(g_current_input,8);
+  STATE_U(g_serve_delay,16);
+  STATE_U(g_flash_timer,16);
+  STATE_U(g_hit_timer,16);
+  STATE_U(g_tick,16);
+ return offset;
 }

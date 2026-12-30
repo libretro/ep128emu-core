@@ -3,39 +3,6 @@
 
 #include "twodfx_api.h"
 
-/*
- * Egg CD — full-frame BLIT benchmark
- * ==================================
- *
- * Start from the host computer with:
- *
- *     OUT 248,205        (205 = CDh)
- *
- * Purpose
- * -------
- * Measures the cost of the largest ordinary exact BLIT supported by the
- * active machine profile, first by itself and then with two doubled sprites.
- * It is useful for checking both raw BLIT timing and the extra cost of sprite
- * composition over a large copied background.
- *
- * What appears on screen
- * ----------------------
- * A Mondrian-like opaque image covers the complete stored render area. A
- * small marker bar near the top identifies stage 0. After 20 seconds a second
- * marker appears and two doubled smiley sprites are added. The two stages then
- * alternate every 20 seconds.
- *
- * Implementation style
- * --------------------
- * The bitmap is generated one packed row at a time in a small MCU buffer and
- * uploaded through twodfx_upload_raw(). The smileys are generated in another
- * small buffer. The scene uses one public exact-BLIT command plus public
- * sprite calls; this egg never accesses resource_ram, raw SPBs/2DPBs, shadow
- * tables or private renderer helpers.
- *
- * All resource, profile, artwork, stage and colour constants live here.
- */
-
 /* ------------------------------------------------------------------------- */
 /* Stage timing                                                              */
 /* ------------------------------------------------------------------------- */

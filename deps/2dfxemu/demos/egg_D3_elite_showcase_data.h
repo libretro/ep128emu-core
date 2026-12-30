@@ -236,5 +236,4 @@ static const d3_model_t d3_models[D3_MODEL_COUNT] = {
      d3_krait_ep,d3_krait_tvc,17,6,21,370,665,260,-4,D3_KRAIT}
 };
 
-
 #endif

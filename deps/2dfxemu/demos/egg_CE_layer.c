@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Károly Vaczkó
+ */
 #include "egg_CE_layer.h"
 
 #include <stdbool.h>
@@ -254,7 +257,7 @@ static void build_foreground_2dpt(void)
     /*
      * Moving cage bars prove that foreground commands cover real sprites.
      *
-     * Start one lattice position before the old first bar and clip every bar
+     * Start one lattice position before the first visible bar and clip every bar
      * to the stage.  This makes the leftmost bar enter progressively through
      * the stage edge when the 0..63 phase wraps, instead of popping into
      * existence at EGG_CE_CAGE_FIRST_OFFSET_X.  Clipping the right edge at
@@ -416,4 +419,28 @@ void egg_CE_layer_tick(void)
     ++g_tick;
     update_sprites();
     build_foreground_2dpt();
+}
+
+/* Portable per-device state codec. */
+#include "demo_state_codec.h"
+size_t egg_CE_layer_state(uint8_t *data,int load){
+ size_t offset=0;
+  STATE_U(g_is_tvc,8);
+  STATE_U(g_tick,16);
+  for(size_t i0=0;i0<sizeof(g_x)/sizeof((g_x)[0]);++i0){
+  STATE_S(g_x[i0],16);
+  }
+  for(size_t i0=0;i0<sizeof(g_y)/sizeof((g_y)[0]);++i0){
+  STATE_S(g_y[i0],16);
+  }
+  for(size_t i0=0;i0<sizeof(g_velocity_x)/sizeof((g_velocity_x)[0]);++i0){
+  STATE_S(g_velocity_x[i0],16);
+  }
+  for(size_t i0=0;i0<sizeof(g_velocity_y)/sizeof((g_velocity_y)[0]);++i0){
+  STATE_S(g_velocity_y[i0],16);
+  }
+  for(size_t i0=0;i0<sizeof(g_sprite_pixels)/sizeof((g_sprite_pixels)[0]);++i0){
+  STATE_U(g_sprite_pixels[i0],8);
+  }
+ return offset;
 }
