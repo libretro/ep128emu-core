@@ -14,12 +14,12 @@
 #define TWODFX_RESOURCE_JOB_BUSY TWODFX_FIRMWARE_JOB_BUSY
 #define TWODFX_RESOURCE_JOB_SUCCESS TWODFX_FIRMWARE_JOB_SUCCESS
 #define TWODFX_RESOURCE_JOB_ERROR TWODFX_FIRMWARE_JOB_ERROR
-#include "../firmware_eggs/twodfx_api.h"
+#include "../demos/twodfx_api.h"
 #undef TWODFX_RESOURCE_JOB_NONE
 #undef TWODFX_RESOURCE_JOB_BUSY
 #undef TWODFX_RESOURCE_JOB_SUCCESS
 #undef TWODFX_RESOURCE_JOB_ERROR
-#include "../firmware_eggs/twodfx_egg.h"
+#include "../demos/twodfx_egg.h"
 
 static twodfx_emu *egg_api_device;
 static void egg_api_bind(twodfx_emu *d) { egg_api_device=d; }

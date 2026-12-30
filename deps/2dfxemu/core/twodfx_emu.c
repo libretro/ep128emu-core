@@ -8,7 +8,7 @@
 #include "twodfx_raster.h"
 #include "twodfx_3d.h"
 #include "2dfx_builtin_logo.h"
-#include "../firmware_eggs/firmware_page.h"
+#include "../demos/firmware_page.h"
 #include <stdlib.h>
 #include <string.h>
 
