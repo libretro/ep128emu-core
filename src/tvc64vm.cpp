@@ -1213,6 +1213,21 @@ namespace TVC64 {
       if (vm.spriteExtModel == SPRITEEXT_TWODFX)
          vm.spriteext->write2dfxPort(addr, value);
       break;
+    // SID emulation in 2dfx, fixed ports
+    case 0xFC:
+    case 0xFD:
+      if (vm.sidModel)
+      {
+        if (EP128EMU_UNLIKELY(!vm.sidEnabled)) {
+          vm.setCallback(&TVC64VM::sidCallback, &vm, true);
+          vm.sidEnabled = true;
+        }
+        vm.spriteext->io_port_values[addr-0xF8] = value;
+        if (addr == 0xFD)
+          vm.sid->write(vm.spriteext->io_port_values[0xFC-0xF8], value);
+      }
+      break;
+
 #endif // ENABLE_SPRITEEXT
 
     }

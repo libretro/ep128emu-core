@@ -946,6 +946,7 @@ Ep128EmuMachineConfiguration::Ep128EmuMachineConfiguration(
       if (machineConfig & TVC_ROM_2DFX_PLACEHOLDER)
       {
         spriteExtModel = 2;
+        sidModel = 1;
       }
       if (machineConfig & TVC_ROM_TVC256_RAMINIT)
       {
