@@ -1,3 +1,10 @@
+Changes in version 2.0.12.9
+---------------------------
+
+  * Sprite extension internal improvements (dynamic creation, reset)
+  * Update 2dfxemu to 1.2.2
+  * Enable SID emulation for TVC with 2DFX
+
 Changes in version 2.0.12.8
 ---------------------------
 
@@ -12,7 +19,6 @@ Changes in version 2.0.12.7
 ---------------------------
 
   * 2DFX emulation for TVC and Enterprise using twodfx_emu component from Karoly Vaczko
-
 
 Changes in version 2.0.12.6
 ---------------------------
