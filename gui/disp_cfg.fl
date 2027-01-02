@@ -355,7 +355,7 @@ class Ep128EmuGUI_DisplayConfigWindow {open
         callback {{
   gui.config.displaySettingsChanged = true;
   gui.config.display.enabled = true;
-  gui.config.display.bufferingMode = 0;
+  gui.config.display.bufferingMode = 1;
   gui.config.display.quality = 2;
   gui.config.display.pixelArtScale = 0;
   gui.config.display.brightness = 0.0;

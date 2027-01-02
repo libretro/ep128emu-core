@@ -155,7 +155,7 @@ namespace Ep128Emu {
                                 display.enabled, true,
                                 displaySettingsChanged);
     defineConfigurationVariable(*this, "display.bufferingMode",
-                                display.bufferingMode, int(0),
+                                display.bufferingMode, int(1),
                                 displaySettingsChanged, 0.0, 2.0);
     defineConfigurationVariable(*this, "display.quality",
                                 display.quality, int(2),
@@ -276,6 +276,9 @@ namespace Ep128Emu {
     defineConfigurationVariable(*this, "sound.midiDevice",
                                 sound.midiDevice, int(-1),
                                 midiSettingsChanged, -1.0, 1000.0);
+    defineConfigurationVariable(*this, "sound.midiSystemMessages",
+                                sound.midiSystemMessages, false,
+                                midiSettingsChanged);
 #endif
     // ----------------
     for (int i = 0; i < 128; i++) {
@@ -402,8 +405,12 @@ namespace Ep128Emu {
     defineConfigurationVariable(*this, "sdext.enabled",
                                 sdext.enabled, false,
                                 memoryConfigurationChanged);
+    defineConfigurationVariable(*this, "sdext.rtcEnabled",
+                                sdext.rtcEnabled, false,
+                                memoryConfigurationChanged);
 #else
     sdext.enabled = false;
+    sdext.rtcEnabled = false;
 #endif
     // ----------------
     defineConfigurationVariable(*this, "tape.imageFile",
@@ -683,7 +690,7 @@ namespace Ep128Emu {
             }
             segNum = segNum + uint8_t(i < 8 ? 0xC0 : 0x70);
           }
-          else if (i > EP128EMU_MAX_TVC_ROM_SEGMENT) {          // TVC
+          else if (i > 4 && !(i==5 || (i>=0x10 && i<=0x13 && !memory.rom[5].file.empty()) || (i >= 0x20 && i <= 0x23))) {  // TVC
             memory.rom[i].file.clear();
             memory.rom[i].offset = 0;
             continue;
@@ -703,11 +710,11 @@ namespace Ep128Emu {
       }
 #ifdef ENABLE_SDEXT
       try {
-        vm_.configureSDCard(sdext.enabled, sdext.romFile);
+        vm_.configureSDCard(sdext.enabled, sdext.romFile, sdext.rtcEnabled);
       }
       catch (Exception& e) {
         sdext.romFile.clear();
-        vm_.configureSDCard(sdext.enabled, sdext.romFile);
+        vm_.configureSDCard(sdext.enabled, sdext.romFile, sdext.rtcEnabled);
         errorCallback(errorCallbackUserData, e.what());
       }
 #endif
@@ -782,11 +789,11 @@ namespace Ep128Emu {
 #ifdef ENABLE_MIDI_PORT
     if (midiSettingsChanged) {
       try {
-        midiPort.openDevice(sound.midiDevice);
+        midiPort.openDevice(sound.midiDevice, sound.midiSystemMessages);
       }
       catch (Exception& e) {
         sound.midiDevice = -1;
-        midiPort.openDevice(-1);
+        midiPort.openDevice(-1, sound.midiSystemMessages);
         errorCallback(errorCallbackUserData, e.what());
       }
       midiSettingsChanged = false;

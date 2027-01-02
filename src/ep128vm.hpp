@@ -35,9 +35,12 @@
 #include "wd177x.hpp"
 #include "floppy_step_sound.hpp"
 #include "tape_relay_sound.hpp"
+#ifdef ENABLE_MIDI_PORT
+#  include "midi_input.hpp"
+#endif
 #include "cbmiec.hpp"
 #ifdef ENABLE_A02_2DFX
-#  include "a02_2dfx_device.hpp"
+#  include "twodfx_device.hpp"
 #endif
 #ifdef ENABLE_SDEXT
 #  include "sdext.hpp"
@@ -236,6 +239,18 @@ namespace Ep128 {
     uint64_t cbmNativeSelectElapsed = 0U;
     uint8_t cbmNativeSelectKey() const;
     void advanceCbmNativeSelect(size_t microseconds);
+    uint8_t defaultDeviceCommandKind = 0U;
+    uint8_t defaultDeviceCommandIndex = 0U;
+    bool defaultDeviceCommandDown = false;
+    bool defaultDeviceCommandStarted = false;
+    bool defaultDeviceCommandCheckEditor = false;
+    uint64_t defaultDeviceCommandElapsed = 0U;
+    uint64_t defaultDeviceCommandWait = 0U;
+    uint8_t defaultDeviceCommandKey() const;
+    void setDefaultDeviceCommandKey(bool down);
+    bool defaultDeviceCommandEditorReady() const;
+    void cancelDefaultDeviceCommand();
+    void advanceDefaultDeviceCommand(size_t microseconds);
     static void cbmIECSlotCallback(void *userData);
     void clearCbmMouseOwner();
     static const size_t printerQueueLimit = 65536U;
@@ -277,6 +292,24 @@ namespace Ep128 {
     // suppresses normal snapshot-load external I/O side effects.
     bool      rewindRestoreMode;
     bool      rewindRenderMode;
+    bool      basicHostCommandsEnabled = false;
+    bool      basicHostFastSpeed = false;
+    bool      issue7HostFastSpeed = false;
+    bool      issue7ClockEnabled = false;
+    size_t    configuredCPUFrequency = 4000000;
+    static uint8_t issue7ClockRead(void*, uint16_t);
+    static void issue7ClockWrite(void*, uint16_t, uint8_t);
+    void configureIssue7ClockPort(bool enabled);
+    static uint8_t turboExdosRead(void*, uint16_t);
+    static void turboExdosWrite(void*, uint16_t, uint8_t);
+    void configureTurboExdosPort(bool enabled);
+    void changeCPUClock(size_t frequency);
+    void updateCPUTimingParameters();
+    uint64_t  basicHostROMRevision = uint64_t(-1);
+    uint8_t   basicHostROMSegment = 0;
+    uint8_t   basicHostROMProfile = 0;
+    static void basicHostOpcode(void *user, uint16_t addr);
+    void observeBasicHostOpcode(uint16_t addr);
     uint64_t  rewindHostIOEpoch;
     bool      rewindAuxMediaMounted[5];  // 4 IDE, 1 SDExt
     // used for counting time between demo events (in NICK cycles)
@@ -303,6 +336,10 @@ namespace Ep128 {
     bool      spectrumEmulatorEnabled;
     uint8_t   spectrumEmulatorIOPorts[4];
     uint8_t   cmosMemory[64];
+    uint8_t   cmosBattery[64];          // host-only, never snapshot/restored
+    bool      cmosBatteryDirty[64];
+    bool      cmosBatteryPending;
+    Ep128Emu::Timer cmosBatteryFlushTimer;
     int64_t   prvRTCTime;
     struct Ep128VMCallback {
       void      (*func)(void *);
@@ -313,7 +350,7 @@ namespace Ep128 {
     Ep128VMCallback   *firstCallback;
     Ep128Emu::VideoCapture  *videoCapture;
     uint8_t   externalDACIOPorts[4];
-    uint32_t  nickCyclesPerCPUCycleD2;  // in 2^-31 NICK cycle units
+    uint64_t  nickCyclesPerCPUCycleD2;  // in 2^-31 NICK cycle units
     uint32_t  videoMemoryWaitMult;      // (Z80 freq / NICK freq) * 16384
     uint32_t  videoMemoryWaitCycles;    // in 2^-18 NICK cycle units
     uint32_t  videoMemoryWaitCycles_M1; //            -"-
@@ -343,6 +380,8 @@ namespace Ep128 {
 #endif
 #ifdef ENABLE_SDEXT
     SDExt     sdext;
+    bool      sdRTCClockRegistered;
+    static void sdRTCClockCallback(void *userData);
 #endif
 #ifdef ENABLE_RESID
     SID       *sid;
@@ -359,6 +398,8 @@ namespace Ep128 {
     uint8_t   midiBufferWritePos;
     uint8_t   midiDevFlags;
     uint8_t   midiSavedStatus;
+    bool      midiAllowSystemMessages;
+    Ep128Emu::MIDIInputDecoder midiInputDecoder;
     uint8_t   midiBuffer[256];
 #endif
 #ifdef ENABLE_SPRITEEXT
@@ -442,7 +483,10 @@ namespace Ep128 {
     uint8_t checkSingleStepModeBreak();
     void spectrumEmulatorNMI_AttrWrite(uint32_t addr, uint8_t value);
     void updateRTC();
-    void resetCMOSMemory();
+    void resetCMOSMemory(bool restoreBattery = true);
+    void loadCMOSBattery();
+    void saveCMOSBattery();
+    void writeCMOSBattery(uint8_t addr, uint8_t value);
     void resetFloppyDrives(bool isColdReset);
     // Set function to be called at every NICK cycle. The functions are called
     // in the order of being registered; up to 16 callbacks can be set.
@@ -456,6 +500,8 @@ namespace Ep128 {
     // change in the default-off five-platform build.
     uint64_t getA02VideoFrameCount() const { return a02Device.videoFrames(); }
     bool getA02Enabled() const { return a02Device.enabled(); }
+    // Read under the VM lock. Reset and legacy snapshots clear this flag.
+    bool hasA02SnapshotState() const { return a02DemoStatePresent; }
     bool getA02GuestBusTouched() const { return a02Device.guestBusTouched(); }
     bool getA02EngineActive() const { return a02Device.engineActive(); }
     uint8_t getA02StatusSnapshot() const { return a02Device.statusSnapshot(); }
@@ -527,8 +573,27 @@ namespace Ep128 {
     uint32_t getCbmMFTColdResetEpoch() const { return cbmColdResetEpoch; }
     virtual bool getIsTemporaryFastLoadActive() const
     {
-      return cbmQuickLoadState == 1U; // Ep128EmuCbmQuickLoad::Running
+      return cbmQuickLoadState == 1U || getIsBasicHostFastSpeedActive();
     }
+    void setIssue7ClockEnabled(bool enabled);
+    bool applyIssue7ClockProfile(bool enabled);
+    bool getIssue7ClockEnabled() const { return issue7ClockEnabled; }
+    void setTurboExdosEnabled(bool enabled);
+    bool applyTurboExdosProfile(bool enabled);
+    bool getTurboExdosEnabled() const { return wd177x.getTurboTimingEnabled(); }
+    uint8_t getTurboExdosSelector() const { return wd177x.getTurboClockSelector(); }
+    uint8_t getIssue7ClockValue() const;
+    void setBasicHostCommandsEnabled(bool enabled);
+    bool getBasicHostCommandsEnabled() const { return basicHostCommandsEnabled; }
+    virtual bool getIsBasicHostFastSpeedActive() const
+    {
+      return (basicHostFastSpeed || issue7HostFastSpeed) &&
+             !isRecordingDemo && !isPlayingDemo &&
+             !demoRecordPendingFile && !seriesRecording && !seriesPlayback &&
+             !rewindRestoreMode && !rewindRenderMode && !snapshotLoadFlag;
+    }
+    virtual void cancelBasicHostSpeed()
+    { basicHostFastSpeed = false; issue7HostFastSpeed = false; }
     bool getCbmMFTHaveDisk(unsigned unit = 8) const { return cbmIEC && cbmIEC->haveDisk(unit); }
     uint64_t getCbmMFTEOICorrections() const {
       return cbmIEC ? cbmIEC->eoiCorrections() : 0;
@@ -540,6 +605,10 @@ namespace Ep128 {
     bool getCbmNativeSelectAvailable() const;
     bool getCbmNativeSelectPending() const { return cbmNativeSelectUnit!=0; }
     void startCbmNativeSelect(unsigned unit);
+    // Request a native :DEF_DEV_FILE/DISK command at an empty BASIC prompt.
+    // Called with VM thread locked. Pending means keyboard delivery, not EXOS success.
+    void requestDefaultDeviceCommand(bool isFILE);
+    bool getDefaultDeviceCommandPending() const { return defaultDeviceCommandKind != 0U; }
     void cancelHostKeyboardSequence() override;
     /*!
      * Reset emulated machine; if 'isColdReset' is true, RAM is cleared.
@@ -565,7 +634,8 @@ namespace Ep128 {
      * and the file name of the 64 KB flash ROM image.
      */
     virtual void configureSDCard(bool isEnabled,
-                                 const std::string& romFileName);
+                                 const std::string& romFileName,
+                                 bool rtcEnabled = false);
 #endif
 #ifdef ENABLE_RESID
     /*!
@@ -603,6 +673,7 @@ namespace Ep128 {
      * does not explicitly specify a device. This is the host-side equivalent
      * of the EXOS DEF_DEV_FILE command.
      */
+    bool getFileIODefaultDevice() const { return z80.getDefaultDeviceIsFILE(); }
     virtual void setFileIODefaultDevice(bool isFILE)
     {
       if (seriesRecording && isFILE != z80.getDefaultDeviceIsFILE()) stopDemo();
@@ -673,7 +744,10 @@ namespace Ep128 {
     /*!
      * Set MIDI device type: 0 = none (default), 1 = input, 2 = output.
      */
-    virtual void midiSetDeviceType(int t);
+    virtual void midiSetDeviceType(int t, bool allowSystemMessages = false);
+    virtual void midiInputStreamReset();
+    // Call while the VM thread is stopped, or from the VM thread itself.
+    bool getIsMIDIDeviceActive() const { return midiDevFlags != 0xFF; }
 #endif
     // -------------------------- DISK AND FILE I/O ---------------------------
     /*!
@@ -767,6 +841,15 @@ namespace Ep128 {
      * Returns the segment at page 'n' (0 to 3).
      */
     virtual uint8_t getMemoryPage(int n) const;
+    virtual bool isCPUAddressRAM(uint16_t addr) const
+    {
+      const uint8_t segment = memory.getPage(uint8_t(addr >> 14));
+#ifdef ENABLE_SDEXT
+      if (sdext.isSDExtSegment(segment))
+        return false;
+#endif
+      return memory.isSegmentRAM(segment);
+    }
     /*!
      * Returns a memory pointer to page 'n' (0x00 to 0xFF).
      */
@@ -931,6 +1014,7 @@ namespace Ep128 {
     virtual unsigned int getRewindUnavailableReason() const;
     virtual bool getIsRewindDirectFrameRequired() const;
     virtual uint64_t getRewindHostIOEpoch() const;
+    virtual void setRewindMediaMonitoring(bool enabled);
     virtual void beginRewindFrameMediaCheck();
     virtual bool endRewindFrameMediaCheck(bool verify);
     virtual void setRewindRenderMode(bool enabled);

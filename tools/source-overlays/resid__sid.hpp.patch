@@ -1,0 +1,13 @@
+--- a/resid/sid.hpp
++++ b/resid/sid.hpp
+@@ -89,6 +89,10 @@
+     void saveState(Ep128Emu::File::Buffer&);
+     void saveState(Ep128Emu::File&);
+     void loadState(Ep128Emu::File::Buffer&);
++    // Exact fast-clock continuation for devices that save audio phase.
++    // The existing Enterprise snapshot version remains unchanged.
++    void saveClockState(Ep128Emu::File::Buffer&);
++    void loadClockState(Ep128Emu::File::Buffer&);
+     void registerChunkType(Ep128Emu::File&);
+   };
+ 

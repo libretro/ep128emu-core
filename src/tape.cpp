@@ -22,9 +22,13 @@
 #include "system.hpp"
 
 #include <cmath>
+#include <algorithm>
+#include <cstring>
+#include <memory>
+#include <limits>
 #ifndef EXCLUDE_SOUND_LIBS
-#include <sndfile.h>
-#endif // EXCLUDE_SOUND_LIBS
+#  include <sndfile.h>
+#endif
 
 #define EPTEHEADERLEN 512
 static const char *epteFileMagic = "ENTERPRISE 128K TAPE FILE       ";
@@ -1217,6 +1221,9 @@ namespace Ep128Emu {
     dataBlockBytesLeft = 0U;
     directRecordingSampleRate = 0U;
     directRecordingTimer = 0U;
+    cswSampleRate = 0U;
+    cswRemainder = 0U;
+    cswPulsesLeft = 0U;
     loopFilePos = 0U;
     loopStartTime = 0;
     loopRepeatCnt = 0;
@@ -1315,6 +1322,67 @@ namespace Ep128Emu {
                / (pulseLength * 1000U);
   }
 
+  bool Tape_TZX::setStandardPilotCount()
+  {
+    int flag = (dataBlockBytesLeft ? std::fgetc(f) : EOF);
+    if (flag == EOF || std::ungetc(flag, f) == EOF) {
+      tapeReset();
+      return false;
+    }
+    pilotPulseCnt = (flag < 128 ? 8063 : 3223);
+    return true;
+  }
+
+  bool Tape_TZX::cswNextPulse(bool advanceLevel)
+  {
+    // CSW RLE stores one duration per pulse; a zero byte introduces a
+    // little-endian 32-bit duration. Keep the stream within the block.
+    while (cswPulsesLeft) {
+      if (advanceLevel)
+        outputState = (outputState == 0 ? (1 << (requestedBitsPerSample - 1)) : 0);
+      advanceLevel = true;
+      uint8_t shortDuration = 0;
+      uint32_t duration = 0;
+      if (!dataBlockBytesLeft || !readByte(shortDuration))
+        break;
+      --dataBlockBytesLeft;
+      duration = shortDuration;
+      if (shortDuration == 0) {
+        if (dataBlockBytesLeft < 4U || !readUInt32(duration))
+          break;
+        dataBlockBytesLeft -= 4U;
+      }
+      --cswPulsesLeft;
+      if (!duration || (!cswPulsesLeft && dataBlockBytesLeft)) {
+        tapeReset();
+        outputState = 0;
+        return false;
+      }
+      // Carry fractional samples across the block instead of rounding
+      // each pulse independently. Very short pulses can be unobservable.
+      uint64_t ticks = uint64_t(duration) * uint32_t(sampleRate) + cswRemainder;
+      uint64_t samples = ticks / cswSampleRate;
+      cswRemainder = uint32_t(ticks % cswSampleRate);
+      if (samples > 0xFFFFFFFFULL) {
+        tapeReset();
+        outputState = 0;
+        return false;
+      }
+      if (samples) {
+        pulseTimer = pulseLength = uint32_t(samples);
+        pulseCnt = 1U;
+        return true;
+      }
+      if (!cswPulsesLeft)
+        return false;
+    }
+    if (!cswPulsesLeft && !dataBlockBytesLeft && !endOfTape)
+      return false;
+    tapeReset();
+    outputState = 0;
+    return false;
+  }
+
   void Tape_TZX::readNextTZXBlock()
   {
     if (isTAPFile) {
@@ -1325,7 +1393,6 @@ namespace Ep128Emu {
       bit1PulseLength = uint16_t(convertPulseLength(1710));
       bit0PulseCnt = 2;
       bit1PulseCnt = 2;
-      pilotPulseCnt = 5643;
       lastByteBits = 8;
       pauseLength = 1500U;
       {
@@ -1334,6 +1401,8 @@ namespace Ep128Emu {
           return;
         dataBlockBytesLeft = tmp;
       }
+      if (!setStandardPilotCount())
+        return;
       currentMode = 0x00;
       pulseTimer = pilotPulseLength;
       pulseLength = pilotPulseLength;
@@ -1358,7 +1427,6 @@ namespace Ep128Emu {
           syncPulseLength2 = 735;
           bit0PulseLength = 855;
           bit1PulseLength = 1710;
-          pilotPulseCnt = 5643;
           lastByteBits = 8;
         }
         else {
@@ -1396,6 +1464,8 @@ namespace Ep128Emu {
           if (!readUInt16(tmp))
             return;
           dataBlockBytesLeft = tmp;
+          if (!setStandardPilotCount())
+            return;
         }
         else {
           if (!readUInt24(dataBlockBytesLeft))
@@ -1489,6 +1559,39 @@ namespace Ep128Emu {
         shiftReg = 0x80;
         directRecordingNextBit();
         break;
+      case 0x18:                        // CSW recording (RLE)
+        {
+          uint32_t blockLength = 0;
+          uint16_t pause = 0;
+          uint8_t compression = 0;
+          if (!readUInt32(blockLength) || blockLength < 10U ||
+              !readUInt16(pause) || !readUInt24(cswSampleRate) ||
+              !readByte(compression) || !readUInt32(cswPulsesLeft) ||
+              compression != 1 || !cswSampleRate) {
+            tapeReset();
+            outputState = 0;
+            return;
+          }
+          dataBlockBytesLeft = blockLength - 10U;
+          if (cswPulsesLeft > dataBlockBytesLeft ||
+              uint64_t(dataBlockBytesLeft) > uint64_t(cswPulsesLeft) * 5U) {
+            tapeReset();
+            outputState = 0;
+            return;
+          }
+          pauseLength = pause;
+          cswRemainder = cswSampleRate >> 1;
+          currentMode = 0x07;
+          if (cswPulsesLeft && cswNextPulse(false))
+            return;
+          if (endOfTape)
+            return;
+          if (pauseLength) {
+            setPauseMode();
+            return;
+          }
+        }
+        continue;
       case 0x20:                        // pause or stop tape
         {
           uint16_t  tmp = 0;
@@ -1570,7 +1673,7 @@ namespace Ep128Emu {
           uint8_t   tmp2 = 0x00;
           if (!readByte(tmp2))
             return;
-          outputState = int(tmp2 != 0x00);
+          outputState = (tmp2 ? (1 << (requestedBitsPerSample - 1)) : 0);
         }
         continue;
       case 0x30:                        // text description (ignored)
@@ -1630,7 +1733,7 @@ namespace Ep128Emu {
         {
           uint32_t  tmp = 0U;
           uint8_t   tmp2 = 0x00;
-          for (int i = 0; i < 10; i++) {
+          for (int i = 0; i < 16; i++) {
             if (!readByte(tmp2))
               return;
           }
@@ -1747,7 +1850,19 @@ namespace Ep128Emu {
       pulseTimer--;
       return;
     }
-    outputState = (outputState == 0 ? (1 << (requestedBitsPerSample - 1)) : 0);
+    // Direct and CSW recordings retain the last played level when the
+    // block finishes; only pulse-based blocks toggle at every boundary.
+    if (currentMode == 0x07) {
+      if (cswNextPulse(true) || endOfTape)
+        return;
+      if (pauseLength)
+        setPauseMode();
+      else
+        readNextTZXBlock();
+      return;
+    }
+    if (currentMode != 0x06)
+      outputState = (outputState == 0 ? (1 << (requestedBitsPerSample - 1)) : 0);
     pulseTimer = pulseLength;
     if (currentMode == 0x04) {
       if (currentBlockType != 0x12)
@@ -1843,6 +1958,7 @@ namespace Ep128Emu {
   // --------------------------------------------------------------------------
 #ifndef EXCLUDE_SOUND_LIBS
 
+#ifndef EXCLUDE_SOUND_LIBS
   Tape_SoundFile::TapeFilter::TapeFilter(size_t irSamples)
   {
     if (irSamples < 16 || irSamples > 32768 ||
@@ -2295,6 +2411,188 @@ namespace Ep128Emu {
 
   // --------------------------------------------------------------------------
 
+#endif
+
+  // Some cassette archives store packed mono PCM with 1, 2 or 4 bits
+  // per sample in a RIFF/WAVE container. Treating them as 8-bit PCM
+  // shortens the signal and makes the data bytes writable as audio.
+  // Normal byte-aligned WAV and other sound formats stay with libsndfile.
+  class Tape_PackedWAV : public Tape {
+   private:
+    std::FILE *f;
+    long      dataOffset;
+    uint32_t  dataBytes;
+    size_t    cachedBlock;
+    uint8_t   buffer[2048];
+
+    static uint16_t le16(const uint8_t *p)
+    {
+      return uint16_t(uint16_t(p[0]) | (uint16_t(p[1]) << 8));
+    }
+    static uint32_t le32(const uint8_t *p)
+    {
+      return uint32_t(p[0]) | (uint32_t(p[1]) << 8)
+             | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+    }
+    static bool readAt(std::FILE *file, uint64_t pos, uint8_t *p, size_t n)
+    {
+      return pos <= uint64_t((std::numeric_limits<long>::max)()) &&
+             std::fseek(file, long(pos), SEEK_SET) == 0 &&
+             std::fread(p, 1, n, file) == n;
+    }
+
+    Tape_PackedWAV(std::FILE *file, long offset, uint32_t bytes,
+                   long rate, int bits, int requested)
+      : Tape(requested), f(file), dataOffset(offset), dataBytes(bytes),
+        cachedBlock(size_t(-1))
+    {
+      sampleRate = rate;
+      fileBitsPerSample = bits;
+      tapeLength = size_t((uint64_t(bytes) * 8U) / unsigned(bits));
+    }
+
+    virtual void runOneSample_()
+    {
+      if (tapePosition >= tapeLength) {
+        outputState = 0;
+        return;
+      }
+      const unsigned samplesPerByte = 8U / unsigned(fileBitsPerSample);
+      const size_t bytePos = tapePosition / samplesPerByte;
+      const size_t block = bytePos & ~(sizeof(buffer) - 1U);
+      if (block != cachedBlock) {
+        std::memset(buffer, 0, sizeof(buffer));
+        const size_t count = std::min(sizeof(buffer), size_t(dataBytes) - block);
+        // Initial parsing proved this offset is inside the declared data
+        // chunk and representable by fseek. If the file is truncated
+        // externally after opening, unread bytes remain silent.
+        if (std::fseek(f, dataOffset + long(block), SEEK_SET) == 0)
+          (void) std::fread(buffer, 1, count, f);
+        cachedBlock = block;
+      }
+      const unsigned shift = 8U - unsigned(fileBitsPerSample) *
+                                 (unsigned(tapePosition % samplesPerByte) + 1U);
+      unsigned value = (buffer[bytePos - block] >> shift) &
+                       ((1U << fileBitsPerSample) - 1U);
+      if (requestedBitsPerSample > fileBitsPerSample)
+        value <<= unsigned(requestedBitsPerSample - fileBitsPerSample);
+      else
+        value >>= unsigned(fileBitsPerSample - requestedBitsPerSample);
+      outputState = int(value);
+      ++tapePosition;
+    }
+   public:
+    virtual ~Tape_PackedWAV()
+    {
+      std::fclose(f);
+    }
+
+    virtual void seek(double t)
+    {
+      if (!(t > 0.0))
+        tapePosition = 0;
+      else if (t >= getLength())
+        tapePosition = tapeLength;
+      else
+        tapePosition = std::min(tapeLength, size_t(t * double(sampleRate) + 0.5));
+      outputState = 0;
+    }
+
+    virtual void seekToCuePoint(bool isForward, double t)
+    {
+      const double step = (t > 0.0 ? t : 0.0);
+      seek(getPosition() + (isForward ? step : -step));
+    }
+
+    // Return null for other formats. Once a packed PCM format is recognized,
+    // a malformed container is an error, never a fallback to raw tape data.
+    static Tape *openIfPacked(const char *fileName, int requested)
+    {
+      if (!fileName || !*fileName)
+        return (Tape *) 0;
+      std::unique_ptr<std::FILE, int(*)(std::FILE *)>
+          file(fileOpen(fileName, "rb"), &std::fclose);
+      if (!file || std::fseek(file.get(), 0L, SEEK_END) != 0)
+        return (Tape *) 0;
+      const long fileSize = std::ftell(file.get());
+      uint8_t h[16];
+      if (fileSize < 12 || !readAt(file.get(), 0, h, 12) ||
+          std::memcmp(h, "RIFF", 4) || std::memcmp(h + 8, "WAVE", 4))
+        return (Tape *) 0;
+      const uint64_t riffEnd = uint64_t(le32(h + 4)) + 8U;
+      const uint64_t actualEnd = uint64_t(fileSize);
+      bool invalid = riffEnd < 12U || riffEnd > actualEnd;
+      // For a truncated RIFF, still identify the real fmt chunk if present
+      // before rejecting it, instead of passing it to the raw fallback.
+      const uint64_t limit = invalid ? actualEnd : riffEnd;
+      bool packed = false, fmtSeen = false, dataSeen = false;
+      uint32_t rate = 0, bytes = 0;
+      unsigned bits = 0;
+      uint64_t dataPos = 0, pos = 12U;
+      unsigned chunks = 0;
+      while (pos < limit) {
+        if (++chunks > 4096U || limit - pos < 8U ||
+            !readAt(file.get(), pos, h, 8)) {
+          invalid = true;
+          break;
+        }
+        const uint32_t size = le32(h + 4);
+        const uint64_t payload = pos + 8U;
+        const bool isFmt = std::memcmp(h, "fmt ", 4) == 0;
+        const bool isData = std::memcmp(h, "data", 4) == 0;
+        if (isFmt) {
+          if (fmtSeen || size < 16U || actualEnd - payload < 16U ||
+              !readAt(file.get(), payload, h, 16)) {
+            invalid = true;
+            break;
+          }
+          fmtSeen = true;
+          bits = le16(h + 14);
+          packed = le16(h) == 1U && le16(h + 2) == 1U &&
+                   (bits == 1U || bits == 2U || bits == 4U);
+          if (!packed)
+            return (Tape *) 0;
+          rate = le32(h + 4);
+          // Packed archive WAVs use a variety of byte-rate and block-align
+          // metadata conventions. Length is derived from data bytes/bits,
+          // not those byte-aligned PCM fields.
+        }
+        else if (isData) {
+          if (dataSeen)
+            invalid = true;
+          dataSeen = true;
+          bytes = size;
+          dataPos = payload;
+        }
+        if (uint64_t(size) > limit - payload) {
+          invalid = true;
+          break;
+        }
+        pos = payload + size;
+        if (size & 1U) {
+          if (pos < limit)
+            ++pos;
+          else if (!isData)
+            invalid = true;
+          // Accept legacy odd data without a final pad only if it ends
+          // exactly at the RIFF boundary.
+        }
+      }
+      if (!packed)
+        return (Tape *) 0;
+      const uint64_t samples = (uint64_t(bytes) * 8U) / bits;
+      if (invalid || pos != limit || !dataSeen || !bytes ||
+          rate < 10000U || rate > 120000U ||
+          samples > uint64_t((std::numeric_limits<uint32_t>::max)()) ||
+          dataPos + bytes > riffEnd)
+        throw Exception("invalid packed PCM WAV tape");
+      Tape *t = new Tape_PackedWAV(file.get(), long(dataPos), bytes,
+                                   long(rate), int(bits), requested);
+      (void) file.release();
+      return t;
+    }
+  };
+
   Tape *openTapeFile(const char *fileName, int mode,
                      long sampleRate_, int bitsPerSample, bool enterpriseTiming)
   {
@@ -2308,6 +2606,14 @@ namespace Ep128Emu {
           t = new Tape_EPTE(fileName, bitsPerSample, enterpriseTiming);
         }
         catch (...) {
+          // libsndfile may accept a packed PCM header as 8-bit audio.
+          // Recognize only the packed mono format before its normal route.
+          if (mode >= 0 && mode <= 2) {
+            t = Tape_PackedWAV::openIfPacked(fileName, bitsPerSample);
+            if (t)
+              return t;
+          }
+#ifndef EXCLUDE_SOUND_LIBS
           try {
               t = new Tape_WAV(fileName, bitsPerSample);
           }
@@ -2323,6 +2629,9 @@ namespace Ep128Emu {
             }
 #endif // EXCLUDE_SOUND_LIBS
           }
+#else
+          t = new Tape_Ep128Emu(fileName, mode, sampleRate_, bitsPerSample);
+#endif
         }
       }
     }

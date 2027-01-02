@@ -21,6 +21,13 @@ decl {\#endif} {private local
 decl {\#include <cmath>} {private local
 } 
 
+decl {\#ifdef __APPLE__} {private local
+}
+decl {\#include "macos_activity.hpp"} {private local
+}
+decl {\#endif} {private local
+}
+
 class Ep128EmuGUI_KbdDefineWindow {open : {public Fl_Double_Window}
 } {
   decl {int keyCode_;} {public local
@@ -53,6 +60,9 @@ class Ep128EmuGUI_KbdDefineWindow {open : {public Fl_Double_Window}
     return 1;
   case FL_KEYDOWN:
     keyCode_ = Fl::event_key();
+\#ifdef __APPLE__
+    keyCode_ = ep128emuMacOSGuestKeyEvent(keyCode_, true).key;
+\#endif
 \#ifdef WIN32
     if (keyCode_ == FL_Shift_L || keyCode_ == FL_Shift_R) {
       // work around FLTK bug
@@ -86,7 +96,7 @@ class Ep128EmuGUI_KbdConfigWindow {open
   }
   window->hide();
 }} open
-      xywh {135 144 570 390} type Double color 48 visible
+      xywh {135 144 570 548} type Double color 48 visible
     } {
       Fl_Group {} {open
         xywh {10 10 550 195} box THIN_UP_BOX
@@ -802,6 +812,166 @@ class Ep128EmuGUI_KbdConfigWindow {open
           xywh {540 235 20 20} box ROUND_UP_BOX color 80 selection_color 88 labelsize 11 labelcolor 55
         }
       }
+      Fl_Box {} {
+        label {EXT3 / GameCard Joy 3}
+        xywh {12 353 155 25} labelsize 12 align 20
+      }
+      Fl_Button {} {
+        label Up
+        callback {{
+  defineKey(0x63, "Joy 3 up");
+}}
+        xywh {175 353 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Down
+        callback {{
+  defineKey(0x62, "Joy 3 down");
+}}
+        xywh {251 353 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Left
+        callback {{
+  defineKey(0x61, "Joy 3 left");
+}}
+        xywh {327 353 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Right
+        callback {{
+  defineKey(0x60, "Joy 3 right");
+}}
+        xywh {403 353 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Fire
+        callback {{
+  defineKey(0x64, "Joy 3 fire");
+}}
+        xywh {479 353 68 25} color 50 labelsize 12
+      }
+      Fl_Box {} {
+        label {EXT4 / GameCard Joy 4}
+        xywh {12 385 155 25} labelsize 12 align 20
+      }
+      Fl_Button {} {
+        label Up
+        callback {{
+  defineKey(0x6B, "Joy 4 up");
+}}
+        xywh {175 385 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Down
+        callback {{
+  defineKey(0x6A, "Joy 4 down");
+}}
+        xywh {251 385 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Left
+        callback {{
+  defineKey(0x69, "Joy 4 left");
+}}
+        xywh {327 385 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Right
+        callback {{
+  defineKey(0x68, "Joy 4 right");
+}}
+        xywh {403 385 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Fire
+        callback {{
+  defineKey(0x6C, "Joy 4 fire");
+}}
+        xywh {479 385 68 25} color 50 labelsize 12
+      }
+      Fl_Box {} {
+        label {Enterprise EXT5}
+        xywh {12 417 155 25} labelsize 12 align 20
+      }
+      Fl_Button {} {
+        label Up
+        callback {{
+  defineKey(0x53, "Joy 5 up");
+}}
+        xywh {175 417 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Down
+        callback {{
+  defineKey(0x52, "Joy 5 down");
+}}
+        xywh {251 417 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Left
+        callback {{
+  defineKey(0x51, "Joy 5 left");
+}}
+        xywh {327 417 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Right
+        callback {{
+  defineKey(0x50, "Joy 5 right");
+}}
+        xywh {403 417 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Fire
+        callback {{
+  defineKey(0x54, "Joy 5 fire");
+}}
+        xywh {479 417 68 25} color 50 labelsize 12
+      }
+      Fl_Box {} {
+        label {Enterprise EXT6}
+        xywh {12 449 155 25} labelsize 12 align 20
+      }
+      Fl_Button {} {
+        label Up
+        callback {{
+  defineKey(0x5B, "Joy 6 up");
+}}
+        xywh {175 449 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Down
+        callback {{
+  defineKey(0x5A, "Joy 6 down");
+}}
+        xywh {251 449 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Left
+        callback {{
+  defineKey(0x59, "Joy 6 left");
+}}
+        xywh {327 449 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Right
+        callback {{
+  defineKey(0x58, "Joy 6 right");
+}}
+        xywh {403 449 68 25} color 50 labelsize 12
+      }
+      Fl_Button {} {
+        label Fire
+        callback {{
+  defineKey(0x5C, "Joy 6 fire");
+}}
+        xywh {479 449 68 25} color 50 labelsize 12
+      }
+      Fl_Box joystickDetected {
+        label {Host controllers: 0}
+        xywh {15 482 340 25} labelsize 12 align 20
+      }
       Fl_Button {} {
         label Apply
         callback {{
@@ -812,7 +982,7 @@ class Ep128EmuGUI_KbdConfigWindow {open
     gui.errorMessage(e.what());
   }
 }}
-        xywh {425 355 60 25} selection_color 50
+        xywh {425 513 60 25} selection_color 50
       }
       Fl_Button {} {
         label OK
@@ -825,7 +995,7 @@ class Ep128EmuGUI_KbdConfigWindow {open
   }
   window->hide();
 }}
-        xywh {495 355 60 25} selection_color 50
+        xywh {495 513 60 25} selection_color 50
       }
       Fl_Button {} {
         label Save
@@ -852,14 +1022,14 @@ class Ep128EmuGUI_KbdConfigWindow {open
     gui.errorMessage(e.what());
   }
 }}
-        xywh {195 355 60 25} selection_color 50
+        xywh {195 513 60 25} selection_color 50
       }
       Fl_Button {} {
         label Load
         callback {{
   gui.menuCallback_File_LoadConfig(o, (void *) &gui);
 }}
-        xywh {265 355 60 25} selection_color 50
+        xywh {265 513 60 25} selection_color 50
       }
       Fl_Button {} {
         label {Clear all}
@@ -867,7 +1037,7 @@ class Ep128EmuGUI_KbdConfigWindow {open
   for (int i = 0; i < 256; i++)
     setKeyMap(i, -1);
 }}
-        xywh {15 355 80 25} selection_color 50
+        xywh {15 513 80 25} selection_color 50
       }
     }
     Fl_Window defineKeyWindow {
@@ -902,9 +1072,7 @@ class Ep128EmuGUI_KbdConfigWindow {open
   } {
     code {{
   if (!window->shown()) {
-#ifdef __APPLE__
     gui.joystickInput.refreshDevices();
-#endif
     updateWindow();
     gui.positionAuxiliaryWindow(window);
   }
@@ -1008,6 +1176,10 @@ class Ep128EmuGUI_KbdConfigWindow {open
   Function {updateWindow()} {open return_type void
   } {
     code {{
+  char deviceLabel[80];
+  std::sprintf(deviceLabel, "Host controllers detected: %d / 6",
+               gui.joystickInput.getDeviceCount());
+  joystickDetected->copy_label(deviceLabel);
   mouseSensitivityXValuator->value(
       double(int(3.0 * std::log(gui.config.mouse.sensitivityX)
                  / std::log(2.0) + 3.5) - 3));

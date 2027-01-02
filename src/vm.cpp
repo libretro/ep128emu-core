@@ -240,8 +240,10 @@ namespace Ep128Emu {
 
 #ifdef ENABLE_SDEXT
   void VirtualMachine::configureSDCard(bool isEnabled,
-                                       const std::string& romFileName)
+                                       const std::string& romFileName,
+                                       bool rtcEnabled)
   {
+    (void) rtcEnabled;
     (void) isEnabled;
     (void) romFileName;
   }
@@ -449,9 +451,14 @@ namespace Ep128Emu {
     return -1;
   }
 
-  void VirtualMachine::midiSetDeviceType(int t)
+  void VirtualMachine::midiSetDeviceType(int t, bool allowSystemMessages)
   {
     (void) t;
+    (void) allowSystemMessages;
+  }
+
+  void VirtualMachine::midiInputStreamReset()
+  {
   }
 #endif
 
@@ -645,6 +652,7 @@ namespace Ep128Emu {
     tapeEnableSoundFileFilter = enableFilter_;
     tapeSoundFileFilterMinFreq = filterMinFreq_;
     tapeSoundFileFilterMaxFreq = filterMaxFreq_;
+#ifndef EXCLUDE_SOUND_LIBS
     if (tape) {
 #ifndef EXCLUDE_SOUND_LIBS
       if (typeid(*tape) == typeid(Tape_SoundFile)) {
@@ -656,6 +664,7 @@ namespace Ep128Emu {
       }
 #endif // EXCLUDE_SOUND_LIBS
     }
+#endif
   }
 
   void VirtualMachine::setForceTapeMotorOn(bool isEnabled)
@@ -894,6 +903,11 @@ namespace Ep128Emu {
     return 0U;
   }
 
+  void VirtualMachine::setRewindMediaMonitoring(bool enabled)
+  {
+    (void) enabled;
+  }
+
   void VirtualMachine::beginRewindFrameMediaCheck()
   {
   }
@@ -967,7 +981,7 @@ namespace Ep128Emu {
                           tapeSoundFileFilterMinFreq,
                           tapeSoundFileFilterMaxFreq);
     }
-#endif // EXCLUDE_SOUND_LIBS
+#endif
     if (tapeRecordOn)
       tape->record();
     else if (tapePlaybackOn)

@@ -4,6 +4,8 @@
 
 #ifdef __APPLE__
 class Fl_Window;
+#include "macos_key_identity.hpp"
+Ep128EmuMacKey::Event ep128emuMacOSGuestKeyEvent(int rawKey, bool isPress);
 void *ep128emuBeginMacOSRealtimeActivity();
 void ep128emuEndMacOSRealtimeActivity(void *activityToken);
 void ep128emuSetMacOSTitlebarStatus(Fl_Window *window, const char *text,

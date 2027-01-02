@@ -31,6 +31,7 @@ namespace CPC464 {
 
   CRTC6845::CRTC6845()
   {
+    syncFlags = 0x00;
     for (int i = 0; i < 16; i++)
       registers[i] = 0x00;
     hSyncStateChangeCallback = &defaultSyncStateChangeCallback;

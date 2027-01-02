@@ -24,7 +24,7 @@ enableSDExt = int(ARGUMENTS.get('sdext', 1))
 # enable SID card emulation
 enableReSID = int(ARGUMENTS.get('resid', 1))
 # enable MIDI port emulation
-enableMIDI = int(ARGUMENTS.get('midi', 0))
+enableMIDI = int(ARGUMENTS.get('midi', 1))
 # use cURL library in makecfg to download the ROM package
 enableCURL = int(ARGUMENTS.get('curl', int(not mingwCrossCompile)))
 userFlags = ARGUMENTS.get('cflags', '')
@@ -34,7 +34,7 @@ officialRelease = int(ARGUMENTS.get('officialrelease', 0))
 if officialRelease not in (0, 1):
     Exit('OFFICIAL_RELEASE_INVALID_MODE')
 if officialRelease:
-    if not buildRelease or not enableA02HW or not buildUtilities or disableLua or disableSDL or not enableGLShaders or not enableSDExt or not enableReSID:
+    if not buildRelease or not enableA02HW or not buildUtilities or disableLua or disableSDL or not enableGLShaders or not enableSDExt or not enableReSID or not enableMIDI:
         Exit('OFFICIAL_RELEASE_REQUIRES_COMPLETE_FEATURE_PROFILE')
 
 winPerfMode = ARGUMENTS.get('winperf', 'off').strip().lower()
@@ -473,6 +473,14 @@ if enableMIDI:
     ep128emuLibEnvironment.Append(CCFLAGS = ['-DENABLE_MIDI_PORT'])
     ep128emuLibEnvironment.Append(CPPPATH = ['./portmidi/pm_common',
                                              './portmidi/porttime'])
+    if hostMacBuild:
+        ep128emuLibEnvironment.Append(LINKFLAGS = [
+            '-Wl,-framework,CoreMIDI', '-Wl,-framework,CoreAudio',
+            '-Wl,-framework,CoreFoundation', '-Wl,-framework,CoreServices'])
+    elif mingwCrossCompile:
+        ep128emuLibEnvironment.Append(LIBS = ['winmm'])
+    elif sys.platform[:5] == 'linux':
+        ep128emuLibEnvironment.Append(LIBS = ['asound'])
 
 # Czo's multi-architecture SCons flags must remain paired (-arch, value).
 # Do not turn on multiarch implicitly: dependency slices are a separate gate.
@@ -884,6 +892,9 @@ tvc64Lib = tvc64LibEnvironment.StaticLibrary('tvc64', Split('''
     src/tvcmem.cpp
     src/tvcvideo.cpp
     src/tvc_snap.cpp
+    src/tvc256_card.cpp
+    src/tvc256_functions.cpp
+    src/tvc256_hostio.cpp
 '''))
 
 # -----------------------------------------------------------------------------
@@ -930,6 +941,7 @@ if sys.platform[:5] == 'linux' and not mingwCrossCompile:
     ep128emuEnvironment.Append(LIBS = ['archive'])
 if hostMacBuild:
     ep128emuSources += ['gui/macos_activity.mm', 'gui/macos_about.mm']
+    ep128emuEnvironment.Append(LINKFLAGS = ['-Wl,-framework,Carbon'])
 ep128emuSources += fluidCompile(['gui/gui.fl', 'gui/disk_cfg.fl',
                                  'gui/disp_cfg.fl', 'gui/kbd_cfg.fl',
                                  'gui/snd_cfg.fl', 'gui/vm_cfg.fl',

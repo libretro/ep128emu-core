@@ -23,6 +23,7 @@
 #include "system.hpp"
 
 #include <vector>
+#include <chrono>
 #include <sys/stat.h>
 #ifndef WIN32
 #  include <unistd.h> // fsync for original-SDD durability
@@ -225,7 +226,14 @@ namespace Ep128Emu {
       rewindWriteGuard(false),
       rewindIdentityScopeActive(false),
       rewindIdentitySampleValid(false),
-      rewindIdentitySample(0U)
+      rewindIdentitySample(0U),
+      rewindIdentityMonitoring(false),
+      rewindIdentityScopeFresh(false),
+      rewindIdentityObserved(false),
+      rewindIdentityRaw(0U),
+      rewindIdentityGeneration(0U),
+      rewindIdentitySampleMs(0U),
+      rewindIdentityQueryCount(0U)
   {
     buf_.resize(0);
     this->reset();
@@ -251,12 +259,67 @@ namespace Ep128Emu {
     }
   }
 
+  static uint64_t rewindIdentityNowMs()
+  {
+    using namespace std::chrono;
+    return uint64_t(duration_cast<milliseconds>(
+        steady_clock::now().time_since_epoch()).count());
+  }
+
+  uint64_t FloppyDrive::cachedRewindIdentity() const
+  {
+    if (!rewindIdentityRaw)
+      return 0U; // missing/unreliable media is never eligible for rewind
+    uint64_t h = rewindIdentityRaw;
+    if (rewindIdentityGeneration)
+      rewindIdentityMix(h, rewindIdentityGeneration);
+    return h ? h : 1U;
+  }
+
+  uint64_t FloppyDrive::refreshRewindIdentity() const
+  {
+    if (!imageFile)
+      return 0U;
+    const uint64_t raw = queryRewindImageIdentity();
+    if (rewindIdentityObserved && raw != rewindIdentityRaw)
+      ++rewindIdentityGeneration; // observed A -> B -> A cannot reconnect history
+    rewindIdentityObserved = true;
+    rewindIdentityRaw = raw;
+    rewindIdentitySampleMs = rewindIdentityNowMs();
+    return cachedRewindIdentity();
+  }
+
+  void FloppyDrive::invalidateRewindIdentity()
+  {
+    // Mount changes and host transfer failures must also fence the timeline.
+    ++rewindIdentityGeneration;
+    rewindIdentityObserved = false;
+    rewindIdentitySampleMs = 0U;
+    rewindIdentitySampleValid = false;
+  }
+
+  void FloppyDrive::setRewindIdentityMonitoring(bool enabled)
+  {
+    if (rewindIdentityMonitoring != enabled) {
+      rewindIdentityMonitoring = enabled;
+      rewindIdentitySampleMs = 0U; // first observation after enable is fresh
+    }
+  }
+
   uint64_t FloppyDrive::getRewindImageIdentity() const
   {
+    if (!imageFile)
+      return 0U;
     if (!rewindIdentityScopeActive)
-      return queryRewindImageIdentity();
+      return refreshRewindIdentity(); // never cache a historical restore
     if (!rewindIdentitySampleValid) {
-      rewindIdentitySample = queryRewindImageIdentity();
+      const uint64_t now = rewindIdentityNowMs();
+      rewindIdentityScopeFresh = !rewindIdentityMonitoring
+          || !rewindIdentityObserved || !rewindIdentitySampleMs
+          || now < rewindIdentitySampleMs
+          || now - rewindIdentitySampleMs >= 250U;
+      rewindIdentitySample = rewindIdentityScopeFresh
+          ? refreshRewindIdentity() : cachedRewindIdentity();
       rewindIdentitySampleValid = true;
     }
     return rewindIdentitySample;
@@ -266,21 +329,41 @@ namespace Ep128Emu {
   {
     rewindIdentityScopeActive = true;
     rewindIdentitySampleValid = false;
+    rewindIdentityScopeFresh = false;
   }
 
   bool FloppyDrive::endRewindIdentityScope(bool verify)
   {
-    const bool sampled = rewindIdentityScopeActive && rewindIdentitySampleValid;
+    const bool sampled = rewindIdentityScopeActive && rewindIdentitySampleValid
+        && rewindIdentityScopeFresh;
     const uint64_t identity = rewindIdentitySample;
     rewindIdentityScopeActive = false;
     rewindIdentitySampleValid = false;
-    return !verify || !sampled || queryRewindImageIdentity() == identity;
+    rewindIdentityScopeFresh = false;
+    // At watchdog boundaries retain t120's two-sample publication check.
+    // Between them the history is tentative: restore checks always fresh.
+    return !verify || !sampled || refreshRewindIdentity() == identity;
+  }
+
+  FloppyDrive::RewindMediaIOCheck::RewindMediaIOCheck(FloppyDrive& d)
+    : drive(d), enabled(d.rewindIdentityMonitoring &&
+                        bool(d.imageFile) && d.rewindRegularImageCandidate())
+  {
+    if (enabled)
+      (void) drive.refreshRewindIdentity();
+  }
+
+  FloppyDrive::RewindMediaIOCheck::~RewindMediaIOCheck()
+  {
+    if (enabled)
+      (void) drive.refreshRewindIdentity();
   }
 
   uint64_t FloppyDrive::queryRewindImageIdentity() const
   {
     if (!imageFile)
       return 0U;
+    ++rewindIdentityQueryCount;
     uint64_t h = UINT64_C(1469598103934665603);
 #ifdef WIN32
     // ep_fopen() returns a raw Win32 HANDLE cast to FILE*, NOT a CRT FILE*.
@@ -334,10 +417,8 @@ namespace Ep128Emu {
     return h ? h : 1U;
   }
 
-  bool FloppyDrive::isRewindRegularImageEligible() const
+  bool FloppyDrive::rewindRegularImageCandidate() const
   {
-    if (!imageFile)
-      return true;
     // Scope explicitly to normal flat .IMG files. SDD/TRD/physical floppy
     // and unusual host device paths retain the historical rewind barrier.
     size_t n = imageFileName.size();
@@ -346,7 +427,13 @@ namespace Ep128Emu {
         (imageFileName[n - 2] != 'm' && imageFileName[n - 2] != 'M') ||
         (imageFileName[n - 1] != 'g' && imageFileName[n - 1] != 'G'))
       return false;
-    return getRewindImageIdentity() != 0U;
+    return !physicalDevice;
+  }
+
+  bool FloppyDrive::isRewindRegularImageEligible() const
+  {
+    return !imageFile || (rewindRegularImageCandidate() &&
+                          getRewindImageIdentity() != 0U);
   }
 
   bool FloppyDrive::getRewindIdleState(RewindIdleState& state) const
@@ -509,6 +596,7 @@ namespace Ep128Emu {
     ++mediaMountEpoch;
     diskChangeFlag = true;
     closeDiskImage();
+    invalidateRewindIdentity();
     physicalDevice = false;
     this->reset();
     if (fileName_ == "")
@@ -794,6 +882,7 @@ namespace Ep128Emu {
           (long(currentTrack) * long(nSides) + long(currentSide));
       long    filePos = trackIndex * long(nSectorsPerTrack);
       filePos = (filePos * long(bytesPerSector)) + long(offs);
+      RewindMediaIOCheck mediaCheck(*this);
       if (std::fseek(imageFile, filePos, SEEK_SET) != 0) {
         errorFlag = true;
       }
@@ -802,6 +891,8 @@ namespace Ep128Emu {
             std::fread(&(tmpBuffer[offs]), sizeof(uint8_t), nBytes, imageFile);
         errorFlag = (bytesRead != nBytes);
       }
+      if (errorFlag && rewindIdentityMonitoring)
+        invalidateRewindIdentity();
     }
     for (uint8_t i = firstSector; i <= lastSector; i++)
       copySector(i);
@@ -848,6 +939,7 @@ namespace Ep128Emu {
       throw Exception("FDD: host flush forbidden during frame render");
     if (!trackDirtyFlag)
       return true;
+    RewindMediaIOCheck mediaCheck(*this);
     if (nativeSDDWritable || writableTRDCopy) {
       if (!imageFile || writeProtectFlag || bufferedTrack >= nTracks ||
           bufferedSide >= nSides) {

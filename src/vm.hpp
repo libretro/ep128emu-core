@@ -144,6 +144,8 @@ namespace Ep128Emu {
       uint32_t  tapeMechanicalEngagementCount = 0U;
       // Host audio event only, separate from the historical mechanical counter.
       uint32_t  tapeMotorClickCount = 0U;
+      uint8_t issue7ClockValue = 0U; // zero = board disabled
+      bool turboExdosEnabled = false;
     };
     // --------
     VirtualMachine(VideoDisplay& display_, AudioOutput& audioOutput_);
@@ -190,7 +192,8 @@ namespace Ep128Emu {
      * of the 64 KB flash ROM image.
      */
     virtual void configureSDCard(bool isEnabled,
-                                 const std::string& romFileName);
+                                 const std::string& romFileName,
+                                 bool rtcEnabled = false);
 #endif
 #ifdef ENABLE_RESID
     /*!
@@ -300,6 +303,9 @@ namespace Ep128Emu {
     // Temporary guest loader requests host-only unlimited pacing. The
     // worker must preserve the configured speed, pause and audio settings.
     virtual bool getIsTemporaryFastLoadActive() const { return false; }
+    // Runtime-only guest request: the host worker owns pacing and may cancel.
+    virtual bool getIsBasicHostFastSpeedActive() const { return false; }
+    virtual void cancelBasicHostSpeed() {}
     /*!
      * Create video capture object with the specified frame rate (24 to 60)
      * and format (768x576 RLE8 or 384x288 YV12) if it does not exist yet,
@@ -340,7 +346,9 @@ namespace Ep128Emu {
     /*!
      * Set MIDI device type: 0 = none (default), 1 = input, 2 = output.
      */
-    virtual void midiSetDeviceType(int t);
+    virtual void midiSetDeviceType(int t, bool allowSystemMessages = false);
+    // Host input lost synchronization (for example, PortMidi FIFO overflow).
+    virtual void midiInputStreamReset();
 #endif
     // -------------------------- DISK AND FILE I/O ---------------------------
     /*!
@@ -555,6 +563,12 @@ namespace Ep128Emu {
      * Returns the segment at page 'n' (0 to 3).
      */
     virtual uint8_t getMemoryPage(int n) const;
+    // Ordinary mapped RAM only, for safe CPU-address debugger edits.
+    virtual bool isCPUAddressRAM(uint16_t addr) const
+    {
+      (void) addr;
+      return false;
+    }
     /*!
      * Returns a memory pointer to page 'n' (0x00 to 0xFF).
      */
@@ -739,6 +753,7 @@ namespace Ep128Emu {
     virtual uint64_t getRewindHostIOEpoch() const;
     // Scope a completed frame checkpoint on the VM owner thread. No guest
     // execution or historical restore is permitted within this scope.
+    virtual void setRewindMediaMonitoring(bool enabled);
     virtual void beginRewindFrameMediaCheck();
     virtual bool endRewindFrameMediaCheck(bool verify);
     virtual void setRewindRenderMode(bool enabled);

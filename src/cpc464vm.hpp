@@ -339,6 +339,10 @@ namespace CPC464 {
      * Returns the segment at page 'n' (0 to 3).
      */
     virtual uint8_t getMemoryPage(int n) const;
+    virtual bool isCPUAddressRAM(uint16_t addr) const
+    {
+      return memory.isSegmentRAM(memory.getPage(uint8_t(addr >> 14)));
+    }
     /*!
      * Returns a memory pointer to page 'n' (0x00 to 0xFF).
      */

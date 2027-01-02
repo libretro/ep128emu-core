@@ -1,0 +1,93 @@
+--- a/third_party/plus4emu-iec/src/serial.hpp
++++ b/third_party/plus4emu-iec/src/serial.hpp
+@@ -37,14 +37,19 @@
+     uint16_t  clkStateMask;
+     uint16_t  dataStateMask;
+     uint8_t   atnState;
++    void (*beforeChange)(void *);
++    void *beforeChangeData;
++    inline void notifyChange() { if (beforeChange) beforeChange(beforeChangeData); }
+    public:
+     SerialBus()
+       : timesliceLength(int64_t(1) << 32),
+         clkStateMask(0x0000),
+         dataStateMask(0x0000),
+-        atnState(0xFF)
+-    {
+-    }
++        atnState(0xFF), beforeChange(0), beforeChangeData(0)
++    {
++    }
++    void setBeforeChange(void (*cb)(void *), void *data)
++    { beforeChange=cb; beforeChangeData=data; }
+     // returns the current state of the CLK line (0: low, 0xFF: high)
+     inline uint8_t getCLK() const
+     {
+@@ -60,35 +65,52 @@
+     {
+       return atnState;
+     }
++    // Stable idle patterns: released bus, or acknowledged ATN with
++    // only Commodore drives or unit-4 printer pulling DATA low. Every mutation still
++    // reconciles deferred callbacks through the existing barrier.
++    inline bool idleBusPattern() const {
++      return !clkStateMask && ((atnState && !dataStateMask) ||
++          (!atnState && dataStateMask && !(dataStateMask & uint16_t(~0x0F10U))));
++    }
++    inline bool idleDrivePattern(int n) const {
++      return idleBusPattern() && (atnState || (dataStateMask & (uint16_t(1)<<n)));
++    }
+     // set the CLK output (false: low, true: high) for device 'n' (0 to 15)
+     inline void setCLK(int n, bool newState)
+     {
+-      clkStateMask =
+-          (clkStateMask | (uint16_t(1) << n)) ^ (uint16_t(newState) << n);
++      uint16_t next = (clkStateMask | (uint16_t(1) << n)) ^ (uint16_t(newState) << n);
++      if (next != clkStateMask) notifyChange();
++      clkStateMask = next;
+     }
+     // set the DATA output (false: low, true: high) for device 'n' (0 to 15)
+     inline void setDATA(int n, bool newState)
+     {
+-      dataStateMask =
+-          (dataStateMask | (uint16_t(1) << n)) ^ (uint16_t(newState) << n);
++      uint16_t next = (dataStateMask | (uint16_t(1) << n)) ^ (uint16_t(newState) << n);
++      if (next != dataStateMask) notifyChange();
++      dataStateMask = next;
+     }
+     // set the CLK and DATA output (false: low, true: high)
+     // for device 'n' (0 to 15)
+     inline void setCLKAndDATA(int n, bool newCLKState, bool newDATAState)
+     {
+       uint16_t  mask_ = uint16_t(1) << n;
+-      clkStateMask = (clkStateMask | mask_) ^ (uint16_t(newCLKState) << n);
+-      dataStateMask = (dataStateMask | mask_) ^ (uint16_t(newDATAState) << n);
++      uint16_t c = (clkStateMask | mask_) ^ (uint16_t(newCLKState) << n);
++      uint16_t d = (dataStateMask | mask_) ^ (uint16_t(newDATAState) << n);
++      if (c != clkStateMask || d != dataStateMask) notifyChange();
++      clkStateMask = c; dataStateMask = d;
+     }
+     // set the state of the ATN line (false: low, true: high)
+     inline void setATN(bool newState)
+     {
+-      atnState = uint8_t(-(int8_t(newState)));
++      uint8_t next=uint8_t(-(int8_t(newState)));
++      if (next!=atnState) notifyChange();
++      atnState=next;
+     }
+     // remove device 'n' (0 to 15) from the bus, setting its outputs to high
+     inline void removeDevice(int n)
+     {
+       uint16_t  mask_ = (uint16_t(1) << n) ^ uint16_t(0xFFFF);
++      if ((clkStateMask | dataStateMask) & uint16_t(~mask_)) notifyChange();
+       clkStateMask &= mask_;
+       dataStateMask &= mask_;
+     }
+@@ -96,6 +118,7 @@
+     // device N) from the bus
+     inline void removeDevices(uint16_t mask_)
+     {
++      if ((clkStateMask | dataStateMask) & mask_) notifyChange();
+       clkStateMask &= (mask_ ^ uint16_t(0xFFFF));
+       dataStateMask &= (mask_ ^ uint16_t(0xFFFF));
+     }

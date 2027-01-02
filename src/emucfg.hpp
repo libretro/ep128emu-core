@@ -136,6 +136,7 @@ namespace Ep128Emu {
       } equalizer;
 #ifdef ENABLE_MIDI_PORT
       int         midiDevice;
+      bool        midiSystemMessages;
 #endif
     };
     SoundConfiguration_   sound;
@@ -205,6 +206,7 @@ namespace Ep128Emu {
       // NOTE: these set memoryConfigurationChanged (hard reset required)
       std::string romFile;
       bool        enabled;
+      bool        rtcEnabled;
     };
     SDExtConfiguration_   sdext;
     bool          sdCardImageChanged;

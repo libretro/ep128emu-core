@@ -327,7 +327,11 @@ namespace TVC64 {
   {
     state.clear();
     state.reserve(480);
-    state.push_back(1);                 // host-only rewind state version
+#ifdef ENABLE_A02_2DFX
+    state.push_back(2);                 // includes delayed external-color gate
+#else
+    state.push_back(1);
+#endif
     uint32_t hs = uint32_t(int32_t(hSyncCnt));
     for (int i = 0; i < 4; i++)
       state.push_back(uint8_t((hs >> (i * 8)) & 0xFFU));
@@ -349,13 +353,62 @@ namespace TVC64 {
       state.push_back(palette[i]);
     state.push_back(borderColor);
     state.push_back(videoMode);
+#ifdef ENABLE_A02_2DFX
+    state.insert(state.end(), a02ExternalColourGate_, a02ExternalColourGate_ + 48);
+#endif
+  }
+
+  bool TVCVideo::validateRewindState(const std::vector<unsigned char>& state)
+  {
+    if (!((state.size() == 474 && state[0] == 1)
+#ifdef ENABLE_A02_2DFX
+          || (state.size() == 522 && state[0] == 2)
+#endif
+          ))
+      return false;
+    const int32_t h = int32_t(uint32_t(state[1]) | (uint32_t(state[2]) << 8)
+                         | (uint32_t(state[3]) << 16) | (uint32_t(state[4]) << 24));
+    const size_t offs = size_t(state[18]) | (size_t(state[19]) << 8);
+    if (h < -2 || h > 100 || state[5] > 17 || state[6] > 1 || state[7] > 24 ||
+        state[10] > 3 || state[14] > 3 || state[16] != 8 || state[17] != 10 ||
+        offs > 432 || state[473] > 3)
+      return false;
+    // Only completed slots are stored before lineBufPtr. Validate the prefix,
+    // including its slot count, before it can become a native renderer pointer.
+    size_t pos = 0, slots = 0;
+    while (pos < offs) {
+      const unsigned n = state[20 + pos];
+      if (!(n == 1 || n == 2 || n == 3 || n == 4 || n == 6 || n == 8) ||
+          pos + n + 1 > offs)
+        return false;
+      pos += n + 1;
+      ++slots;
+    }
+    const size_t expected = h < 0 ? 0 : std::min<size_t>(48, size_t(h + 1) / 2);
+    if (slots != expected)
+      return false;
+    if (h >= 0 && h < 96 && !(h & 1)) {
+      // On an even character clock the first half of the next slot is live.
+      // The following half reads its header and advances by that byte count.
+      const unsigned partial = state[20 + offs];
+      if (!(partial == 1 || partial == 4 || partial == 6 || partial == 8) ||
+          offs + partial + 1 > 448)
+        return false;
+    }
+#ifdef ENABLE_A02_2DFX
+    if (state[0] == 2)
+      for (size_t i = 474; i < 522; ++i)
+        if (state[i] > 3)
+          return false;
+#endif
+    return true;
   }
 
   bool TVCVideo::restoreRewindState(const std::vector<unsigned char>& state)
   {
     // 1 version + 4 hSyncCnt + 3 sync + 8 delay + 2 hsync geometry
     // + 2 line offset + 448 line buffer + 6 palette/mode = 474 bytes.
-    if (state.size() != 474 || state[0] != 1)
+    if (!validateRewindState(state))
       return false;
     size_t p = 1;
     uint32_t hs = uint32_t(state[p]) | (uint32_t(state[p + 1]) << 8)
@@ -383,6 +436,14 @@ namespace TVC64 {
       palette[i] = state[p++];
     borderColor = state[p++];
     videoMode = state[p++] & 0x03;
+#ifdef ENABLE_A02_2DFX
+    if (state[0] == 2) {
+      std::memcpy(a02ExternalColourGate_, state.data() + p, 48);
+      p += 48;
+    }
+    else
+      memset(a02ExternalColourGate_, 0, 48);
+#endif
     return (p == state.size());
   }
 

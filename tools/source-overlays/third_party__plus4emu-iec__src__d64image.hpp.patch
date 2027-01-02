@@ -1,0 +1,10 @@
+--- a/third_party/plus4emu-iec/src/d64image.hpp
++++ b/third_party/plus4emu-iec/src/d64image.hpp
+@@ -36,6 +36,7 @@
+     uint8_t     trackBuffer_D64[5376];  // for 21 256-byte sectors
+     uint8_t     badSectorTable[24];
+     bool        trackDirtyFlag;
++    bool        writebackFailed; // sticky until successful sync
+     int         currentTrack;           // 0 to 42
+                                         // (1 to 'nTracks' are valid tracks)
+     int         nTracks;                // number of tracks (35 to 42, or zero

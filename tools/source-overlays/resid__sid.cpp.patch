@@ -1,0 +1,103 @@
+--- a/resid/sid.cpp
++++ b/resid/sid.cpp
+@@ -641,6 +641,100 @@
+     }
+   }
+ 
++  void SID::saveClockState(Ep128Emu::File::Buffer& b)
++  {
++    Ep128Emu::File::Buffer base;
++    saveState(base);
++    b.setPosition(0);
++    b.writeUInt32(uint32_t(base.getDataSize()));
++    b.writeData(base.getData(), base.getDataSize());
++    b.writeUInt32(1);
++    // clock_fast() uses the internal filter, not the external RC filter.
++    const int filterState[] = {
++      filter.Vhp, filter.Vbp, filter.Vlp, filter.Vbp_x, filter.Vbp_vc,
++      filter.Vlp_x, filter.Vlp_vc, filter.ve, filter.v3, filter.v2, filter.v1
++    };
++    for (unsigned i = 0; i < sizeof(filterState)/sizeof(*filterState); ++i)
++      b.writeInt32(filterState[i]);
++    for (unsigned i = 0; i < 3; ++i) {
++      const WaveformGenerator& w = voice[i].wave;
++      b.writeBoolean(w.msb_rising);
++      b.writeUInt16(uint16_t(w.tri_saw_pipeline));
++      b.writeUInt16(uint16_t(w.osc3));
++      b.writeUInt16(uint16_t(w.waveform_output));
++      b.writeUInt16(w.noise_output);
++      b.writeUInt16(w.no_noise_or_noise_output);
++    }
++  }
++
++  void SID::loadClockState(Ep128Emu::File::Buffer& b)
++  {
++    b.setPosition(0);
++    const uint32_t n = b.readUInt32();
++    if (n < 5 || n > 1024 || n > b.getDataSize() - b.getPosition() ||
++        b.getDataSize() - b.getPosition() - n != 81)
++      throw Ep128Emu::Exception("invalid SID fast-clock state size");
++    Ep128Emu::File::Buffer base(b.getData() + b.getPosition(), n);
++    b.setPosition(b.getPosition() + n);
++    loadState(base);
++    if (b.readUInt32() != 1)
++      throw Ep128Emu::Exception("invalid SID fast-clock state version");
++    int v[11];
++    for (unsigned i = 0; i < 11; ++i) v[i] = b.readInt32();
++    // Bound the op-amp lookup domains before admitting external data.
++    const int lower = sid_model == MOS6581 ? 0 : -262144;
++    const int upper = sid_model == MOS6581 ? 65535 : 262144;
++    for (unsigned i = 0; i < 3; ++i)
++      if (v[i] < lower || v[i] > upper)
++        throw Ep128Emu::Exception("invalid SID fast-clock filter voltage");
++    for (unsigned i : {3U, 5U})
++      if (v[i] < 0 || v[i] > 65535)
++        throw Ep128Emu::Exception("invalid SID fast-clock op-amp state");
++    for (unsigned i : {4U, 6U})
++      if (v[i] < -(1 << 30) || v[i] >= (1 << 30))
++        throw Ep128Emu::Exception("invalid SID fast-clock capacitor state");
++    for (unsigned i = 7; i < 11; ++i)
++      if (v[i] < lower || v[i] > upper)
++        throw Ep128Emu::Exception("invalid SID fast-clock filter input");
++    // Prevent even in-range but inconsistent capacitor/voltage tuples from
++    // entering the 6581 analog solver. Its reset tuple is a separate state.
++    if (sid_model == MOS6581) {
++      const Filter::model_filter_t& model = Filter::model_filter[sid_model];
++      for (unsigned i : {3U, 5U}) {
++        const int x = v[i], vc = v[i+1], voltage = v[i == 3 ? 1 : 2];
++        if ((x || vc || voltage) &&
++            (vc < model.vc_min || vc > model.vc_max ||
++             x != model.opamp_rev[(vc >> 15) + 32768] ||
++             voltage != x + (vc >> 14)))
++          throw Ep128Emu::Exception("inconsistent SID capacitor state");
++      }
++    }
++    for (unsigned i = 0; i < 3; ++i) {
++      WaveformGenerator& w = voice[i].wave;
++      const unsigned rising = b.readByte();
++      const uint16_t pipeline = b.readUInt16(), osc = b.readUInt16(),
++                     waveform = b.readUInt16(), noise = b.readUInt16(),
++                     mask = b.readUInt16();
++      if (rising > 1 || pipeline > 4095 || osc > 4095 || waveform > 4095 ||
++          noise > 4095 || mask > 4095 || mask != (w.no_noise | noise) ||
++          w.pulse_output > 4095 || w.shift_register_reset < 0 ||
++          w.shift_register_reset > (1 << 24) || w.floating_output_ttl == (-2147483647 - 1) ||
++          w.floating_output_ttl > (1 << 24))
++        throw Ep128Emu::Exception("invalid SID fast-clock oscillator state");
++      w.msb_rising = bool(rising);
++      w.tri_saw_pipeline = pipeline;
++      w.osc3 = osc;
++      w.waveform_output = waveform;
++      w.noise_output = noise;
++      w.no_noise_or_noise_output = mask;
++    }
++    if (b.getPosition() != b.getDataSize())
++      throw Ep128Emu::Exception("trailing SID fast-clock state");
++    filter.Vhp=v[0]; filter.Vbp=v[1]; filter.Vlp=v[2];
++    filter.Vbp_x=v[3]; filter.Vbp_vc=v[4]; filter.Vlp_x=v[5]; filter.Vlp_vc=v[6];
++    filter.ve=v[7]; filter.v3=v[8]; filter.v2=v[9]; filter.v1=v[10];
++  }
++
+   void SID::registerChunkType(Ep128Emu::File& f)
+   {
+     ChunkType_SIDSnapshot   *p;

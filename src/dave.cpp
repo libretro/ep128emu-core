@@ -641,7 +641,7 @@ namespace Ep128 {
         }
         else if (keyboardRow < 10) {
           // external joystick 2 (mapped to keyboard row 15)
-          if (keyboardRow == 5) {         // fire buttons
+          if (keyboardRow == 5) {       // fire buttons
             n &= uint8_t(0xF8 | (keyboardState[15] >> 4));
             // EXT4/6 fire buttons actually overlap with EXT2 fire2 and 3
             n &= uint8_t(0xFD | (keyboardState[13] >> 3));
@@ -649,9 +649,9 @@ namespace Ep128 {
           }
           else {
             n &= uint8_t(0xFE | (keyboardState[15] >> (9 - keyboardRow)));
-            n &= uint8_t(0xFD | ((keyboardState[13] << 1 ) >> (9 - keyboardRow)));
-            n &= uint8_t(0xFB | ((keyboardState[11] << 2 ) >> (9 - keyboardRow)));
-            }
+            n &= uint8_t(0xFD | ((keyboardState[13] << 1) >> (9 - keyboardRow)));
+            n &= uint8_t(0xFB | ((keyboardState[11] << 2) >> (9 - keyboardRow)));
+          }
         }
         return n;
       }

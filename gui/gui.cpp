@@ -18,13 +18,15 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
 #include "gui.hpp"
+#include "basic_listing_filename.hpp"
+#include "poke_input.hpp"
 #include "cbm1541_debugger.hpp"
 #include "video_capture_tempfile.hpp"
 #include "build_identity.hpp"
 #include "diagnostic_logging.hpp"
 #include "titlebar_fields.hpp"
 #include "sdd_shutdown_guard.hpp"
-#include "c09_disk_media.hpp"
+#include "disk_media.hpp"
 #include "archive_drop.hpp"
 #include "archive_standard128_roms.hpp"
 #ifdef __linux__
@@ -54,10 +56,11 @@
 #ifdef ENABLE_A02_2DFX
 # include <FL/Fl_Pixmap.H>
 # include <FL/Fl_Double_Window.H>
-# include "a02_logo_xpm.hpp"
-# include "a02_status_layout.hpp"
+# include "twodfx_logo_xpm.hpp"
+# include "twodfx_status_layout.hpp"
 #endif
 #include <FL/Fl_Hold_Browser.H>
+#include <FL/Fl_Multiline_Input.H>
 #include <FL/Fl_Window.H>
 #if defined(WIN32) && defined(EP128EMU_WINPACING)
 # include <FL/Fl_Gl_Window.H>
@@ -1107,6 +1110,11 @@ void Ep128EmuGUI::init_()
   oldPauseFlag = true;
   runtimeHUDEnabled = true;
   tapeREMDisplayEnabled = true;
+  basicHostCommandsEnabled = false;
+  issue7ClockEnabled = false;
+  issue7ClockProfileEnabled = false;
+  turboExdosEnabled = turboExdosProfileEnabled = false;
+  basicHostSpeedActive = false;
   // RELEASE-223: 2DFX expansion is opt-in. On a fresh profile or a legacy
   // profile without gui.a02Enabled the card must be absent. A persisted
   // setting (true OR false) still overrides this initialization on load.
@@ -1155,6 +1163,8 @@ void Ep128EmuGUI::init_()
   printerOutputFormat = 0;
   printerOutputDirectory = ".";
   printerOutputFile = (std::FILE *) 0;
+  printerAutoName = false;
+  printerAutoPolls = 0;
   printerOverflowReported = 0U;
   tapeMotorSpinUpDelayMs = 1000;
 #ifdef WIN32
@@ -1229,7 +1239,7 @@ void Ep128EmuGUI::init_()
     appShortcutKeys[i] = 0;
     appShortcutModifiers[i] = 0;
     std::string canonical, error;
-    (void) ep128emuParseAppShortcut(appShortcutStrings[i],
+    (void) ep128emuParseAppShortcutForAction(i, appShortcutStrings[i],
                                     appShortcutKeys[i],
                                     appShortcutModifiers[i],
                                     canonical, error);
@@ -1304,6 +1314,9 @@ void Ep128EmuGUI::init_()
   guiConfig.createKey("gui.mainWindowPositionY", mainWindowPositionY);
   guiConfig.createKey("gui.runtimeHUDEnabled", runtimeHUDEnabled);
   guiConfig.createKey("gui.tapeREMDisplayEnabled", tapeREMDisplayEnabled);
+  guiConfig.createKey("gui.basicHostCommandsEnabled", basicHostCommandsEnabled);
+  guiConfig.createKey("gui.issue7ClockEnabled", issue7ClockProfileEnabled);
+  guiConfig.createKey("gui.turboExdosEnabled", turboExdosProfileEnabled);
 #ifdef ENABLE_A02_2DFX
   // Keep the expansion attachment choice in per-user gui_cfg.dat. Legacy
   // configs without this key start with the new OFF default. Explicitly
@@ -1373,7 +1386,7 @@ void Ep128EmuGUI::init_()
 
 void Ep128EmuGUI::updateDisplay_windowTitle()
 {
-  // Machine, speed, metric and expansion use independent fixed-width fields.
+  // Machine/speed are fixed-width; the expansion field is present only when active.
   char speed[32];
   if (oldPauseFlag)
     std::snprintf(speed, sizeof(speed), "PAUSED");
@@ -1381,7 +1394,7 @@ void Ep128EmuGUI::updateDisplay_windowTitle()
     std::snprintf(speed, sizeof(speed), "%d%%", int(oldSpeedPercentage));
   const char *metric = (const char *) 0;
 #if defined(WIN32) || defined(__linux__)
-  // Preserve the fixed machine/speed/expansion columns on both platforms.
+  // Append the runtime metric after the machine/speed and optional expansion.
   metric = runtimeHUDEnabled ? runtimeStatusText.c_str() : "";
 #endif
   const std::string versionLabel =
@@ -1718,7 +1731,7 @@ void Ep128EmuGUI::updateRuntimeStatusDisplay(
   Ep128EmuRewindStatus::format(
       statusLabel, sizeof(statusLabel), status.isPaused,
       status.rewindUnavailableReason, status.rewindTimelinePosition,
-      status.rewindTimelineLength, measuredFPS, false);
+      status.rewindTimelineLength, measuredFPS, false, status.issue7ClockValue);
   ep128emuSetMacOSTitlebarStatus(
       mainWindow, statusLabel,
       runtimeHUDEnabled && ((displayMode & 1) == 0));
@@ -1729,7 +1742,7 @@ void Ep128EmuGUI::updateRuntimeStatusDisplay(
   Ep128EmuRewindStatus::format(
       statusLabel, sizeof(statusLabel), status.isPaused,
       status.rewindUnavailableReason, status.rewindTimelinePosition,
-      status.rewindTimelineLength, measuredFPS, true);
+      status.rewindTimelineLength, measuredFPS, true, status.issue7ClockValue);
   if (runtimeStatusText != statusLabel) {
     runtimeStatusText = statusLabel;
     updateDisplay_windowTitle();
@@ -2029,8 +2042,8 @@ void Ep128EmuGUI::updateDisplay(double t)
   }
   updatePixelPerfectMenuLabel();
 #ifdef ENABLE_A02_2DFX
-  if (!exitFlag && typeid(vm) == typeid(Ep128::Ep128VM)) {
-    const bool attached = static_cast<const Ep128::Ep128VM&>(vm).getA02Enabled();
+  if (!exitFlag && (typeid(vm) == typeid(Ep128::Ep128VM) || typeid(vm) == typeid(TVC64::TVC64VM))) {
+    const bool attached = typeid(vm) == typeid(Ep128::Ep128VM) ? static_cast<const Ep128::Ep128VM&>(vm).getA02Enabled() : static_cast<const TVC64::TVC64VM&>(vm).getA02Enabled();
     if (attached != a02Enabled) {
       a02Enabled = attached;
       if (!a02StartupDemoOverride)
@@ -2074,7 +2087,20 @@ void Ep128EmuGUI::updateDisplay(double t)
     oldPauseFlag = vmThreadStatus.isPaused;
     updateDisplay_windowTitle();
   }
-  updateRuntimeStatusDisplay(vmThreadStatus);
+  if (basicHostSpeedActive != vmThreadStatus.basicHostSpeedActive) {
+    basicHostSpeedActive = vmThreadStatus.basicHostSpeedActive;
+    updateMenu();
+  }
+  if (typeid(vm) == typeid(Ep128::Ep128VM) &&
+      issue7ClockEnabled != (vmThreadStatus.issue7ClockValue != 0)) {
+    issue7ClockEnabled = (vmThreadStatus.issue7ClockValue != 0);
+    if (machineConfigWindow->shown()) machineConfigWindow->updateAdvancedControls();
+  }
+  if (typeid(vm) == typeid(Ep128::Ep128VM) &&
+      turboExdosEnabled != vmThreadStatus.turboExdosEnabled) {
+    turboExdosEnabled = vmThreadStatus.turboExdosEnabled;
+    if (machineConfigWindow->shown()) machineConfigWindow->updateAdvancedControls();
+  }
   {
     const int nextFrameIndex = ep128emuFindMenuIndexByCallback(
         mainMenuBar, &menuCallback_Machine_NextFrame);
@@ -2268,6 +2294,7 @@ void Ep128EmuGUI::updateDisplay(double t)
   if (newRelayCount > oldTapeMotorClickCount &&
       tapeRelayClickEnabled && config.vm.speedPercentage == 100U &&
       !archiveAutoRunSpeedOverrideActive && !cbmQuickLoadPending &&
+      !vmThreadStatus.basicHostSpeedActive &&
       !vmThreadStatus.isPaused && !vmThreadStatus.isPlayingDemo) {
 #ifdef __APPLE__
     ep128emuPlayMacOSRelayClick();
@@ -2336,18 +2363,6 @@ void Ep128EmuGUI::updateDisplay(double t)
     measuredFPS = double(frameDelta) / statsElapsed;
     statsTimer.reset();
 
-    char fpsLabel[32];
-    if (measuredFPS < 0.0)
-      std::snprintf(fpsLabel, sizeof(fpsLabel), "FPS  --.-");
-    else
-      std::snprintf(fpsLabel, sizeof(fpsLabel), "FPS %5.1f", measuredFPS);
-#ifdef __APPLE__
-    if (!vmThreadStatus.isPaused)
-      ep128emuSetMacOSTitlebarStatus(
-          mainWindow, fpsLabel,
-          runtimeHUDEnabled && ((displayMode & 1) == 0));
-#endif
-
     if (oldVideoRecordingFlag) {
       char elapsed[32];
       ep128emuFormatElapsed(elapsed, sizeof(elapsed),
@@ -2371,6 +2386,9 @@ void Ep128EmuGUI::updateDisplay(double t)
       updateDisplay_windowTitle();
     }
   }
+  // Publish one complete status after FPS sampling. A separate FPS-only
+  // titlebar write would temporarily erase the programmable clock field.
+  updateRuntimeStatusDisplay(vmThreadStatus);
   // A machine switch uses VMThread::quit(false) and exits this GUI before
   // spawning the requested next machine. Once threadStatus reports exit,
   // never try to re-lock that VM from this (or a nested modal) UI update.
@@ -2602,12 +2620,23 @@ void Ep128EmuGUI::createMenus()
     machineConfigWindow->vmEnableFileIOValuator->resize(30, 248, 250, 25);
     machineConfigWindow->sdExtROMFileNameValuator->hide();
     machineConfigWindow->sdExtROMFileNameButton->hide();
+    machineConfigWindow->sdExtROMEjectButton->hide();
 #ifndef ENABLE_SDEXT
     diskConfigWindow->ideConfigGroup->label("IDE");
     diskConfigWindow->sdCardImageGroup->hide();
 #endif
   }
+#ifdef ENABLE_SDEXT
+  if (iconNum != 0) {
+    machineConfigWindow->vmEnableSDRTCValuator->hide();
+    machineConfigWindow->vmEnableSDExtValuator->resize(215, 248, 155, 25);
+  }
+#else
+  machineConfigWindow->vmEnableSDRTCValuator->hide();
+#endif
   if (iconNum != 0) {                   // not Enterprise
+    machineConfigWindow->advancedConfigurationGroup->hide();
+    machineConfigWindow->vmConfigurationTabs->remove(*machineConfigWindow->advancedConfigurationGroup);
     remCaptionDisplay->hide();
     rem1StatusDisplay->hide();
     rem1NumberDisplay->hide();
@@ -2616,8 +2645,10 @@ void Ep128EmuGUI::createMenus()
     machineConfigWindow->vmCPUFrequencyValuator->deactivate();
     machineConfigWindow->vmSoundClockFrequencyValuator->deactivate();
     machineConfigWindow->enableMemoryTimingValuator->hide();
-#ifndef ENABLE_RESID
   }
+#ifdef ENABLE_RESID
+  if (iconNum != 0 && iconNum != 3) {
+#else
   {
 #endif
     machineConfigWindow->sidConfigurationGroup->deactivate();
@@ -2715,6 +2746,7 @@ void Ep128EmuGUI::createMenus()
                    (char *) 0, &menuCallback_Machine_Speed_200, (void *) this);
   mainMenuBar->add("Machine/Speed/400% (" EP128EMU_ALT_KEY_TEXT "6)",
                    (char *) 0, &menuCallback_Machine_Speed_400, (void *) this);
+
 #if defined(__APPLE__) || defined(WIN32) || defined(__linux__)
   mainMenuBar->add("Machine/Emulated machine/Enterprise",
                    (char *) 0, &menuCallback_Machine_RestartAsEP, (void *) this);
@@ -2765,6 +2797,9 @@ void Ep128EmuGUI::createMenus()
     mainMenuBar->add("Machine/Printer/Printer Preview",
                      (char *) 0, &menuCallback_Machine_PrinterPreview, (void *) this);
     mainMenuBar->add("Machine/Printer/Fast printing", (char *) 0, &menuCallback_Machine_PrinterFast, (void *) this, FL_MENU_TOGGLE);
+    mainMenuBar->add("Machine/Printer/Save next BASIC listing to working directory",
+                     (char *) 0, &menuCallback_Machine_PrinterAutoListing,
+                     (void *) this);
     mainMenuBar->add("Machine/Printer/New file on next print",
                      (char *) 0, &menuCallback_Machine_PrinterNewFile,
                      (void *) this);
@@ -3090,8 +3125,16 @@ void Ep128EmuGUI::createMenus()
                    (void *) this);
   mainMenuBar->add("Options/Set working directory (" EP128EMU_ALT_KEY_TEXT "F)",
                    (char *) 0, &menuCallback_Options_FileIODir, (void *) this);
+  if (typeid(vm) == typeid(Ep128::Ep128VM)) {
+    mainMenuBar->add("Options/Default device/FILE:", (char *) 0,
+                     &menuCallback_Options_DefaultFILE, (void *) this);
+    mainMenuBar->add("Options/Default device/DISK:", (char *) 0,
+                     &menuCallback_Options_DefaultDISK, (void *) this);
+  }
   mainMenuBar->add("Debug/Start debugger (" EP128EMU_ALT_KEY_TEXT "B)",
                    (char *) 0, &menuCallback_Debug_OpenDebugger, (void *) this);
+  mainMenuBar->add("Debug/Enter POKE...", (char *) 0,
+                   &menuCallback_Debug_EnterPoke, (void *) this);
   if(iconNum==0)
     mainMenuBar->add("Debug/1541 drive debugger...", (char*)0,
                      &menuCallback_Debug_Cbm1541, this);
@@ -3226,13 +3269,12 @@ void Ep128EmuGUI::run()
     throw Ep128Emu::Exception("Cannot lock VM for initial 2DFX configuration");
   try {
     a02Enabled = a02ProfileEnabled;
-    // A command-line demo is loaded before the GUI starts. Its snapshot
-    // owns the active card state; applying a profile would also hit the
-    // VM's guard against changing the hardware during playback.
+    // A restored card owns its model, attachment and resource RAM.
+    // Legacy demos also keep their protected bus without a card chunk.
     if (typeid(vm) == typeid(Ep128::Ep128VM)) {
       Ep128::Ep128VM& ep = static_cast<Ep128::Ep128VM&>(vm);
       a02StartupDemoOverride = ep.getIsPlayingDemo();
-      if (a02StartupDemoOverride) {
+      if (a02StartupDemoOverride || ep.hasA02SnapshotState()) {
         a02Enabled = ep.getA02Enabled();
         a02Model122 = ep.getA02Model122();
       } else {
@@ -3243,9 +3285,17 @@ void Ep128EmuGUI::run()
     }
     else if (typeid(vm) == typeid(TVC64::TVC64VM)) {
       TVC64::TVC64VM& tvc = static_cast<TVC64::TVC64VM&>(vm);
-      a02Model122 = a02Profile122;
-      tvc.setA02Model122(a02Model122);
-      tvc.setA02Enabled(a02Enabled);
+      a02StartupDemoOverride = tvc.getIsPlayingDemo();
+      if (a02StartupDemoOverride || tvc.getA02SnapshotStatePresent()) {
+        a02Enabled = tvc.getA02Enabled();
+        a02Model122 = tvc.getA02Model122();
+      }
+      else {
+        a02Model122 = a02Profile122;
+        tvc.setA02Model122(a02Model122);
+        if(tvc.getTVC256Enabled())a02Enabled=false;
+        tvc.setA02Enabled(a02Enabled);
+      }
     }
   }
   catch (...) {
@@ -3445,6 +3495,10 @@ void Ep128EmuGUI::run()
   // Protected by the already-held VMThread lock. Enterprise only.
   if (typeid(vm) == typeid(Ep128::Ep128VM)) {
     Ep128::Ep128VM& ep = static_cast<Ep128::Ep128VM&>(vm);
+    ep.setBasicHostCommandsEnabled(basicHostCommandsEnabled);
+    issue7ClockEnabled = ep.applyIssue7ClockProfile(issue7ClockProfileEnabled);
+    turboExdosEnabled = ep.applyTurboExdosProfile(turboExdosProfileEnabled);
+    updateMenu();
     ep.setTapeMotorSpinUpDelayMs(getEffectiveTapeMotorSpinUpDelayMs());
     // 100 ms acoustic gate: real manual REM gap measured 29-32 ms, while
     // actual long motor pauses exceed 800 ms. Never delay raw motor OFF.
@@ -3921,6 +3975,57 @@ int Ep128EmuGUI::handleFLTKEvent(void *userData, int event)
       keyCode = ep128emuWindowsRecoverFirstAltKey(event, keyCode);
 #endif
       bool  isKeyPress = (event == FL_KEYDOWN);
+      int guestKeyCode = keyCode;
+      int physicalOwner = -1;
+#ifdef __APPLE__
+      const Ep128EmuMacKey::Event nativeKey =
+          ep128emuMacOSGuestKeyEvent(keyCode, isKeyPress);
+      if (nativeKey.physical >= 0) {
+        // Disjoint from FLTK keysym owners, including the guest Alt key.
+        physicalOwner = 0x10000 + nativeKey.physical;
+        auto& owners = gui_.guestAltKeyOwners;
+        auto it = owners.find(physicalOwner);
+        if (it != owners.end()) {
+          if (!isKeyPress) {
+            const int n = it->second;
+            owners.erase(it);
+            bool stillHeld = false;
+            for (const auto& owner : owners)
+              if (owner.second == n) stillHeld = true;
+            if (n >= 0 && !stillHeld) {
+              try { gui_.vmThread.setKeyboardState(uint8_t(n), false); }
+              catch (std::exception& e) { gui_.errorMessage(e.what()); }
+            }
+          }
+          return 1; // release or repeated press belongs to the original key
+        }
+        guestKeyCode = nativeKey.key;
+        if (nativeKey.hungarian && typeid(gui_.vm) == typeid(TVC64::TVC64VM)) {
+          // Apply the native Hungarian TVC positions only if the affected
+          // legacy stock bindings are intact. No saved profile mutation.
+          const int expected[][2] = {
+            {'y',0x12},{'z',0x06},{'-',0x2b},{'/',0x43},
+            {'`',0x4b},{FL_Escape,0x1f},{FL_End,0x38}
+          };
+          bool stock = gui_.config.convertKeyCode(FL_Iso_Key) < 0;
+          for (const auto& binding : expected)
+            if (gui_.config.convertKeyCode(binding[0]) != binding[1])
+              stock = false;
+          // Preserve user-defined alternate bindings in the affected rows.
+          for (const auto& binding : expected) {
+            const int alternate = gui_.config.keyboard[binding[1]][1];
+            if (alternate >= 0 &&
+                !(binding[1] == 0x38 &&
+                  (alternate == FL_End ||
+                   alternate == FL_Print)))
+              stock = false;
+          }
+          if (stock)
+            guestKeyCode = Ep128EmuMacKey::tvcHungarianKey(
+                unsigned(nativeKey.physical), guestKeyCode);
+        }
+      }
+#endif
 #ifdef WIN32
       if (keyCode == FL_Control_L && gui_.isGuestAltKey(FL_Alt_R) &&
           ep128emuWindowsAltGrControlEdge(isKeyPress))
@@ -3952,8 +4057,8 @@ int Ep128EmuGUI::handleFLTKEvent(void *userData, int event)
           }
         }
         else if (isKeyPress) {
-          guestKey = gui_.config.convertKeyCode(keyCode);
-          gui_.guestAltKeyOwners[keyCode] = guestKey;
+          guestKey = gui_.config.convertKeyCode(guestKeyCode);
+          gui_.guestAltKeyOwners[physicalOwner >= 0 ? physicalOwner : keyCode] = guestKey;
         }
         if (guestKey >= 0) {
           try {
@@ -4080,8 +4185,14 @@ int Ep128EmuGUI::handleFLTKEvent(void *userData, int event)
           (Fl::event_shift() &&
            keyCode >= (FL_F + 9) && keyCode <= (FL_F + 12));
       if (!altShortcutPress && !legacyShiftFunctionShortcut) {
-        int   n = gui_.config.convertKeyCode(keyCode);
+        // A native printable key that was not owned by the guest on
+        // key-down must not release an unrelated key after modifier changes.
+        if (physicalOwner >= 0 && !isKeyPress)
+          return 1;
+        int   n = gui_.config.convertKeyCode(guestKeyCode);
         if (n >= 0 && (gui_.functionKeyState == 0U || !isKeyPress)) {
+          if (physicalOwner >= 0 && isKeyPress)
+            gui_.guestAltKeyOwners[physicalOwner] = n;
           if (functionOwner)
             *functionOwner = n + 1;
           try {
@@ -4447,6 +4558,10 @@ void Ep128EmuGUI::loadSnapshotFile(const std::string& fileName,
   bool runtimeMemoryState = ep128emuFileHasRuntimeMemoryState(f);
   if (lockVMThread()) {
     try {
+      if (typeid(vm) == typeid(Ep128::Ep128VM)) {
+        vmThread.invalidateQueuedFileIOStateLocked();
+        vm.cancelHostKeyboardSequence();
+      }
       vm.registerChunkTypes(f);
       config.registerChunkType(f);
       f.processAllChunks();
@@ -5745,7 +5860,9 @@ void Ep128EmuGUI::applyEmulatorConfiguration(bool updateWindowFlag_,
           explicitFileIOChange && config.vmConfigurationChanged &&
           typeid(vm) == typeid(Ep128::Ep128VM) &&
           vm.getIsFileIOEnabled() != config.vm.enableFileIO;
-      if (config.fileioSettingsChanged || explicitFileIOChange)
+      updateMenuFlag_ = updateMenuFlag_ || fileIOChanged;
+      if (config.fileioSettingsChanged || explicitFileIOChange ||
+          (memoryConfigurationChanged_ && typeid(vm) == typeid(Ep128::Ep128VM)))
         vmThread.invalidateQueuedFileIOStateLocked();
       if (fileIOChanged) {
         // A cold reset must not leave the archive auto-typing its old LOAD
@@ -5764,6 +5881,16 @@ void Ep128EmuGUI::applyEmulatorConfiguration(bool updateWindowFlag_,
         }
         restoreArchiveAutoRunSpeed();
       }
+#ifdef ENABLE_MIDI_PORT
+      // Live MIDI is external I/O and cannot be restored from snapshots.
+      // Evict old frame history before opening/closing an actual device,
+      // including a filter change that reopens the input stream.
+      if (config.midiSettingsChanged &&
+          typeid(vm) == typeid(Ep128::Ep128VM) &&
+          (config.sound.midiDevice >= 0 ||
+           static_cast<Ep128::Ep128VM&>(vm).getIsMIDIDeviceActive()))
+        vmThread.clearRewindHistoryLocked();
+#endif
       // Non-FILE dialog and quick timing changes must not publish the
       // persistent FILE setting over an archive/session-only runtime owner.
       config.applySettings(preserveRuntimeFileIO && !explicitFileIOChange &&
@@ -5926,11 +6053,12 @@ bool Ep128EmuGUI::setApplicationShortcuts(const std::string *values,
   error.clear();
   for (int i = 0; i < EP_SC_COUNT; i++) {
     std::string parseError;
-    if (!ep128emuParseAppShortcut(values[i], keys[i], mods[i],
+    if (!ep128emuParseAppShortcutForAction(i, values[i], keys[i], mods[i],
                                   canonical[i], parseError)) {
       error = std::string(ep128emuAppShortcutName(i)) + ": " + parseError;
       return false;
     }
+    if (!keys[i]) continue; // unassigned optional action
     const char *fixed = ep128emuFixedShortcutConflict(keys[i], mods[i]);
     if (fixed) {
       error = std::string(ep128emuAppShortcutName(i)) +
@@ -5947,6 +6075,16 @@ bool Ep128EmuGUI::setApplicationShortcuts(const std::string *values,
     }
   }
 
+  // Shift + a plain timeline key is already reserved for a coarse jump.
+  for (int i = EP_SC_FILE_DEFAULT; i <= EP_SC_DISK_DEFAULT; ++i) {
+    if (keys[i] && mods[i] == FL_SHIFT &&
+        ((mods[EP_SC_PREVIOUS_FRAME] == 0 && keys[i] == keys[EP_SC_PREVIOUS_FRAME]) ||
+         (mods[EP_SC_NEXT_FRAME] == 0 && keys[i] == keys[EP_SC_NEXT_FRAME]))) {
+      error = std::string(ep128emuAppShortcutName(i)) +
+              ": shortcut conflicts with coarse Frame Navigation.";
+      return false;
+    }
+  }
   for (int i = 0; i < EP_SC_COUNT; i++) {
     appShortcutStrings[i] = canonical[i];
     appShortcutKeys[i] = keys[i];
@@ -6205,8 +6343,15 @@ bool Ep128EmuGUI::handleApplicationShortcut(int keyCode, bool isKeyPress)
   }
 
   for (int i = 0; i < EP_SC_COUNT; i++) {
-    if (appShortcutKeys[i] != normalizedKey ||
+    if (!appShortcutKeys[i] || appShortcutKeys[i] != normalizedKey ||
         appShortcutModifiers[i] != modifiers)
+      continue;
+
+    // The guest owns the key when the optional Enterprise action is unavailable.
+    // Key-up for an accepted key-down has already been consumed above.
+    if (ep128emuAppShortcutOptional(i) &&
+        (!isKeyPress || typeid(vm) != typeid(Ep128::Ep128VM) ||
+         !config.vm.enableFileIO))
       continue;
 
     // A Spectrum-only shortcut must not swallow a guest key on other machines.
@@ -6342,6 +6487,12 @@ bool Ep128EmuGUI::handleApplicationShortcut(int keyCode, bool isKeyPress)
     case EP_SC_SPEED_NOLIMIT:
       menuCallback_Machine_FullSpeed((Fl_Widget *) 0, (void *) this);
       break;
+    case EP_SC_FILE_DEFAULT:
+      menuCallback_Options_DefaultFILE((Fl_Widget *) 0, (void *) this);
+      break;
+    case EP_SC_DISK_DEFAULT:
+      menuCallback_Options_DefaultDISK((Fl_Widget *) 0, (void *) this);
+      break;
     default:
       break;
     }
@@ -6364,6 +6515,16 @@ static void ep128emuSetMenuItemEnabled(Fl_Menu_Bar *bar,
 
 void Ep128EmuGUI::updateMenu()
 {
+  if (typeid(vm) == typeid(Ep128::Ep128VM)) {
+    const char *paths[] = {"Options/Default device/FILE:", "Options/Default device/DISK:"};
+    for (unsigned i = 0; i < 2; ++i) {
+      const Fl_Menu_Item *item = mainMenuBar->find_item(paths[i]);
+      if (item) {
+        Fl_Menu_Item *m = const_cast<Fl_Menu_Item *>(item);
+        if (config.vm.enableFileIO) m->activate(); else m->deactivate();
+      }
+    }
+  }
   const Fl_Menu_Item *printerFastItem=mainMenuBar->find_item("Machine/Printer/Fast printing");
   if(printerFastItem){Fl_Menu_Item* item=const_cast<Fl_Menu_Item*>(printerFastItem);if(escpPrinterFast)item->set();else item->clear();}
   const Fl_Menu_Item *printerSoundItem =
@@ -6381,7 +6542,7 @@ void Ep128EmuGUI::updateMenu()
     else item->clear();
   }
   // "Machine/Speed/No limit"
-  if (config.vm.speedPercentage == 0U)
+  if (config.vm.speedPercentage == 0U || basicHostSpeedActive)
     getMenuItem(3).set();
   else
     getMenuItem(3).clear();
@@ -6965,6 +7126,10 @@ void Ep128EmuGUI::menuCallback_File_LoadFile(Fl_Widget *o, void *v)
           f.hasChunkType(Ep128Emu::File::EP128EMU_CHUNKTYPE_CONFIG_DB);
       if (gui_.lockVMThread()) {
         try {
+          if (typeid(gui_.vm) == typeid(Ep128::Ep128VM)) {
+            gui_.vmThread.invalidateQueuedFileIOStateLocked();
+            gui_.vm.cancelHostKeyboardSequence();
+          }
           gui_.vm.registerChunkTypes(f);
           gui_.config.registerChunkType(f);
           f.processAllChunks();
@@ -7158,6 +7323,10 @@ void Ep128EmuGUI::menuCallback_File_QSLoad(Fl_Widget *o, void *v)
 
     if (gui_.lockVMThread()) {
       try {
+        if (typeid(gui_.vm) == typeid(Ep128::Ep128VM)) {
+          gui_.vmThread.invalidateQueuedFileIOStateLocked();
+          gui_.vm.cancelHostKeyboardSequence();
+        }
         gui_.vm.registerChunkTypes(f);
         bool runtimeMemoryState = ep128emuFileHasRuntimeMemoryState(f);
         f.processAllChunks();
@@ -8085,11 +8254,26 @@ void Ep128EmuGUI::menuCallback_Machine_LatestFrame(Fl_Widget *o, void *v)
   }
 }
 
+bool Ep128EmuGUI::cancelBasicHostSpeedForManualAction()
+{
+  if (typeid(vm) != typeid(Ep128::Ep128VM) || !lockVMThread())
+    return false;
+  const bool active = vm.getIsBasicHostFastSpeedActive();
+  vm.cancelBasicHostSpeed();
+  unlockVMThread();
+  if (active) {
+    basicHostSpeedActive = false;
+    updateMenu();
+  }
+  return active;
+}
+
 void Ep128EmuGUI::menuCallback_Machine_FullSpeed(Fl_Widget *o, void *v)
 {
   (void) o;
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
   try {
+    if (gui_.cancelBasicHostSpeedForManualAction()) return;
     Ep128Emu::ConfigurationDB::ConfigurationVariable& cv =
         gui_.config["vm.speedPercentage"];
     if ((unsigned int) cv != 0U) {
@@ -8110,6 +8294,7 @@ void Ep128EmuGUI::menuCallback_Machine_Speed_10(Fl_Widget *o, void *v)
   (void) o;
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
   try {
+    (void) gui_.cancelBasicHostSpeedForManualAction();
     gui_.config["vm.speedPercentage"] = 10U;
     gui_.applyEmulatorConfiguration();
   }
@@ -8123,6 +8308,7 @@ void Ep128EmuGUI::menuCallback_Machine_Speed_25(Fl_Widget *o, void *v)
   (void) o;
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
   try {
+    (void) gui_.cancelBasicHostSpeedForManualAction();
     gui_.config["vm.speedPercentage"] = 25U;
     gui_.applyEmulatorConfiguration();
   }
@@ -8136,6 +8322,7 @@ void Ep128EmuGUI::menuCallback_Machine_Speed_50(Fl_Widget *o, void *v)
   (void) o;
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
   try {
+    (void) gui_.cancelBasicHostSpeedForManualAction();
     gui_.config["vm.speedPercentage"] = 50U;
     gui_.applyEmulatorConfiguration();
   }
@@ -8149,6 +8336,7 @@ void Ep128EmuGUI::menuCallback_Machine_Speed_100(Fl_Widget *o, void *v)
   (void) o;
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
   try {
+    (void) gui_.cancelBasicHostSpeedForManualAction();
     gui_.config["vm.speedPercentage"] = 100U;
     gui_.applyEmulatorConfiguration();
   }
@@ -8162,6 +8350,7 @@ void Ep128EmuGUI::menuCallback_Machine_Speed_200(Fl_Widget *o, void *v)
   (void) o;
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
   try {
+    (void) gui_.cancelBasicHostSpeedForManualAction();
     gui_.config["vm.speedPercentage"] = 200U;
     gui_.applyEmulatorConfiguration();
   }
@@ -8175,6 +8364,7 @@ void Ep128EmuGUI::menuCallback_Machine_Speed_400(Fl_Widget *o, void *v)
   (void) o;
   Ep128EmuGUI&  gui_ = *(reinterpret_cast<Ep128EmuGUI *>(v));
   try {
+    (void) gui_.cancelBasicHostSpeedForManualAction();
     gui_.config["vm.speedPercentage"] = 400U;
     gui_.applyEmulatorConfiguration();
   }
@@ -8564,8 +8754,13 @@ void Ep128EmuGUI::betaDOSAutoEnterTick()
     unlockVMThread();
     if (!mounted) {cancelBetaDOSAutoEnter();return;}
     if (prompt) {
+      // The guest prompt was already validated under the VM lock above.
+      // Do not sample its transient ROM PC a second time after unlocking.
       cancelBetaDOSAutoEnter();
-      menuCallback_Machine_BetaDiskEnterDOS((Fl_Widget*)0,(void*)this);
+      betaDOSInputStep=0;
+      betaDOSInputPressed=false;
+      updateMenu();
+      Fl::add_timeout(0.020,&Ep128EmuGUI::betaDOSInputCallback,(void *)this);
       return;
     }
   }
@@ -8845,8 +9040,33 @@ void Ep128EmuGUI::menuCallback_Machine_TapeForce(Fl_Widget *o, void *v)
   }
 }
 
+bool Ep128EmuGUI::openAutoNamedPrinterFile()
+{
+  std::string path;
+  printerOutputFile = Ep128Emu::createBasicListingFile(
+      printerAutoDirectory, printerAutoPending, path);
+  printerAutoName = false;
+  if (!printerOutputFile) return false;
+  const bool ok = std::fwrite(printerAutoPending.data(), 1,
+      printerAutoPending.size(), printerOutputFile) == printerAutoPending.size()
+      && std::fflush(printerOutputFile) == 0;
+  printerAutoPending.clear();
+  return ok;
+}
+
 void Ep128EmuGUI::closePrinterOutputFile()
 {
+  if (printerAutoName && !printerAutoPending.empty()) {
+    if (!openAutoNamedPrinterFile()) {
+      // A pending short first line must not silently disappear on close.
+      std::fprintf(stderr, "Automatic printer text output failed.\n");
+      if (!exitFlag)
+        errorMessage("Cannot save automatic printer text output.");
+    }
+  }
+  printerAutoName = false;
+  printerAutoPending.clear();
+  printerAutoPolls = 0;
   if (printerOutputFile) {
     std::fflush(printerOutputFile);
     std::fclose(printerOutputFile);
@@ -8885,6 +9105,25 @@ void Ep128EmuGUI::pollPrinterOutput()
   ep.drainPrinterOutput(bytes);
   overflows = ep.getPrinterOverflowCount();
   unlockVMThread();
+  if (printerAutoName && !printerOutputFile) {
+    printerAutoPending += bytes;
+    bytes.clear();
+    if (!printerAutoPending.empty() &&
+        (printerAutoPending.find_first_of("\r\n") != std::string::npos ||
+         printerAutoPending.size() >= 256U || ++printerAutoPolls >= 5U)) {
+      if (!openAutoNamedPrinterFile()) {
+        closePrinterOutputFile();
+        printerCaptureEnabled = false;
+        if (lockVMThread()) {
+          ep.setPrinterCaptureEnabled(false);
+          unlockVMThread();
+        }
+        updateMenu();
+        errorMessage("Cannot save automatic printer text output.");
+        return;
+      }
+    }
+  }
   if (bytes.empty() && overflows == printerOverflowReported)
     return;
   if (!bytes.empty() && !printerOutputFile) {
@@ -8974,7 +9213,7 @@ void Ep128EmuGUI::setPrinterOutputFormat(int fmt)
   if (printerOutputFormat==2) {
     try{if(!drainEscpPrinter()){errorMessage("Printer busy; output format unchanged.");return;}}catch(...){errorMessage("Printer data retained; output format unchanged.");return;}
   }
-  if (printerOutputFile)
+  if (printerOutputFile || printerAutoName)
     pollPrinterOutput();   // flush the old file before switching formats
   closePrinterOutputFile();
   printerOutputFormat = fmt;
@@ -9122,8 +9361,11 @@ void Ep128EmuGUI::menuCallback_Machine_PrinterCapture(Fl_Widget *, void *v)
     try { if(!gui_.drainEscpPrinter()) {gui_.updateMenu();return;} }
     catch (...) {gui_.updateMenu();gui_.errorMessage("Printer is busy; capture unchanged.");return;}
   }
-  if (!enable)
+  if (!enable) {
+    if (gui_.printerAutoName || gui_.printerOutputFile)
+      gui_.pollPrinterOutput();
     gui_.closePrinterOutputFile();
+  }
   gui_.printerCaptureEnabled = enable;
   gui_.printerCaptureOptInVersion = 1;
   if (gui_.lockVMThread()) {
@@ -9131,6 +9373,41 @@ void Ep128EmuGUI::menuCallback_Machine_PrinterCapture(Fl_Widget *, void *v)
     gui_.unlockVMThread();
   }
   gui_.updateMenu();
+}
+
+void Ep128EmuGUI::menuCallback_Machine_PrinterAutoListing(Fl_Widget *, void *v)
+{
+  Ep128EmuGUI& g = *reinterpret_cast<Ep128EmuGUI *>(v);
+  if (typeid(g.vm) != typeid(Ep128::Ep128VM)) return;
+  if (g.cbmMftEnabled) {
+    g.errorMessage("Disable CBM-MFT to capture standard PRINTER: output.");
+    return;
+  }
+  if (!g.lockVMThread()) return;
+  const bool playing = g.vm.getIsPlayingDemo();
+  g.unlockVMThread();
+  if (playing) {
+    g.errorMessage("Automatic listing capture is not available during demo playback.");
+    return;
+  }
+  g.setPrinterOutputFormat(0);
+  if (g.printerOutputFormat != 0) return;
+  g.pollPrinterOutput();
+  g.closePrinterOutputFile();
+  if (!g.lockVMThread()) return;
+  if (g.vm.getIsPlayingDemo()) {
+    g.unlockVMThread();
+    g.errorMessage("Automatic listing capture is not available during demo playback.");
+    return;
+  }
+  g.printerAutoDirectory = g.vm.getWorkingDirectory();
+  static_cast<Ep128::Ep128VM&>(g.vm).setPrinterCaptureEnabled(true);
+  g.unlockVMThread();
+  g.printerCaptureEnabled = true;
+  g.printerCaptureOptInVersion = 1;
+  g.printerAutoName = true;
+  g.printerAutoPolls = 0;
+  g.updateMenu();
 }
 
 void Ep128EmuGUI::menuCallback_Machine_PrinterNewFile(Fl_Widget *, void *v)
@@ -10011,6 +10288,7 @@ void Ep128EmuGUI::cbmPrinterServiceTimeout(void* userData)
       g.cbmPrinterSoundEnabled&&!fenced,g.cbmMftEnabled,g.cbmMftPrinterEnabled,
       g.printerCaptureEnabled,g.printerOutputFormat);
   const bool printerSoundAllowed=g.config.vm.speedPercentage==100U &&
+      !vmThreadStatus.basicHostSpeedActive &&
       !g.archiveAutoRunSpeedOverrideActive &&
       !vmThreadStatus.isPaused && !vmThreadStatus.isPlayingDemo;
   try {
@@ -10851,7 +11129,7 @@ namespace {
   };
 }
 
-#include "c09_disk_file_identity.hpp"
+#include "disk_file_identity.hpp"
 #if defined(__APPLE__) || defined(WIN32) || defined(__linux__)
 namespace {
   enum C09ZXDiskAction { C09Close, C09Insert, C09Eject, C09Protect,
@@ -10926,7 +11204,7 @@ namespace {
 #if defined(__APPLE__) || defined(WIN32) || defined(__linux__)
 // The Spectrum controller uses the original FLTK disk dialog and owns only
 // temporary widget state. Unlike the former nested callback, it is truly async.
-# include "c09_four_drive_dialog.inc"
+# include "four_drive_dialog.inc"
 #endif
 
 void Ep128EmuGUI::menuCallback_Options_FloppyCfg(Fl_Widget *o,void *v)
@@ -10982,6 +11260,45 @@ void Ep128EmuGUI::menuCallback_Options_KbdConfig(Fl_Widget *o, void *v)
   gui_.keyboardConfigWindow->show();
 }
 
+void Ep128EmuGUI::setDefaultFileIODevice(bool isFILE)
+{
+  if (typeid(vm) != typeid(Ep128::Ep128VM)) return;
+  try {
+    if (archiveAutoRunPhase >= 0 || cbmQuickLoadPending)
+      throw std::runtime_error("Another automated load is running.");
+    if (Ep128Emu::VMThread::VMThreadStatus(vmThread).isPaused)
+      throw std::runtime_error("Resume at an empty BASIC prompt first.");
+    if (!lockVMThread()) return;
+    try {
+      Ep128::Ep128VM& ep = static_cast<Ep128::Ep128VM&>(vm);
+      if (!ep.getIsFileIOEnabled())
+        throw std::runtime_error("Enable Enterprise FILE I/O first.");
+      if (ep.getIsRecordingDemo() || ep.getIsDemoRecordingPending() ||
+          ep.getIsPlayingDemo())
+        throw std::runtime_error("Stop demo recording or playback before changing the default device.");
+      if (ep.getDefaultDeviceCommandPending())
+        throw std::runtime_error("A native default-device command is already pending.");
+      // Queue after earlier keyboard events, including the menu's focus
+      // reset and a shortcut's modifier press. The native EXOS command,
+      // not the host flag, changes the live default device.
+      vmThread.requestDefaultDeviceCommand(isFILE);
+    }
+    catch (...) { unlockVMThread(); throw; }
+    unlockVMThread();
+  }
+  catch (const std::exception& e) { errorMessage(e.what()); }
+}
+
+void Ep128EmuGUI::menuCallback_Options_DefaultFILE(Fl_Widget *, void *v)
+{
+  static_cast<Ep128EmuGUI *>(v)->setDefaultFileIODevice(true);
+}
+
+void Ep128EmuGUI::menuCallback_Options_DefaultDISK(Fl_Widget *, void *v)
+{
+  static_cast<Ep128EmuGUI *>(v)->setDefaultFileIODevice(false);
+}
+
 void Ep128EmuGUI::menuCallback_Options_FileIODir(Fl_Widget *o, void *v)
 {
   (void) o;
@@ -11007,6 +11324,158 @@ void Ep128EmuGUI::menuCallback_Options_FileIODir(Fl_Widget *o, void *v)
   }
   catch (std::exception& e) {
     gui_.errorMessage(e.what());
+  }
+}
+
+namespace {
+struct PokeDialogState {
+  Fl_Window& window;
+  Fl_Multiline_Input& input;
+  Fl_Box& errorBox;
+  std::vector<Ep128EmuPoke::Poke> entries;
+  bool accepted;
+
+  PokeDialogState(Fl_Window& w, Fl_Multiline_Input& i, Fl_Box& e)
+    : window(w), input(i), errorBox(e), accepted(false)
+  {
+  }
+  static void apply(Fl_Widget *, void *data)
+  {
+    PokeDialogState& d = *static_cast<PokeDialogState *>(data);
+    std::string error;
+    if (!Ep128EmuPoke::parse(d.input.value(), d.entries, error)) {
+      d.errorBox.copy_label(error.c_str());
+      d.input.take_focus();
+      return;
+    }
+    d.accepted = true;
+    d.window.hide();
+  }
+  static void cancel(Fl_Widget *, void *data)
+  {
+    static_cast<PokeDialogState *>(data)->window.hide();
+  }
+};
+
+bool choosePokes(Fl_Window *parent, Ep128Emu::VMThread& worker,
+                 std::vector<Ep128EmuPoke::Poke>& entries)
+{
+  Fl_Window dialog(565, 355, "Enter POKE");
+  Fl_Box description(20, 12, 525, 66,
+    "Enter address and value (decimal by default).\n"
+    "One POKE per line, e.g. 32768, 0 or POKE 32768,0.\n"
+    "Use ';' to separate entries or $ / 0x for hexadecimal.");
+  description.align(FL_ALIGN_INSIDE | FL_ALIGN_LEFT);
+  Fl_Multiline_Input input(20, 82, 525, 155);
+  input.textfont(FL_COURIER);
+  input.maximum_size(16385);
+  Fl_Box note(20, 241, 525, 40,
+    "Uses currently mapped CPU RAM only; select the correct bank.\n"
+    "Applying POKEs clears Frame Navigation history.");
+  note.align(FL_ALIGN_INSIDE | FL_ALIGN_LEFT);
+  note.labelsize(12);
+  Fl_Box errorBox(20, 283, 525, 26, "");
+  errorBox.align(FL_ALIGN_INSIDE | FL_ALIGN_LEFT | FL_ALIGN_WRAP);
+  errorBox.labelsize(12);
+  errorBox.labelcolor(FL_RED);
+  Fl_Button cancel(355, 317, 90, 28, "Cancel");
+  Fl_Button apply(455, 317, 90, 28, "Apply");
+  PokeDialogState state(dialog, input, errorBox);
+  apply.callback(&PokeDialogState::apply, &state);
+  cancel.callback(&PokeDialogState::cancel, &state);
+  dialog.callback(&PokeDialogState::cancel, &state);
+  dialog.set_modal();
+  dialog.end();
+  if (parent) {
+    dialog.position(parent->x() + ((parent->w() - dialog.w()) >> 1),
+                    parent->y() + ((parent->h() - dialog.h()) >> 1));
+  }
+  dialog.show();
+  input.take_focus();
+  while (dialog.shown() && parent && parent->shown() &&
+         !Ep128Emu::VMThread::VMThreadStatus(worker).threadStatus)
+    Fl::wait(0.1);
+  if (!state.accepted || !parent || !parent->shown() ||
+      Ep128Emu::VMThread::VMThreadStatus(worker).threadStatus) {
+    dialog.hide();
+    return false;
+  }
+  entries.swap(state.entries);
+  return true;
+}
+} // namespace
+
+void Ep128EmuGUI::menuCallback_Debug_EnterPoke(Fl_Widget *, void *v)
+{
+  Ep128EmuGUI& g = *static_cast<Ep128EmuGUI *>(v);
+  if (g.debugWindow->active() || g.debugWindowShowFlag ||
+      (g.cbm1541Debugger && g.cbm1541Debugger->active())) {
+    g.errorMessage("Close the debugger before entering POKEs.");
+    return;
+  }
+  if (g.exitFlag || g.nativePickerGate.busy() ||
+      g.guestFileIOPickerActive.load(std::memory_order_acquire))
+    return;
+  if (g.archiveAutoRunPhase >= 0 || g.betaDOSInputStep >= 0 ||
+      g.cbmQuickLoadPending) {
+    g.errorMessage("Wait for the automatic load to finish.");
+    return;
+  }
+  static bool dialogActive = false;
+  if (dialogActive)
+    return;
+  struct Guard {
+    bool& active;
+    Guard(bool& a) : active(a) { active = true; }
+    ~Guard() { active = false; }
+  } activeGuard(dialogActive);
+  const Ep128Emu::VMThread::VMThreadStatus status(g.vmThread);
+  if (status.threadStatus)
+    return;
+  if (status.isPlayingDemo || status.isRecordingDemo ||
+      status.isDemoRecordingPending) {
+    g.errorMessage("Stop demo recording or playback before entering POKEs.");
+    return;
+  }
+  const bool wasPaused = status.isPaused;
+  if (!wasPaused)
+    g.vmThread.pause(true);
+  std::string error;
+  try {
+    std::vector<Ep128EmuPoke::Poke> entries;
+    if (choosePokes(g.mainWindow, g.vmThread, entries)) {
+      if (g.lockVMThread()) {
+        try {
+          const Ep128Emu::VMThread::VMThreadStatus current(g.vmThread);
+          if (current.isDemoRecordingPending)
+            error = "Stop demo recording or playback before entering POKEs.";
+          else
+            (void) Ep128EmuPoke::applyLocked(
+                g.vm, entries,
+                [&g]() { g.vmThread.clearRewindHistoryLocked(); }, error);
+        }
+        catch (...) {
+          g.unlockVMThread();
+          throw;
+        }
+        g.unlockVMThread();
+      }
+      else
+        error = "Virtual machine is busy. No POKEs applied.";
+    }
+  }
+  catch (const std::exception& e) {
+    error = e.what();
+  }
+  catch (...) {
+    error = "Unable to apply POKEs.";
+  }
+  if (!g.exitFlag && g.mainWindow->shown() &&
+      !Ep128Emu::VMThread::VMThreadStatus(g.vmThread).threadStatus) {
+    if (!wasPaused)
+      g.vmThread.pause(false);
+    if (!error.empty())
+      g.errorMessage(error.c_str());
   }
 }
 

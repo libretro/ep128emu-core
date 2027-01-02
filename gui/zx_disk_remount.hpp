@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 #include <stdexcept>
-#include "c15_sha256.hpp"
+#include "sha256.hpp"
 namespace Ep128EmuZXRemount {
 struct Slot {
   std::string path,sha;
@@ -93,8 +93,8 @@ inline bool compatibleROM(const Family& f,unsigned family,const std::string& has
 #include "speccydos_media.hpp"
 #include "betadisk_media.hpp"
 #include "betadisk_bundled_rom.hpp"
-#include "c09_disk_file_identity.hpp"
-#include "c09_disk_media.hpp"
+#include "disk_file_identity.hpp"
+#include "disk_media.hpp"
 #include "speccydos.hpp"
 #include "betadisk.hpp"
 #include "sdd_journal.hpp"

@@ -12,7 +12,7 @@ decl {\#include "tvc64vm.hpp"} {}
 decl {\#include "zx128vm.hpp"} {}
 
 decl {\#include <typeinfo>} {}
-decl {\#include "c09_disk_media.hpp"} {}
+decl {\#include "disk_media.hpp"} {}
 decl {\#include "disk_geometry_preview.hpp"} {}
 decl {\#include <cstdio>} {}
 

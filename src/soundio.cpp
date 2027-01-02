@@ -23,20 +23,19 @@
 #include "vm.hpp"
 
 #ifndef EXCLUDE_SOUND_LIBS
-#include <sndfile.h>
-#endif // EXCLUDE_SOUND_LIBS
+#  include <sndfile.h>
+#  if defined(__APPLE__) && !defined(EP128EMU_LIBRETRO_CORE)
+#    include <lame/lame.h>
+#  endif
+#endif
 #ifndef EP128EMU_LIBRETRO_CORE
-#include <portaudio.h>
-#endif // EP128EMU_LIBRETRO_CORE
-#ifdef __APPLE__
-#  include <lame/lame.h>
+#  include <portaudio.h>
 #endif
 #ifdef ENABLE_MIDI_PORT
 #  include <portmidi.h>
 #  include <porttime.h>
 #endif
 #include <vector>
-#ifndef EP128EMU_LIBRETRO_CORE
 #include <cstdlib>
 #if defined(WIN32) && defined(EP128EMU_WINPERF_PROFILE)
 #  include <chrono>
@@ -50,6 +49,7 @@ namespace {
 }
 #endif
 
+#ifndef EP128EMU_LIBRETRO_CORE
 #ifdef ENABLE_SOUND_DEBUG
 
 static bool isPortAudioError(const char *msg, PaError paError)
@@ -79,10 +79,12 @@ static inline bool isPortAudioError(const char *msg, PaError paError)
 }
 
 #endif
-#endif // EP128EMU_LIBRETRO_CORE
+
+#endif
 
 namespace Ep128Emu {
 
+#ifndef EXCLUDE_SOUND_LIBS
   static bool soundFileNameHasExtension(const std::string& fileName,
                                         const char *ext)
   {
@@ -159,7 +161,7 @@ namespace Ep128Emu {
   class AudioOutput::MP3WriterThread : private Thread
   {
    private:
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(EP128EMU_LIBRETRO_CORE)
     std::FILE *file_;
     lame_t lame_;
     std::vector<unsigned char> mp3Buf_;
@@ -204,7 +206,7 @@ namespace Ep128Emu {
           }
 
           if (!failed_.load(std::memory_order_relaxed)) {
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(EP128EMU_LIBRETRO_CORE)
             int n = lame_encode_buffer_interleaved(
                         lame_, reinterpret_cast<short *>(&(tmp[0])),
                         int(nFrames), &(mp3Buf_[0]), int(mp3Buf_.size()));
@@ -230,7 +232,7 @@ namespace Ep128Emu {
       }
 
       if (file_) {
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(EP128EMU_LIBRETRO_CORE)
         if (!failed_.load(std::memory_order_relaxed)) {
           int n = lame_encode_flush(lame_, &(mp3Buf_[0]), int(mp3Buf_.size()));
           if (n < 0 || (n > 0 && std::fwrite(&(mp3Buf_[0]), 1, size_t(n), file_)
@@ -260,7 +262,7 @@ namespace Ep128Emu {
 
    public:
     MP3WriterThread(const std::string& fileName, float sampleRate)
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(EP128EMU_LIBRETRO_CORE)
       : file_((std::FILE *) 0), lame_((lame_t) 0),
 #else
       : file_((SNDFILE *) 0),
@@ -272,7 +274,7 @@ namespace Ep128Emu {
       if (capacityFrames_ < 65536U)
         capacityFrames_ = 65536U;
       ring_.resize(capacityFrames_ * 2U);
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(EP128EMU_LIBRETRO_CORE)
       file_ = fileOpen(fileName.c_str(), "w+b");
       if (!file_)
         throw Exception("error opening output sound file");
@@ -351,7 +353,9 @@ namespace Ep128Emu {
       return true;
     }
   };
+
 #endif
+
   AudioOutput::AudioOutput()
     : outputFileName(""),
 #ifndef EXCLUDE_SOUND_LIBS
@@ -375,9 +379,9 @@ namespace Ep128Emu {
 #endif
   }
 
-#ifndef EXCLUDE_SOUND_LIBS
   void AudioOutput::closeOutputFile_()
   {
+#ifndef EXCLUDE_SOUND_LIBS
     if (mp3Writer) {
       mp3Writer->stop();
       delete mp3Writer;
@@ -387,16 +391,22 @@ namespace Ep128Emu {
       sf_close(soundFile);
       soundFile = (SNDFILE *) 0;
     }
+#endif
   }
 
   void AudioOutput::openOutputFile_()
   {
+#ifndef EXCLUDE_SOUND_LIBS
     if (outputFileName.empty() || sampleRate <= 0.0f)
       return;
     if (soundFileNameHasExtension(outputFileName, ".mp3"))
       mp3Writer = new MP3WriterThread(outputFileName, sampleRate);
     else
       soundFile = openSoundOutputFile(outputFileName, sampleRate);
+#else
+    if (!outputFileName.empty())
+      throw Exception("sound file output is not available in this build");
+#endif
   }
 #endif // EXCLUDE_SOUND_LIBS
   void AudioOutput::setParameters(int deviceNumber_, float sampleRate_,
@@ -460,7 +470,10 @@ namespace Ep128Emu {
 
   void AudioOutput::setOutputFile(const std::string& fileName)
   {
-#ifndef EXCLUDE_SOUND_LIBS
+#ifdef EXCLUDE_SOUND_LIBS
+    if (!fileName.empty())
+      throw Exception("sound file output is not available in this build");
+#endif
     if (fileName == outputFileName)
       return;
     closeOutputFile_();
@@ -477,17 +490,16 @@ namespace Ep128Emu {
         }
       }
     }
-#endif // EXCLUDE_SOUND_LIBS
   }
 
   void AudioOutput::sendAudioData(const int16_t *buf, size_t nFrames)
   {
+#ifndef EXCLUDE_SOUND_LIBS
     // MP3 encoding is deliberately isolated from the emulation/audio thread.
     // The producer only copies PCM into an 8-second lock-free SPSC ring;
     // there is no mutex or condition-variable signal on this path.
     // The MP3 codec runs exclusively on MP3WriterThread. On macOS this
     // calls libmp3lame directly, bypassing libsndfile's MP3 writer.
-#ifndef EXCLUDE_SOUND_LIBS
     if (mp3Writer) {
       std::string errorText;
       if (!mp3Writer->push(buf, nFrames, errorText)) {
@@ -507,7 +519,10 @@ namespace Ep128Emu {
         throw Exception("error writing sound file -- is the disk full ?");
       }
     }
-#endif // EXCLUDE_SOUND_LIBS
+#else
+    (void) buf;
+    (void) nFrames;
+#endif
   }
 
   void AudioOutput::setEmulationPaused(bool paused)
@@ -654,8 +669,12 @@ namespace Ep128Emu {
     readBufIndex = 0;
     timer_.reset();
     nextTime = 0.0;
-    (void) isPortAudioError("restarting output after Pause",
-                           Pa_StartStream(paStream));
+    if (isPortAudioError("restarting output after Pause",
+                         Pa_StartStream(paStream))) {
+      emulationPaused = true;
+      closeDevice();
+      throw Exception("error restarting audio device");
+    }
 #else
     (void) paused;
 #endif
@@ -1285,15 +1304,20 @@ namespace Ep128Emu {
       paStream = (PaStream *) 0;
       throw Exception("error opening audio device");
     }
-    Pa_StartStream(paStream);
 #ifdef WIN32
-    // The audio device can be reconfigured while the VM is paused. New
-    // streams must not resume queued sound until the guest itself resumes.
+    // A newly opened stream is already stopped. Resume starts it once.
     if (emulationPaused)
-      (void) Pa_AbortStream(paStream);
+      return;
 #endif
+    if (isPortAudioError("calling Pa_StartStream()", Pa_StartStream(paStream))) {
+      // Reset the selected device so identical settings retry the open.
+      closeDevice();
+      throw Exception("error starting audio device");
+    }
   }
+
 #endif // EP128EMU_LIBRETRO_CORE
+
   // --------------------------------------------------------------------------
 
 #ifdef ENABLE_MIDI_PORT
@@ -1306,14 +1330,28 @@ namespace Ep128Emu {
     MIDIPort& midiPort = *(reinterpret_cast< MIDIPort * >(userData));
     VirtualMachine& vm = midiPort.vm;
     (void) timestamp;
+    midiPort.portMidiStreamMutex.lock();
     if (EP128EMU_EXPECT(bool(midiPort.portMidiInStream))) {
-      while (Pm_Poll(midiPort.portMidiInStream) == TRUE) {
+      // Bound the timer callback even if the host floods MIDI events.
+      for (int batch = 0; batch < 4; batch++) {
+        PmError ready = Pm_Poll(midiPort.portMidiInStream);
+        if (ready != TRUE) {
+          if (ready < 0)
+            vm.midiInputStreamReset();
+          break;
+        }
         int     n = Pm_Read(midiPort.portMidiInStream,
                             &(evtBuf[0]), MIDI_BUFFER_SIZE);
+        if (n <= 0) {
+          if (n < 0)
+            vm.midiInputStreamReset();
+          break;
+        }
         for (int i = 0; i < n; i++)
           vm.midiInReceiveEvent(int32_t(evtBuf[i].message));
       }
     }
+    midiPort.portMidiStreamMutex.unlock();
   }
 
   void MIDIPort::portTimeOutCallback(PtTimestamp timestamp, void *userData)
@@ -1322,6 +1360,7 @@ namespace Ep128Emu {
     MIDIPort& midiPort = *(reinterpret_cast< MIDIPort * >(userData));
     VirtualMachine& vm = midiPort.vm;
     (void) timestamp;
+    midiPort.portMidiStreamMutex.lock();
     if (EP128EMU_EXPECT(bool(midiPort.portMidiOutStream))) {
       int     bufPos = 0;
       int32_t evt;
@@ -1337,13 +1376,15 @@ namespace Ep128Emu {
       if (EP128EMU_EXPECT(bool(bufPos)))
         (void) Pm_Write(midiPort.portMidiOutStream, &(evtBuf[0]), bufPos);
     }
+    midiPort.portMidiStreamMutex.unlock();
   }
 
   MIDIPort::MIDIPort(VirtualMachine& vm_)
     : vm(vm_),
       portMidiInStream((PortMidiStream *) 0),
       portMidiOutStream((PortMidiStream *) 0),
-      portMidiDevNum(-1)
+      portMidiDevNum(-1),
+      portMidiSystemMessages(false)
   {
     if (Pm_Initialize() != pmNoError)
       throw Exception("error initializing PortMidi");
@@ -1386,21 +1427,31 @@ namespace Ep128Emu {
     return devList;
   }
 
-  void MIDIPort::openDevice(int n)
+  void MIDIPort::openDevice(int n, bool allowSystemMessages)
   {
     if (n < 0)
       n = -1;
-    if (n == portMidiDevNum)
+    portMidiStreamMutex.lock();
+    if (n == portMidiDevNum &&
+        (!portMidiInStream ||
+         allowSystemMessages == portMidiSystemMessages)) {
+      portMidiSystemMessages = allowSystemMessages;
+      portMidiStreamMutex.unlock();
       return;
+    }
     portMidiDevNum = -1;
-    if (portMidiInStream || portMidiOutStream) {
-      PortMidiStream  *p = portMidiInStream;
-      if (!p)
-        p = portMidiOutStream;
-      portMidiInStream = (PortMidiStream *) 0;
-      portMidiOutStream = (PortMidiStream *) 0;
+    PortMidiStream  *old = portMidiInStream;
+    if (!old)
+      old = portMidiOutStream;
+    portMidiInStream = (PortMidiStream *) 0;
+    portMidiOutStream = (PortMidiStream *) 0;
+    portMidiSystemMessages = allowSystemMessages;
+    portMidiStreamMutex.unlock();
+    // Never close a stream while a timer callback is reading it, and
+    // do not hold the stream lock while joining the PortTime callback.
+    if (old) {
       (void) Pt_Stop();
-      (void) Pm_Close(p);
+      (void) Pm_Close(old);
     }
     vm.midiSetDeviceType(0);
     if (n >= 0) {
@@ -1410,6 +1461,8 @@ namespace Ep128Emu {
       bool    isInput = bool(devInfo->input);
       if (Pt_Start(1, (isInput ? &portTimeInCallback : &portTimeOutCallback),
                    (void *) this) != ptNoError) {
+        if (Pt_Started())
+          (void) Pt_Stop();
         throw Exception("error starting PortTime");
       }
       PortMidiStream  *p = (PortMidiStream *) 0;
@@ -1419,16 +1472,18 @@ namespace Ep128Emu {
           (void) Pt_Stop();
           throw Exception("error opening PortMidi input device");
         }
-        // ignore system messages with the exception of
-        // 0xF8 (Clock), 0xFA (Start), 0xFB (Continue) and 0xFC (Stop)
-        if (Pm_SetFilter(p, 0xE2FF) != pmNoError) {
+        // Preserve the legacy mask unless full system input is enabled.
+        // Reopening the input also discards old packed SysEx continuation.
+        if (Pm_SetFilter(p, (allowSystemMessages ? 0 : 0xE2FF)) != pmNoError) {
           (void) Pt_Stop();
           (void) Pm_Close(p);
           throw Exception("error setting PortMidi input filter");
         }
+        vm.midiSetDeviceType(1, allowSystemMessages);
+        portMidiStreamMutex.lock();
         portMidiDevNum = n;
         portMidiInStream = p;
-        vm.midiSetDeviceType(1);
+        portMidiStreamMutex.unlock();
       }
       else {
         if (Pm_OpenOutput(&p, PmDeviceID(n), (void *) 0, MIDI_BUFFER_SIZE,
@@ -1436,9 +1491,11 @@ namespace Ep128Emu {
           (void) Pt_Stop();
           throw Exception("error opening PortMidi output device");
         }
+        vm.midiSetDeviceType(2);
+        portMidiStreamMutex.lock();
         portMidiDevNum = n;
         portMidiOutStream = p;
-        vm.midiSetDeviceType(2);
+        portMidiStreamMutex.unlock();
       }
     }
   }

@@ -12,7 +12,8 @@ UniversalDetector: https://github.com/MacPaw/universal-detector
 Commit: 4eb832d999628edcd3d134e46bd35357c8c99a85
 License: see the included license.
 
-The source distribution contains the corresponding decoder source and
-Makefiles. The helper incorporates XADMaster's bundled WavPack decoder.
+The pinned upstream sources and matching local build recipes may be
+retrieved using tools/helper-sources/fetch-helpers.py. See THIRD-PARTY.txt.
+The helper incorporates XADMaster's bundled WavPack decoder.
 Unused upstream prebuilt binary artifacts and unrelated test fixtures are
 not included. The helper's help text omits the compile-time date.

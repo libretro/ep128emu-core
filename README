@@ -1,40 +1,4 @@
-
-Copyright
-=========
-
-ep128emu is copyright © 2003-2017 by Istvan Varga
-<istvanv@users.sourceforge.net>. Z80 emulation copyright © 1999-2003 by
-Kevin Thacker and Vincze Béla György. dotconf 1.3 is copyright by Lukas
-Schröder and William Hubbs. reSID 1.0 copyright © 2010 by Dag Lem.
-
-This program is free software; you can redistribute it and/or modify it
-under the terms of the GNU General Public License as published by the
-Free Software Foundation; either version 2 of the License, or (at your
-option) any later version.
-
-This program is distributed in the hope that it will be useful, but
-WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-General Public License for more details.
-
-You should have received a copy of the GNU General Public License along
-with this program; if not, write to the Free Software Foundation, Inc.,
-59 Temple Place, Suite 330, Boston, MA  02111-1307 USA
-
-Credits
--------
-
-Thanks to:
-
-Zozosoft      - hardware testing and information, ROM packages
-MrPrise       - ep128emu.enterpriseforever.com web site
-Attus         - Linux fixes and binary packages for the UHU distribution
-Martin Bantz  - PCLinuxOS RPM spec file
-LGB           - GitHub import from SourceForge, Linux testing and fixes,
-                SD card emulation
-
-=======
-EP128Emu 2.2.6
+EP128Emu 2.2.7
 ==============
 
 Emulator for Enterprise 64/128, Amstrad CPC, ZX Spectrum and Videoton TV
@@ -51,6 +15,19 @@ PortAudio, libsndfile and Lua. The macOS build uses FLTK 1.4.5; set
 EP128EMU_FLTK_NATIVE_PREFIX to your own FLTK installation. On Linux, set
 the FLTK configuration and compiler paths as required by your system.
 
+This source tree retains the emulator's locally developed/modified files,
+license notices and local build recipes. Unchanged upstream files are fetched at their pinned revisions;
+adapted external libraries use local source patches. Before a first build,
+restore the exact source files:
+
+  python3 tools/restore-source.py
+
+Internet access, Python 3 and Git (for applying the small local source
+patches) are required for restoration. Each restored file is checked by
+SHA-256. Restoration retrieves both exact 2DFX hardware models from the verified
+public source snapshot before building. Generated icon and other runtime
+resources already available in that snapshot are restored the same way.
+
 On macOS or Linux, a standard build is:
 
   scons a02hw=1 utils=1 officialrelease=1
@@ -66,8 +43,8 @@ CBM-MFT assets. The standard system ROM package can be obtained with
 epmakecfg (makecfg on Windows). On Linux use the run launcher supplied
 with the binary package.
 
-Source for the included SjASMep assembler and RAR extraction helper is
-provided under third_party/, with original license notices.
+SjASMep source is restored from its pinned upstream revision. For pinned upstream source links and matching build recipes for the
+separately executable RAR and Win32 MP4 helpers, see THIRD-PARTY.txt.
 
 Project and reference documentation:
 https://github.com/HU-tango/ep128emu

@@ -164,6 +164,14 @@ namespace TVC64 {
         p->func(p->userData);
         p = nxt;
       }
+#ifdef ENABLE_RESID
+      if (memory.getTVC256())
+        memory.getTVC256()->clockSID(crtcFrequency);
+#ifdef ENABLE_A02_2DFX
+      else if (a02SID)
+        clockA02SID();
+#endif
+#endif
       m++;
       if (EP128EMU_UNLIKELY(!(m & 3))) {
         uint32_t  tmp = uint32_t(tapeInputSignal + tapeOutputSignal) << 12;
@@ -171,7 +179,12 @@ namespace TVC64 {
           tmp += uint32_t(audioOutputLevelTable[audioOutputLevel]);
         soundOutputSignal = tmp | (tmp << 16);
 #ifdef ENABLE_RESID
-        soundOutputSignal += externalDACOutput;
+        if (memory.getTVC256())
+          soundOutputSignal = memory.getTVC256()->mixSID(tmp);
+#ifdef ENABLE_A02_2DFX
+        else if (a02SID)
+          soundOutputSignal = mixA02SID(tmp);
+#endif
 #endif
         sendAudioOutput(soundOutputSignal);
       }
@@ -546,10 +559,20 @@ namespace TVC64 {
   TVC64VM::Memory_::~Memory_()
   {
   }
+
+  void TVC64VM::Memory_::validateSnapshotLoad(unsigned int) const
+  {
+    // External 2DFX ownership is preflighted by the VM snapshot handler.
+  }
+
 #ifdef ENABLE_SDEXT
   void TVC64VM::Memory_::setEnableSDExt()
   {
+#ifdef ENABLE_SDEXT
     segment1IsExtension = vm.sdext.isSDExtSegment(0x07);
+#else
+    segment1IsExtension = false;
+#endif
     setPaging(getPaging());
   }
 #endif // ENABLE_SDEXT
@@ -568,6 +591,10 @@ namespace TVC64 {
   EP128EMU_REGPARM2 uint8_t TVC64VM::Memory_::extensionRead(uint16_t addr)
   {
     if (getPage(uint8_t(addr >> 14)) == 0x02) { // EXT
+      if ((getPaging() & 0xC000)==0x8000 && getTVC256())
+        return getTVC256()->readIOMEM(addr);
+      if ((getPaging() & 0xC000) == 0xC000 && hasGameCard())
+        return readGameCard(addr);
       if (EP128EMU_UNLIKELY(getPaging() & 0xC000))
         return readRaw((0x0000C000U | addr) + (getPaging() & 0xC000));
         // IOMEM for slots 1-2-3 mapped to segments 0x04-0x05-0x06
@@ -580,7 +607,7 @@ namespace TVC64 {
 #ifdef ENABLE_SDEXT
     return vm.sdext.readCartP3(addr);
 #else
-    return 0xFF;
+    return 0xFF; // no SD adapter in this build
 #endif // ENABLE_SDEXT
   }
 
@@ -588,6 +615,10 @@ namespace TVC64 {
                                                   uint16_t addr) const
   {
     if (getPage(uint8_t(addr >> 14)) == 0x02) { // EXT
+      if ((getPaging() & 0xC000)==0x8000 && getTVC256())
+        return getTVC256()->readIOMEM(addr);
+      if ((getPaging() & 0xC000) == 0xC000 && hasGameCard())
+        return readGameCard(addr);
       if (EP128EMU_UNLIKELY(getPaging() & 0xC000))
         return readRaw((0x0000C000U | addr) + (getPaging() & 0xC000));
         // IOMEM for slots 1-2-3 mapped to segments 0x04-0x05-0x06
@@ -599,14 +630,15 @@ namespace TVC64 {
 #ifdef ENABLE_SDEXT
     return vm.sdext.readCartP3Debug(addr);
 #else
-    return 0xFF;
-#endif // ENABLE_SDEXT
+    return 0xFF; // no SD adapter in this build
+#endif
   }
 
   EP128EMU_REGPARM3 void TVC64VM::Memory_::extensionWrite(uint16_t addr,
                                                           uint8_t value)
   {
     if (getPage(uint8_t(addr >> 14)) == 0x02) { // EXT
+      if ((getPaging() & 0xC000)==0x8000 && getTVC256()) {getTVC256()->writeIOMEM(addr,value);return;}
       if (EP128EMU_UNLIKELY(getPaging() & 0xC000))
         return;                         // IOMEM 0 is not paged in
       if (EP128EMU_EXPECT((addr & 0x1000) != 0))
@@ -615,7 +647,7 @@ namespace TVC64 {
     vm.runDevices();
 #ifdef ENABLE_SDEXT
     vm.sdext.writeCartP3(addr, value);
-#endif // ENABLE_SDEXT
+#endif
   }
 
   // --------------------------------------------------------------------------
@@ -655,8 +687,13 @@ namespace TVC64 {
 
   void TVC64VM::TVCVideo_::drawLine(const uint8_t *buf, size_t nBytes)
   {
+    if(vm.memory.getTVC256()) {
+      uint8_t cardIRQ=0;
+      buf=vm.memory.getTVC256()->combineLine(buf,&nBytes,vSyncCnt,&cardIRQ);
+      vm.irqState|=cardIRQ & vm.irqEnableMask;
+    }
 #ifdef ENABLE_A02_2DFX
-    buf = vm.a02Device.composeLine(buf, &nBytes, (const uint8_t *) 0,
+    else buf = vm.a02Device.composeLine(buf, &nBytes, (const uint8_t *) 0,
                                    getA02ExternalColourGate());
 #endif
     if (vm.getIsDisplayEnabled())
@@ -731,6 +768,9 @@ namespace TVC64 {
       throw Ep128Emu::Exception("cannot switch 2DFX model while recording or playing a demo");
     if (a02Device.newer() == newer) return;
     a02Device.setNewer(newer);
+#ifdef ENABLE_RESID
+    resetA02SID();
+#endif
     ++rewindHostIOEpoch;
     irqState &= uint8_t(~0x08u);
     a02IRQLineHigh = false;
@@ -739,12 +779,25 @@ namespace TVC64 {
 
   void TVC64VM::setA02Enabled(bool enabled)
   {
-    if (a02Device.enabled() == enabled)
-      return;
-
-
+    if (enabled == a02Device.enabled()) return;
+    if (isRecordingDemo || isPlayingDemo)
+      throw Ep128Emu::Exception("cannot switch 2DFX while recording or playing a demo");
+    if(enabled && memory.getTVC256())
+      throw Ep128Emu::Exception("TVC256++ is active; eject slot 2 ROM before enabling 2DFX");
     a02Device.setEnabled(enabled);
+#ifdef ENABLE_RESID
+    resetA02SID();
+#endif
     ++rewindHostIOEpoch;
+    a02ConnectPorts();
+    irqState &= uint8_t(~0x08u);
+    a02IRQLineHigh = false;
+    a02UpdateIRQ();
+  }
+
+  void TVC64VM::a02ConnectPorts()
+  {
+    const bool enabled = a02Device.enabled();
     ioPorts.setReadCallback(0xF8, 0xF9,
                             enabled ? &a02PortReadCallback : 0, this, 0x00);
     ioPorts.setDebugReadCallback(0xF8, 0xF9,
@@ -752,10 +805,65 @@ namespace TVC64 {
                                  this, 0x00);
     ioPorts.setWriteCallback(0xF8, 0xF9,
                              enabled ? &a02PortWriteCallback : 0, this, 0x00);
-    irqState &= uint8_t(~0x08u);
-    a02IRQLineHigh = false;
-    a02UpdateIRQ();
   }
+
+#ifdef ENABLE_RESID
+  void TVC64VM::resetA02SID()
+  {
+    a02SID.reset();
+    a02SIDAddress = 0;
+    a02SIDPhase = 0;
+    a02SIDOut = 0;
+    a02SIDTouched.store(false, std::memory_order_relaxed);
+  }
+
+  void TVC64VM::clockA02SID()
+  {
+    // Match the SID clock to CRTC cycles, with a bounded fractional phase.
+    a02SIDPhase += 985337U;
+    while (a02SIDPhase >= crtcFrequency) {
+      a02SIDPhase -= uint32_t(crtcFrequency);
+      a02SIDOut = 0;
+      Ep128::SID::clockCallback(a02SID.get());
+    }
+  }
+
+  uint32_t TVC64VM::mixA02SID(uint32_t mono) const
+  {
+    // Reserve the entire native TVC tone and two tape feedback bits.
+    // Fixed headroom avoids modulating the native waveform by the SID mix.
+    const int64_t head = 65535 - 30000 - 8192;
+    const auto sample = [&](int32_t volume) {
+      if (!volume)
+        return mono;
+      const int64_t offset = (head / 2) * std::min<int32_t>(1039, volume) / 1039;
+      const int64_t x = (int64_t(a02SIDOut) * volume) / 32768 + offset;
+      return uint32_t(std::min<int64_t>(65535,
+          int64_t(mono) + std::max<int64_t>(0, std::min(head, x))));
+    };
+    return sample(a02SIDVolumeL) | (sample(a02SIDVolumeR) << 16);
+  }
+
+  void TVC64VM::a02SIDWriteCallback(void *userData, uint16_t addr, uint8_t value)
+  {
+    TVC64VM& vm = *reinterpret_cast<TVC64VM *>(userData);
+    if (!vm.a02Device.enabled() || vm.memory.getTVC256() ||
+        !vm.tvcSIDModel || (vm.isPlayingDemo && !vm.a02DemoStatePresent))
+      return;
+    if ((addr & 0xFF) == 0xFC) {
+      vm.a02SIDAddress = value;
+    }
+    else {
+      if (!vm.a02SID) {
+        vm.a02SID.reset(new Ep128::SID(vm.a02SIDOut));
+        vm.a02SID->reset();
+        vm.a02SID->set_chip_model(vm.tvcSIDModel == 1 ? Ep128::MOS6581 : Ep128::MOS8580);
+      }
+      vm.a02SID->write(vm.a02SIDAddress, value);
+    }
+    vm.a02SIDTouched.store(true, std::memory_order_relaxed);
+  }
+#endif
 
   void TVC64VM::a02UpdateIRQ()
   {
@@ -770,7 +878,7 @@ namespace TVC64 {
   uint8_t TVC64VM::a02PortReadCallback(void *userData, uint16_t addr)
   {
     TVC64VM& vm = *reinterpret_cast<TVC64VM *>(userData);
-    if (vm.isPlayingDemo || vm.isRecordingDemo)
+    if (vm.isPlayingDemo && !vm.a02DemoStatePresent)
       return 0xFF;
     uint8_t value = vm.a02Device.read(addr);
     vm.a02UpdateIRQ();
@@ -787,10 +895,9 @@ namespace TVC64 {
                                      uint8_t value)
   {
     TVC64VM& vm = *reinterpret_cast<TVC64VM *>(userData);
-    if (vm.isPlayingDemo || vm.isRecordingDemo)
+    if (vm.isPlayingDemo && !vm.a02DemoStatePresent)
       return;
     vm.a02Device.write(addr, value);
-    ++vm.rewindHostIOEpoch;  // No 8 MiB state in VM rewind snapshots yet.
     vm.a02UpdateIRQ();
   }
 #endif
@@ -800,6 +907,7 @@ namespace TVC64 {
     TVC64VM&  vm = *(reinterpret_cast<TVC64VM *>(userData));
     uint8_t   retval = 0xFF;
     addr = addr & 0x7F;
+    if(addr>=0x30 && addr<=0x3F && vm.memory.getTVC256()) return vm.memory.getTVC256()->readPort(uint8_t(addr));
     switch (addr) {
     // 0x00-0x0F: unused (write only)
     case 0x10:                          // extension 0: floppy drive controller
@@ -842,78 +950,18 @@ namespace TVC64 {
                  | (vm.wd177x.getDataRequestFlag() ? 0x80 : 0x00);
       }
       break;
-    // 0x20-0x2F: extension 1 (reserved currently for tvcfileio which does not need ports)
-    // 0x30-0x3F: extension 2 (reserved currently for GameCard)
-    // Ext 3/4 joystick states
-    // GameCard HW spec (i.e. actual port return value): 
-    //   active-low, bit0: up, bit1: down, bit2: left, bit3: right, bit4: fire, bit5..7: unused
-    // ep128emu spec (to reuse Enterprise codes):
-    //   Order of codes: up - down - left - right - fire - fire2 - fire3
-    //   joystickCodesExt3[7] = { 0x63, 0x62, 0x61, 0x60, 0x64, 0x65, 0x66 };
-    //   joystickCodesExt4[7] = { 0x6b, 0x6a, 0x69, 0x68, 0x6c, 0x6d, 0x6e };
-    // Scan codes are passed through setKeyboardState, so reading it is a bit confusing
-    case 0x32:
-      retval = 0xE0;
-      if (vm.keyboardState[0xC] & 0x08)
-         retval = retval | 0x01;
-      if (vm.keyboardState[0xC] & 0x04)
-         retval = retval | 0x02;
-      if (vm.keyboardState[0xC] & 0x02)
-         retval = retval | 0x04;
-      if (vm.keyboardState[0xC] & 0x01)
-         retval = retval | 0x08;
-      if (vm.keyboardState[0xC] & 0x10)
-         retval = retval | 0x10;
-      break;
-    case 0x33:
-      retval = 0xE0;
-      if (vm.keyboardState[0xD] & 0x08)
-         retval = retval | 0x01;
-      if (vm.keyboardState[0xD] & 0x04)
-         retval = retval | 0x02;
-      if (vm.keyboardState[0xD] & 0x02)
-         retval = retval | 0x04;
-      if (vm.keyboardState[0xD] & 0x01)
-         retval = retval | 0x08;
-      if (vm.keyboardState[0xD] & 0x10)
-         retval = retval | 0x10;
-      break;
-#ifdef ENABLE_SPRITEEXT
-    // 0x40-0x4F: extension 3, tvc256++ (spriteext)
-    case 0x40:
+    // 0x20-0x2F: extension 1 (unimplemented)
+    // 0x30-0x3F: extension 2 (TVC256++)
+    // GameCard slot 3 joystick inputs, no audio register yet.
     case 0x42:
-    case 0x44:
-    case 0x46:
-      if (vm.spriteExtEnabled)
-         retval = vm.spriteext.io_port_values[addr-0x40];
-      break;
-    case 0x41:
-    case 0x45:
-      if (vm.spriteExtEnabled) {
-         if (vm.spriteext.io_port_values[addr-0x41] == REG_USB_MOUSE_DX)
-         {
-           vm.mouseDeltaX = int(vm.mouseDeltaX * vm.spriteext.mouse_speed * -1.0f);
-           retval = static_cast < uint8_t > (vm.mouseDeltaX);
-           vm.mouseDeltaX = 0;
-           vm.spriteext.readNamedPort(addr == 0x45);
-         }
-         else if (vm.spriteext.io_port_values[addr-0x41] == REG_USB_MOUSE_DY)
-         {
-           vm.mouseDeltaY = int(vm.mouseDeltaY * vm.spriteext.mouse_speed * -1.0f);
-           retval = static_cast < uint8_t > (vm.mouseDeltaY);
-           vm.mouseDeltaY = 0;
-           vm.spriteext.readNamedPort(addr == 0x45);
-         }
-         else if (vm.spriteext.io_port_values[addr-0x41] == REG_USB_MOUSE_BUTTONS)
-         {
-           retval = vm.mouseButtonState;
-           vm.spriteext.readNamedPort(addr == 0x45);
-         }
-         else
-           retval = vm.spriteext.readNamedPort(addr == 0x45);
+    case 0x43:
+      retval = 0xFF;
+      if (vm.memory.hasGameCard()) {
+        const uint8_t k = vm.keyboardState[0x0C + (addr & 1)];
+        retval = 0xE0 | (k & 0x10) | ((k & 8) >> 3) |
+                 ((k & 4) >> 1) | ((k & 2) << 1) | ((k & 1) << 3);
       }
       break;
-#endif
     case 0x50:                          // toggle tape output (repeated 8 times)
     case 0x51:
     case 0x52:
@@ -976,17 +1024,11 @@ namespace TVC64 {
   {
     TVC64VM&  vm = *(reinterpret_cast<TVC64VM *>(userData));
     addr = addr & 0x7F;
+    if(addr>=0x30 && addr<=0x3F && vm.memory.getTVC256()) {auto*c=vm.memory.getTVC256();uint64_t epoch=c->hostEpoch();c->writePort(uint8_t(addr),value);if(c->hostEpoch()!=epoch)++vm.rewindHostIOEpoch;return;}
     switch (addr) {
     case 0x00:                          // border color
       vm.videoRenderer.setColor(4, value);
-#ifdef ENABLE_SPRITEEXT
-      // IGRB double-bits -> IRGB 4-bit
-      vm.spriteext.writeNamedPortDebug(REG_SCREEN_BORDER_COLOR,  
-        ((value & 0x80)>>4) |
-        ((value & 0x20)>>4) |
-        ((value & 0x08)>>1) |
-        ((value & 0x02)>>1));
-#endif
+      if(vm.memory.getTVC256())vm.memory.getTVC256()->setBorder(((value&0x80)>>4)|((value&0x20)>>4)|((value&8)>>1)|((value&2)>>1));
       break;
     case 0x01:                          // printer data output (unimplemented)
       break;
@@ -1086,58 +1128,12 @@ namespace TVC64 {
     case 0x1B:
       vm.ioPorts.writeDebug(addr & 0x7C, value);
       break;
-    // 0x20-0x2F: extension 1 (reserved currently for tvcfileio which does not need ports)
-    // 0x30-0x3F: extension 2 (reserved currently for GameCard)
-#ifdef ENABLE_SPRITEEXT
-    // 0x40-0x4F: extension 3, tvc256++ (spriteext)
-    case 0x40:
-    case 0x42:
-    case 0x44:
-    case 0x46:
-      if (vm.spriteExtEnabled)
-        vm.spriteext.io_port_values[addr-0x40] = value;
+    // 0x20-0x2F: extension 1 (unimplemented)
+    // 0x30-0x3F: extension 2 (TVC256++)
+    case 0x4F:                          // GameCard bank select
+      if (vm.memory.hasGameCard())
+        vm.memory.setGameCardBank(value);
       break;
-    case 0x41:
-    case 0x45:
-      if (vm.spriteExtEnabled) {
-         if (vm.spriteext.io_port_values[addr-0x41] == REG_MEMORY_P2)
-           vm.memory.spriteext_p2_reg = value;
-         else if (vm.spriteext.io_port_values[addr-0x41] == REG_MEMORY_P3)
-           vm.memory.spriteext_p3_reg = value;
-         // TODO: delayed paging in case of slow ram
-         // Limitation: only 2MB available for now, so high reg is ignored
-         else if (vm.spriteext.io_port_values[addr-0x41] == REG_MEMORY_MAP_8M_P2_LOW)
-         {
-           vm.memory.psram_p2_reg = value & 0x7F;
-           vm.memory.spriteext_p2_reg = 0x10;
-         }
-         else if (vm.spriteext.io_port_values[addr-0x41] == REG_MEMORY_MAP_8M_P3_LOW)
-         {
-           vm.memory.psram_p3_reg = value & 0x7F;
-           vm.memory.spriteext_p3_reg = 0x11;
-         }
-
-#ifdef ENABLE_RESID
-         else if (vm.spriteext.io_port_values[addr-0x41] >= REG_SID_BASE &&
-                  vm.spriteext.io_port_values[addr-0x41] <= REG_SID_LAST)
-         {
-
-          if (!vm.sidModel)
-            return;
-          else {
-            if (EP128EMU_UNLIKELY(!vm.sidEnabled)) {
-              vm.setCallback(&TVC64VM::sidCallback, &vm, true);
-              vm.sidEnabled = true;
-            }
-            vm.sid->write(vm.spriteext.io_port_values[addr-0x41] - REG_SID_BASE, value);
-          }
-         }
-#endif
-         vm.memory.setPaging(vm.memory.getPaging());
-         vm.spriteext.writeNamedPort(addr == 0x45,value);
-      }
-      break;
-#endif
     case 0x50:                          // toggle tape output (repeated 8 times)
       vm.tapeOutputSignal = ~(vm.tapeOutputSignal) & 0x01;
       break;
@@ -1217,6 +1213,7 @@ namespace TVC64 {
   {
     TVC64VM&  vm = *(reinterpret_cast<TVC64VM *>(userData));
     addr = addr & 0x7F;
+    if(addr>=0x30 && addr<=0x3F && vm.memory.getTVC256())return vm.memory.getTVC256()->debugPort(uint8_t(addr));
     if (addr >= 0x70)
       addr = addr & 0x71;
     else if (addr >= 0x60)
@@ -1229,6 +1226,15 @@ namespace TVC64 {
       addr = addr & 0x7C;
     uint8_t   retval = vm.ioPorts.getLastValueWritten(addr);
     switch (addr) {
+    case 0x42:
+    case 0x43:
+      retval = 0xFF;
+      if (vm.memory.hasGameCard()) {
+        const uint8_t k = vm.keyboardState[0x0C + (addr & 1)];
+        retval = 0xE0 | (k & 0x10) | ((k & 8) >> 3) |
+                 ((k & 4) >> 1) | ((k & 2) << 1) | ((k & 1) << 3);
+      }
+      break;
     case 0x10:                          // extension 0: floppy drive controller
     case 0x11:
     case 0x12:
@@ -1316,11 +1322,8 @@ namespace TVC64 {
       try {
         uint8_t evtType = vm.demoBuffer.readByte();
         uint8_t evtBytes = vm.demoBuffer.readByte();
-        uint8_t evtData = 0;
-        while (evtBytes) {
-          evtData = vm.demoBuffer.readByte();
-          evtBytes--;
-        }
+        uint8_t evtData=0,mouseEvent[4]={0};unsigned evtLength=evtBytes;
+        for(unsigned n=0;n<evtLength;n++){evtData=vm.demoBuffer.readByte();if(n<4)mouseEvent[n]=evtData;}
         switch (evtType) {
         case 0x00:
           vm.stopDemoPlayback();
@@ -1335,6 +1338,9 @@ namespace TVC64 {
           }
           vm.convertKeyboardState();
           break;
+        case 0x03:
+          if(evtLength!=4 || !vm.memory.getTVC256()){vm.stopDemoPlayback();break;}
+          vm.memory.getTVC256()->mouse(int8_t(mouseEvent[0]),int8_t(mouseEvent[1]),mouseEvent[2],mouseEvent[3]);break;
         }
         vm.demoTimeCnt = vm.demoBuffer.readUIntVLen();
       }
@@ -1596,6 +1602,9 @@ namespace TVC64 {
     ioPorts.setDebugReadCallback(0xF8, 0xF9,
                                  &a02PortDebugReadCallback, this, 0x00);
     ioPorts.setWriteCallback(0xF8, 0xF9, &a02PortWriteCallback, this, 0x00);
+#ifdef ENABLE_RESID
+    ioPorts.setWriteCallback(0xFC, 0xFD, &a02SIDWriteCallback, this, 0x00);
+#endif
 #endif
     ioPorts.setReadCallback(
         0x0000, 0x007F, &ioPortReadCallback, (void *) this, 0x0000);
@@ -1678,6 +1687,10 @@ namespace TVC64 {
     stopDemoRecording(false);
 #ifdef ENABLE_A02_2DFX
     a02Device.reset();
+    a02DemoStatePresent = false;
+#ifdef ENABLE_RESID
+    resetA02SID();
+#endif
     a02IRQLineHigh = false;
 #endif
     z80.reset();
@@ -1698,6 +1711,8 @@ namespace TVC64 {
     irqState = 0x00;
     irqEnableMask = 0x00;
     vtdosROMPage = 0;
+    memory.setGameCardBank(7);
+    if(memory.getTVC256()){memory.getTVC256()->bindVM(this);memory.getTVC256()->reset(isColdReset);memory.setPaging(memory.getPaging());}
     resetFloppyDrives(isColdReset);
     if (isColdReset) {
       z80.closeFile();
@@ -1741,7 +1756,7 @@ namespace TVC64 {
   void TVC64VM::loadROMSegment(uint8_t n, const char *fileName, size_t offs)
   {
     stopDemo();
-    if (n > EP128EMU_MAX_TVC_ROM_SEGMENT)
+    if (n > 0x04 && !(n==5 || (n>=0x10 && n<=0x13) || (n >= 0x20 && n <= 0x23)))
       throw Ep128Emu::Exception("internal error: invalid ROM segment number");
     if (fileName == (char *) 0 || fileName[0] == '\0') {
       // empty file name: delete segment
@@ -1750,43 +1765,49 @@ namespace TVC64 {
     }
     // load file into memory
     std::vector<uint8_t>  buf;
-    long dataSize;
-    std::map<std::string, const unsigned char*>::const_iterator  iter_builtin_rom;
-    iter_builtin_rom = Ep128Emu::builtin_rom.find(fileName);
-    if (iter_builtin_rom != Ep128Emu::builtin_rom.end()) {
-      dataSize = Ep128Emu::builtin_rom_length.at(fileName) - offs;
-      if (n == 0x02 || n == 0x04)
-        dataSize = (dataSize < 0x2000L ? dataSize : 0x2000L);
-      else
-        dataSize = (dataSize < 0x4000L ? dataSize : 0x4000L);
-      buf.insert(buf.begin(), (*iter_builtin_rom).second+offs, (*iter_builtin_rom).second + offs + dataSize);
-    } else {
-      buf.resize(0x4000, 0xFF);
-      std::FILE *f = Ep128Emu::fileOpen(fileName, "rb");
-      if (!f)
-        throw Ep128Emu::Exception("cannot open ROM file");
-      std::fseek(f, 0L, SEEK_END);
-      dataSize = std::ftell(f) - long(offs);
-      if (dataSize < 0x0400L) {
-        std::fclose(f);
-        throw Ep128Emu::Exception("ROM file is shorter than expected");
-      }
-      if (n == 0x02 || n == 0x04)
-        dataSize = (dataSize < 0x2000L ? dataSize : 0x2000L);
-      else
-        dataSize = (dataSize < 0x4000L ? dataSize : 0x4000L);
-      std::fseek(f, long(offs), SEEK_SET);
-      if(!std::fread(&(buf.front()), sizeof(uint8_t), size_t(dataSize), f))
-        throw Ep128Emu::Exception("ROM file read error");
+    buf.resize(0x4000, 0xFF);
+    std::FILE *f = Ep128Emu::fileOpen(fileName, "rb");
+    if (!f)
+      throw Ep128Emu::Exception("cannot open ROM file");
+    std::fseek(f, 0L, SEEK_END);
+    long    dataSize = std::ftell(f) - long(offs);
+    if (dataSize < 0x0400L) {
       std::fclose(f);
+      throw Ep128Emu::Exception("ROM file is shorter than expected");
     }
+    if (n >= 0x20 && dataSize < 0x4000L) {
+      std::fclose(f);
+      throw Ep128Emu::Exception("incomplete 16 KiB GameCard ROM segment");
+    }
+    if (n == 0x02 || n == 0x04)
+      dataSize = (dataSize < 0x2000L ? dataSize : 0x2000L);
+    else
+      dataSize = (dataSize < 0x4000L ? dataSize : 0x4000L);
+    std::fseek(f, long(offs), SEEK_SET);
+    size_t readSize = std::fread(&(buf.front()), sizeof(uint8_t), size_t(dataSize), f);
+    std::fclose(f);
+    if (readSize != size_t(dataSize))
+      throw Ep128Emu::Exception("error reading TVC ROM file");
     // load new segment, or replace existing ROM
     memory.loadROMSegment(n, &(buf.front()), size_t(dataSize));
+    if(n==5){
+      memory.getTVC256()->bindVM(this);
+#ifdef ENABLE_RESID
+      memory.getTVC256()->configureSID(tvcSIDModel,tvcSIDL,tvcSIDR);
+#endif
+#ifdef ENABLE_A02_2DFX
+      setA02Enabled(false);
+#endif
+      ++rewindHostIOEpoch;
+    }
   }
 
 #ifdef ENABLE_SDEXT
-  void TVC64VM::configureSDCard(bool isEnabled, const std::string& romFileName)
+  void TVC64VM::configureSDCard(bool isEnabled, const std::string& romFileName,
+                                bool rtcEnabled)
   {
+    (void) rtcEnabled; // Enterprise-specific extension; TVC is unchanged.
+    sdext.discardRTC();
     stopDemo();
     sdext.reset(2);
     sdext.setEnabled(isEnabled);
@@ -1804,6 +1825,7 @@ namespace TVC64 {
     if (freq == crtcFrequency)
       return;
     crtcFrequency = freq;
+    ++rewindHostIOEpoch;
     stopDemoPlayback();         // changing configuration implies stopping
     stopDemoRecording(false);   // any demo playback or recording
     setAudioConverterSampleRate(float(long(crtcFrequency >> 2)));
@@ -1818,42 +1840,41 @@ namespace TVC64 {
       videoCapture->setClockFrequency(crtcFrequency);
   }
 
-  void TVC64VM::setMouseState(int8_t dX, int8_t dY,
-                              uint8_t buttonState, uint8_t mouseWheelEvents)
+#ifdef ENABLE_RESID
+  void TVC64VM::setSIDConfiguration(int n, int model, double left, double right)
   {
-    if (EP128EMU_UNLIKELY(isRecordingDemo | isPlayingDemo)) {
-      if (isPlayingDemo)
-        return;
-      if (EP128EMU_UNLIKELY(haveTape() && getIsTapeMotorOn() &&
-                            getTapeButtonState() != 0)) {
-        stopDemoRecording(false);
-      }
-      else if (/*mouseEmulationEnabled*/true) {
-        demoBuffer.writeUIntVLen(demoTimeCnt);
-        demoTimeCnt = 0U;
-        demoBuffer.writeByte(0x03);     // event type (mouse)
-        demoBuffer.writeByte(0x04);     // number of data bytes
-        demoBuffer.writeByte(uint8_t(dX));
-        demoBuffer.writeByte(uint8_t(dY));
-        demoBuffer.writeByte(buttonState);
-        demoBuffer.writeByte(mouseWheelEvents);
-      }
-    }
-    int     dX_ = int(dX) + int(mouseDeltaX);
-    int     dY_ = int(dY) + int(mouseDeltaY);
-    mouseDeltaX = int8_t(dX_ > -128 ? (dX_ < 127 ? dX_ : 127) : -128);
-    mouseDeltaY = int8_t(dY_ > -128 ? (dY_ < 127 ? dY_ : 127) : -128);
-    mouseButtonState = buttonState;
-    if (mouseWheelEvents) {
-      if (mouseWheelEvents & 0x01)      // up
-        mouseWheelDelta = (mouseWheelDelta + 1) & 0xFF;
-      if (mouseWheelEvents & 0x02)      // down
-        mouseWheelDelta = (mouseWheelDelta - 1) & 0xFF;
-      if (((mouseWheelDelta + 0x10) & 0xFF) >= 0x20)    // overflow
-        mouseWheelDelta = ((mouseWheelDelta & 0x80) ? 0xF8 : 0x07);
-    }
+    if (n != 3)
+      return;
+    model = (model >= 1 && model <= 2) ? model : 0;
+#ifdef ENABLE_A02_2DFX
+    const int32_t nextLeft = int32_t(std::max(0.0, std::min(2.0, left)) * 1039.75);
+    const int32_t nextRight = int32_t(std::max(0.0, std::min(2.0, right)) * 1039.75);
+    if (a02Device.enabled() && (isRecordingDemo || isPlayingDemo) &&
+        (model != tvcSIDModel || nextLeft != a02SIDVolumeL || nextRight != a02SIDVolumeR))
+      throw Ep128Emu::Exception("cannot change SID while recording or playing a TVC 2DFX demo");
+    if (model != tvcSIDModel)
+      resetA02SID();
+    if (model != tvcSIDModel || nextLeft != a02SIDVolumeL || nextRight != a02SIDVolumeR)
+      ++rewindHostIOEpoch;
+    a02SIDVolumeL = nextLeft;
+    a02SIDVolumeR = nextRight;
+#endif
+    tvcSIDModel = model;
+    tvcSIDL = left;
+    tvcSIDR = right;
+    if (memory.getTVC256())
+      memory.getTVC256()->configureSID(model, left, right);
   }
-
+#endif
+  void TVC64VM::setMouseState(int8_t dx,int8_t dy,uint8_t buttons,uint8_t wheel)
+  {
+    if(!memory.getTVC256() || isPlayingDemo)return;
+    if(isRecordingDemo){
+      if(haveTape()&&getIsTapeMotorOn()&&getTapeButtonState()!=0)stopDemoRecording(false);
+      else{demoBuffer.writeUIntVLen(demoTimeCnt);demoTimeCnt=0;demoBuffer.writeByte(3);demoBuffer.writeByte(4);demoBuffer.writeByte(uint8_t(dx));demoBuffer.writeByte(uint8_t(dy));demoBuffer.writeByte(buttons);demoBuffer.writeByte(wheel);}
+    }
+    memory.getTVC256()->mouse(dx,dy,buttons,wheel);
+  }
 
   void TVC64VM::setKeyboardState(int keyCode, bool isPressed)
   {

@@ -1,0 +1,96 @@
+--- a/portmidi/pm_mac/pmmacosxcm.c
++++ b/portmidi/pm_mac/pmmacosxcm.c
+@@ -175,20 +175,18 @@
+     unsigned char *cur_packet_data = packet->data;
+     while (remaining_length > 0) {
+         if (cur_packet_data[0] == MIDI_SYSEX ||
+-            /* are we in the middle of a sysex message? */
+-            (m->last_command == 0 &&
++            cur_packet_data[0] == MIDI_EOX ||
++            (midi->sysex_in_progress && cur_packet_data[0] >= 0xF8) ||
++            ((midi->sysex_in_progress || !m->last_command) &&
+              !(cur_packet_data[0] & MIDI_STATUS_MASK))) {
+-            m->last_command = 0; /* no running status */
++            m->last_command = 0; /* no running status inside system exclusive */
++            m->last_msg_length = 0;
+             unsigned int amt = pm_read_bytes(midi, cur_packet_data,
+                                              remaining_length,
+                                              event->timestamp);
++            if (!amt) return;
+             remaining_length -= amt;
+             cur_packet_data += amt;
+-        } else if (cur_packet_data[0] == MIDI_EOX) {
+-            /* this should never happen, because pm_read_bytes should
+-             * get and read all EOX bytes*/
+-            midi->sysex_in_progress = FALSE;
+-            m->last_command = 0;
+         } else if (cur_packet_data[0] & MIDI_STATUS_MASK) {
+             /* compute the length of the next (short) msg in packet */
+             unsigned int cur_message_length = midi_length(cur_packet_data[0]);
+@@ -199,8 +197,15 @@
+                 /* since there's no more data, we're done */
+                 return;
+             }
+-            m->last_msg_length = cur_message_length;
+-            m->last_command = cur_packet_data[0];
++            /* Only channel messages establish running status. Realtime
++             * messages do not cancel it; system common messages do. */
++            if (cur_packet_data[0] < 0xF0) {
++                m->last_msg_length = cur_message_length;
++                m->last_command = cur_packet_data[0];
++            } else if (cur_packet_data[0] < 0xF8) {
++                m->last_msg_length = 0;
++                m->last_command = 0;
++            }
+             switch (cur_message_length) {
+             case 1:
+                 event->message = Pm_Message(cur_packet_data[0], 0, 0);
+@@ -220,9 +225,10 @@
+                 return; /* give up on packet if continued after assert */
+             }
+             pm_read_short(midi, event);
+-            remaining_length -= m->last_msg_length;
+-            cur_packet_data += m->last_msg_length;
+-        } else if (m->last_msg_length > remaining_length + 1) {
++            remaining_length -= cur_message_length;
++            cur_packet_data += cur_message_length;
++        } else if (m->last_msg_length < 2 ||
++                   m->last_msg_length > remaining_length + 1) {
+             /* we have running status, but not enough data */
+ #ifdef DEBUG
+             printf("PortMidi debug msg: not enough data in CoreMIDI packet");
+@@ -266,7 +272,6 @@
+     MIDIPacket *packet;
+     unsigned int packetIndex;
+     uint32_t now;
+-    unsigned int status;
+ 
+ #ifdef CM_DEBUG
+     printf("readProc: numPackets %d: ", newPackets->numPackets);
+@@ -293,25 +298,8 @@
+         event.timestamp = (PmTimestamp) /* explicit conversion */ (
+                 (AudioConvertHostTimeToNanos(packet->timeStamp) - m->delta) /
+                 (UInt64) 1000000);
+-        status = packet->data[0];
+-        /* process packet as sysex data if it begins with MIDI_SYSEX, or
+-           MIDI_EOX or non-status byte with no running status */
+-#ifdef CM_DEBUG
+-        printf(" %d", packet->length);
+-#endif
+-        if (status == MIDI_SYSEX || status == MIDI_EOX ||
+-            ((!(status & MIDI_STATUS_MASK)) && !m->last_command)) {
+-            /* previously was: !(status & MIDI_STATUS_MASK)) {
+-             * but this could mistake running status for sysex data
+-             */
+-            /* reset running status data -cpr */
+-            m->last_command = 0;
+-            m->last_msg_length = 0;
+-            /* printf("sysex packet length: %d\n", packet->length); */
+-            pm_read_bytes(midi, packet->data, packet->length, event.timestamp);
+-        } else {
++        if (packet->length)
+             process_packet(packet, &event, midi, m);
+-        }
+         packet = MIDIPacketNext(packet);
+     }
+ #ifdef CM_DEBUG

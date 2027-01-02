@@ -423,6 +423,9 @@ namespace Ep128Emu {
     uint32_t  dataBlockBytesLeft;
     uint32_t  directRecordingSampleRate;
     uint32_t  directRecordingTimer;
+    uint32_t  cswSampleRate;
+    uint32_t  cswRemainder;
+    uint32_t  cswPulsesLeft;
     uint32_t  loopFilePos;
     size_t    loopStartTime;
     uint16_t  loopRepeatCnt;
@@ -445,6 +448,8 @@ namespace Ep128Emu {
     uint32_t convertPulseLength(uint32_t n, uint32_t clockFreq_ = 0U);
     void setPauseMode(uint32_t pauseLength_ = 0U);
     void readNextTZXBlock();
+    bool setStandardPilotCount();
+    bool cswNextPulse(bool advanceLevel);
     void directRecordingNextBit();
     void dataBlockNextBit();
     virtual void runOneSample_();

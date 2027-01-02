@@ -42,8 +42,18 @@ namespace Ep128 {
     bool    haveBreakPoints;
     // Same opcode fast gate, with a separate non-debugger session owner.
     bool    haveOpcodeHooks = false;
+    bool    haveGeneralOpcodeHooks = false;
     void (*opcodeObserver)(void *, uint16_t) = nullptr;
     void *opcodeObserverData = nullptr;
+    // Independent, address-filtered host observer; never replaces debugger
+    // breakpoints or the general opcode observer.
+    void (*basicCommandObserver)(void *, uint16_t) = nullptr;
+    void *basicCommandObserverData = nullptr;
+    uint64_t romRevision = 0;
+    static inline bool isBasicCommandAddress(uint16_t addr)
+    {
+      return addr == 0xEFEFU || addr == 0xEFE2U || addr == 0xC2ECU;
+    }
     uint8_t breakPointPriorityThreshold;
     uint8_t *videoMemory;   // 64K for segments FC, FD, FE, and FF; always RAM
     uint8_t *dummyMemory;   // 2*16K dummy memory for invalid reads and writes
@@ -75,7 +85,18 @@ namespace Ep128 {
     {
       opcodeObserver = fn;
       opcodeObserverData = fn ? data : nullptr;
-      haveOpcodeHooks = haveBreakPoints || fn != nullptr;
+      haveGeneralOpcodeHooks = haveBreakPoints || fn != nullptr;
+      haveOpcodeHooks = haveGeneralOpcodeHooks || basicCommandObserver != nullptr;
+    }
+    void setBasicCommandObserver(void (*fn)(void *, uint16_t), void *data)
+    {
+      basicCommandObserver = fn;
+      basicCommandObserverData = fn ? data : nullptr;
+      haveOpcodeHooks = haveGeneralOpcodeHooks || fn != nullptr;
+    }
+    uint64_t getROMRevision() const
+    {
+      return romRevision;
     }
     void setBreakPointPriorityThreshold(int n);
     int getBreakPointPriorityThreshold();
@@ -140,7 +161,11 @@ namespace Ep128 {
     if (EP128EMU_UNLIKELY(sdext->isSDExtSegment(pageTable[page])))
       value = sdext->readCartP3(addr);
 #endif
-    if (haveOpcodeHooks)
+    // Three sparse BASIC addresses share these bits. The cheap mask is
+    // only a prefilter; checkExecuteBreakPoint validates the exact address.
+    // Generic observers and debugger breakpoints still see every fetch.
+    if (haveOpcodeHooks &&
+        (haveGeneralOpcodeHooks || (addr & 0xD2F0U) == 0xC2E0U))
       checkExecuteBreakPoint(addr, page, value);
     return value;
   }
@@ -210,6 +235,7 @@ namespace Ep128 {
 #endif
     uint8_t segment = uint8_t(addr >> 14);
     if (segmentTable[segment]) {
+      ++romRevision;
       segmentTable[segment][addr & 0x3FFF] = value;
       if (rewindTracking) rewindDirty[(unsigned(segment) << 6) | ((addr & 0x3FFF) >> 8)] = 1;
     }

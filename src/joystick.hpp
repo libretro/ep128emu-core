@@ -40,8 +40,11 @@ namespace Ep128Emu {
       void registerConfigurationVariables(ConfigurationDB& config_);
     };
    private:
+    enum { maxDevices = 6, maxAxes = 24, maxButtons = 48, maxHats = 6,
+           maxEvents = maxAxes * 2 + maxButtons + maxHats * 4 };
     struct Axis_ {
       int     devNum;
+      int     keyCode;
       int     axisNum;
       void    *nativeElement;
       int     prvInputState;
@@ -49,6 +52,7 @@ namespace Ep128Emu {
     };
     struct Button_ {
       int     devNum;
+      int     keyCode;
       int     buttonNum;
       void    *nativeElement;
       bool    prvInputState;
@@ -56,14 +60,15 @@ namespace Ep128Emu {
     };
     struct POVHat_ {
       int     devNum;
+      int     keyCode;
       int     hatNum;
       void    *nativeElement;
       int     prvState;
     };
-    Axis_   axes[8];
-    Button_ buttons[16];
-    POVHat_ povHats[2];
-    int     events[40];
+    Axis_   axes[maxAxes];
+    Button_ buttons[maxButtons];
+    POVHat_ povHats[maxHats];
+    int     events[maxEvents];
     int     eventCnt;
     int     eventIndex;
     int     axisCnt;
@@ -73,7 +78,7 @@ namespace Ep128Emu {
     Timer   pwmTimer;
     Timer   autoFireTimer;
     Mutex   mutex_;
-    void    *sdlDevices[2];
+    void    *sdlDevices[maxDevices];
     void    *nativeManager;
     bool    haveJoystick;
     bool    lockFlag;
@@ -82,7 +87,7 @@ namespace Ep128Emu {
     int readAxisValue(int n) const;
     bool readButtonValue(int n) const;
     int readHatValue(int n) const;
-    void closeMacOSDevices();
+    void closeDevices();
    public:
     static const int  keyCodeBase = 0xC000;
     JoystickInput(bool sdlInitFlag = false);
@@ -116,10 +121,13 @@ namespace Ep128Emu {
      *   keyCodeBase + 37:      POV hat 2 up
      *   keyCodeBase + 38:      POV hat 2 left
      *   keyCodeBase + 39:      POV hat 2 down
+     *   keyCodeBase + 40 + 20*(device-3): axes 0..7, buttons 8..15,
+     *     hat 16..19, for physical devices 3 through 6.
      */
     int getEvent(bool ignoreConfig = false, bool checkLock = true);
     void flushEvents();
     void refreshDevices();
+    int getDeviceCount();
     void lock();
     void unlock();
     void setConfiguration(const JoystickConfiguration& config_);

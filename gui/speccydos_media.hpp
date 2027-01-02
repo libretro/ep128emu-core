@@ -15,7 +15,7 @@
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #else
-#include "c15_linux_host.hpp"
+#include "linux_host.hpp"
 #endif
 
 namespace Ep128EmuSpeccyMedia {

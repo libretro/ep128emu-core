@@ -21,6 +21,8 @@
 #define EP128EMU_TVCMEM_HPP
 
 #include "ep128emu.hpp"
+#include "tvc256_card.hpp"
+#include <memory>
 #include "bplist.hpp"
 #ifdef ENABLE_SPRITEEXT
 #  include "spriteext.hpp"
@@ -34,6 +36,8 @@ namespace TVC64 {
     bool      *segmentROMTable;
     uint8_t   pageTable[4];
     uint16_t  currentPaging;            // configuration set with setPaging()
+    std::unique_ptr<TVC256Card> tvc256;
+    uint8_t   gameCardBank;             // slot 3, 8 KiB bank, reset 7
     uint8_t   totalRAMSegments;         // 3 (TVC32), 5 (TVC64) or 8 (TVC64+)
    protected:
     // if true, use external implementation of segment 01 (CART)
@@ -55,6 +59,7 @@ namespace TVC64 {
     bool      spriteExtEnabled;
 #endif
     void allocateSegment(uint8_t n, bool isROM);
+    void configureTVC256(bool enabled);
     void checkExecuteBreakPoint(uint16_t addr, uint8_t page, uint8_t value);
     void checkReadBreakPoint(uint16_t addr, uint8_t page, uint8_t value);
     void checkWriteBreakPoint(uint16_t addr, uint8_t page, uint8_t value);
@@ -80,6 +85,11 @@ namespace TVC64 {
     void loadROMSegment(uint8_t segment, const uint8_t *data, size_t dataSize);
     void deleteSegment(uint8_t segment);
     void deleteAllSegments();
+    TVC256Card* getTVC256() const { return tvc256.get(); }
+    uint8_t readTVC256Fast(uint32_t addr) const;
+    bool hasGameCard() const;
+    void setGameCardBank(uint8_t bank);
+    uint8_t readGameCard(uint16_t addr) const;
     inline uint8_t read(uint16_t addr);
     inline uint8_t readOpcode(uint16_t addr);
     inline uint8_t readNoDebug(uint16_t addr) const;
@@ -128,6 +138,7 @@ namespace TVC64 {
     void registerChunkType(Ep128Emu::File&);
    protected:
     virtual void breakPointCallback(bool isWrite, uint16_t addr, uint8_t value);
+    virtual void validateSnapshotLoad(unsigned int) const {}
     // these functions are used when accessing special memory areas like IOMEM
     virtual EP128EMU_REGPARM2 uint8_t extensionRead(uint16_t addr);
     virtual EP128EMU_REGPARM2 uint8_t extensionReadNoDebug(uint16_t addr) const;

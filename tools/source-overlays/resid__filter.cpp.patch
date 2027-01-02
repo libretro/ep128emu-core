@@ -1,0 +1,10 @@
+--- a/resid/filter.cpp
++++ b/resid/filter.cpp
+@@ -181,6 +181,7 @@
+   // Constructor.
+   // --------------------------------------------------------------------------
+   Filter::Filter()
++    : Vw_bias(0)
+   {
+     static bool class_init;
+ 

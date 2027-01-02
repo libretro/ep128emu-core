@@ -33,6 +33,8 @@ enum Ep128EmuAppShortcutID {
   EP_SC_TRDOS_ENTER,
   EP_SC_ZX_NMI,
   EP_SC_2DFX_SPRITES,
+  EP_SC_FILE_DEFAULT,
+  EP_SC_DISK_DEFAULT,
   EP_SC_COUNT
 };
 
@@ -40,6 +42,13 @@ const char *ep128emuAppShortcutName(int n);
 const char *ep128emuAppShortcutDefault(int n);
 const char *ep128emuAppShortcutConfigKey(int n);
 const char *ep128emuAppShortcutMenuPath(int n);
+inline bool ep128emuAppShortcutOptional(int n)
+{
+  return n == EP_SC_FILE_DEFAULT || n == EP_SC_DISK_DEFAULT;
+}
+bool ep128emuParseAppShortcutForAction(int n, const std::string& s,
+                                     int& key, int& modifiers,
+                                     std::string& canonical, std::string& error);
 
 bool ep128emuParseAppShortcut(const std::string& s, int& key, int& modifiers,
                               std::string& canonical, std::string& error);
@@ -77,8 +86,10 @@ inline int ep128emuPauseLocalFrameJumpDirection(
 }
 
 class Ep128EmuGUI_ShortcutInput : public Fl_Input {
+ private:
+  bool optional;
  public:
-  Ep128EmuGUI_ShortcutInput(int x, int y, int w, int h);
+  Ep128EmuGUI_ShortcutInput(int x, int y, int w, int h, bool optional_ = false);
   virtual int handle(int event);
 };
 

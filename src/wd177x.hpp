@@ -67,8 +67,11 @@ namespace Ep128Emu {
     uint8_t     writeTrackState;
     FloppyDrive dummyFloppyDrive;
     // Optional virtual WD1770/1772 timing. No host clock or media sleep.
-    enum TimedPhase { NoTiming, FirstPulse, StepDelay, VerifyDelay, TransferDelay, SectorWait, SectorData, SectorTail };
+    enum TimedPhase { NoTiming, FirstPulse, StepDelay, VerifyDelay, TransferDelay, SectorWait, SectorData, SectorTail, ByteTransfer, DensityMismatch, FirstWriteByte, WriteLead, WriteIndex };
     uint8_t     timingModel; // 0 legacy, 1 WD1770, 2 WD1772
+    bool        turboTimingEnabled = false;
+    uint8_t     turboClockSelector = 0;
+    uint8_t     readAddressSector = 1;
     TimedPhase  timedPhase;
     uint32_t    timingClockHz;
     uint64_t    rotationIncrement; // Q20 microseconds per NICK slot
@@ -79,6 +82,18 @@ namespace Ep128Emu {
     bool        timedLongSeek; // host-only classification of current timed step command
     uint64_t    stepPulseCount; // host-only monotonic pulse observer
     bool timingEligible() const;
+    bool strictTimingEligible() const;
+    bool strictDensityMatches() const;
+    static uint32_t turboClockHz(unsigned selector);
+    uint32_t scaledDelayUs(uint32_t base) const;
+    int64_t strictByteInterval() const;
+    void beginStrictData();
+    void acknowledgeStrictByte();
+    void clockStrictByte();
+    void clockFirstWrite();
+    void beginWriteStream();
+    void writeDataRegisterImpl(uint8_t n);
+    uint8_t readDataRegisterImpl();
     uint32_t stepDelayUs() const;
     uint32_t settleDelayUs() const;
     void finishTypeI();
@@ -105,6 +120,8 @@ namespace Ep128Emu {
       uint8_t command, status, track, sector, data;
       uint8_t writeTrackSectorsRemaining, writeTrackState;
       bool irq, drq, isWD1773, steppingIn, busyFlagHackEnabled, busyFlagHack;
+      bool turboTimingEnabled = false;
+      uint8_t turboClockSelector = 0;
     };
     bool getRewindIdleState(RewindIdleState& out,
                             const FloppyDrive* drives, int count) const;
@@ -131,6 +148,10 @@ namespace Ep128Emu {
     virtual uint8_t readDataRegisterDebug() const;
     virtual void setIsWD1773(bool isEnabled);
     bool setStepTimingModel(unsigned model);
+    bool setTurboTimingEnabled(bool enabled);
+    bool getTurboTimingEnabled() const { return turboTimingEnabled; }
+    uint8_t getTurboClockSelector() const { return turboClockSelector; }
+    void setTurboClockSelector(uint8_t selector);
     unsigned getStepTimingModel() const { return timingModel; }
     void setTimingClockFrequency(uint32_t hz);
     bool hasPendingTiming() const { return timedPhase != NoTiming; }

@@ -1,0 +1,67 @@
+--- a/third_party/plus4emu-iec/src/disasm1541.cpp
++++ b/third_party/plus4emu-iec/src/disasm1541.cpp
+@@ -18,8 +18,8 @@
+ // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ 
+ #include "plus4emu.hpp"
+-#include "vm.hpp"
+-#include "disasm.hpp"
++#include "disasm1541.hpp"
++#include <cstdio>
+ 
+ namespace Plus4 {
+ 
+@@ -112,14 +112,15 @@
+   };
+ 
+   uint32_t M7501Disassembler::disassembleInstruction(
+-      std::string& buf, const Plus4Emu::VirtualMachine& vm,
++      std::string& buf, const VC1541& vm,
+       uint32_t addr, bool isCPUAddress, int32_t offs)
+   {
+     char      tmpBuf[40];
+-    uint32_t  addrMask = (isCPUAddress ? 0x0000FFFFU : 0x003FFFFFU);
++    isCPUAddress = true;
++    uint32_t  addrMask = 0x0000FFFFU;
+     addr &= addrMask;
+     uint32_t  baseAddr = (addr + uint32_t(offs)) & addrMask;
+-    uint8_t   opNum = vm.readMemory(addr, isCPUAddress) & 0xFF;
++    uint8_t   opNum = vm.readMemoryDebug(uint16_t(addr)) & 0xFF;
+     uint8_t   d1 = 0;
+     uint8_t   d2 = 0;
+     addr = (addr + 1U) & addrMask;
+@@ -127,11 +128,11 @@
+     unsigned char addrMode = opcodeToAddrMode[opNum];
+     const char    *opName = &(opcodeNames[opcodeToName[opNum] << 2]);
+     if (addrMode >= 1) {
+-      d1 = vm.readMemory(addr, isCPUAddress);
++      d1 = vm.readMemoryDebug(uint16_t(addr));
+       operand = d1;
+       addr = (addr + 1U) & addrMask;
+       if (addrMode >= 8) {
+-        d2 = vm.readMemory(addr, isCPUAddress);
++        d2 = vm.readMemoryDebug(uint16_t(addr));
+         operand |= (uint32_t(d2) << 8);
+         addr = (addr + 1U) & addrMask;
+       }
+@@ -165,11 +166,12 @@
+   }
+ 
+   uint32_t M7501Disassembler::getNextInstructionAddr(
+-      const Plus4Emu::VirtualMachine& vm, uint32_t addr, bool isCPUAddress)
++      const VC1541& vm, uint32_t addr, bool isCPUAddress)
+   {
+-    uint32_t  addrMask = (isCPUAddress ? 0x0000FFFFU : 0x003FFFFFU);
++    isCPUAddress = true;
++    uint32_t  addrMask = 0x0000FFFFU;
+     addr &= addrMask;
+-    uint8_t   opNum = vm.readMemory(addr, isCPUAddress) & 0xFF;
++    uint8_t   opNum = vm.readMemoryDebug(uint16_t(addr)) & 0xFF;
+     unsigned char addrMode = opcodeToAddrMode[opNum];
+     if (addrMode < 1)
+       return ((addr + 1U) & addrMask);
+@@ -179,4 +181,3 @@
+   }
+ 
+ }       // namespace Plus4
+-
