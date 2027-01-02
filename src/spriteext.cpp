@@ -416,14 +416,14 @@ namespace Ep128 {
         //printf("Func res:  %02X\n", lastFunctionResult);
         if (lastFunctionResult)
         {
-          lastFunctionResult = currFunc;
+          lastFunctionResult = currFunc+1;
           break;
         }
         bufferAddr += paramLen+1;
      }
      else
      {
-       lastFunctionResult = currFunc + 0x80;
+       lastFunctionResult = currFunc + 1 + 0x80;
        break;
      }
     }
@@ -749,7 +749,7 @@ A HSYNC után az 21, aztán minden látható sorban növekszik egyel. Az első s
      backgr_active_pixels = 0;
 
      // Scroll border top/bottom
-     if (scrollBorderY && (curLine - SPRITEEXT_FIRST_LINE < 8 || namedPortValues[REG_SCREEN_MAXY] + SPRITEEXT_FIRST_LINE - curLine < 8))
+     if (scrollBorderY && (curLine - SPRITEEXT_FIRST_LINE < 8 || namedPortValues[REG_SCREEN_MAXY] + SPRITEEXT_FIRST_LINE - curLine <= 8))
      {
         for (size_t i=0; i<16; i++)
         {
@@ -991,7 +991,7 @@ A HSYNC után az 21, aztán minden látható sorban növekszik egyel. Az első s
           *irqState |= 1<<3;
        }
     }
-    if (!(*nBytes) || curLine < SPRITEEXT_FIRST_LINE || curLine > namedPortValues[REG_SCREEN_MAXY] + SPRITEEXT_FIRST_LINE || !anyGfxEnabled)
+    if (!(*nBytes) || curLine < SPRITEEXT_FIRST_LINE || curLine >= namedPortValues[REG_SCREEN_MAXY] + SPRITEEXT_FIRST_LINE || !anyGfxEnabled)
       return buf;
 
    // Note: line pixels are according to PAL (768).
