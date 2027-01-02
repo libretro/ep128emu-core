@@ -565,7 +565,6 @@ namespace TVC64 {
     // External 2DFX ownership is preflighted by the VM snapshot handler.
   }
 
-#ifdef ENABLE_SDEXT
   void TVC64VM::Memory_::setEnableSDExt()
   {
 #ifdef ENABLE_SDEXT
@@ -575,7 +574,7 @@ namespace TVC64 {
 #endif
     setPaging(getPaging());
   }
-#endif // ENABLE_SDEXT
+
   void TVC64VM::Memory_::breakPointCallback(bool isWrite,
                                             uint16_t addr, uint8_t value)
   {

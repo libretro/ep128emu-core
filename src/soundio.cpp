@@ -106,7 +106,7 @@ namespace Ep128Emu {
     }
     return true;
   }
-#ifndef EXCLUDE_SOUND_LIBS
+
   static SNDFILE *openSoundOutputFile(const std::string& fileName,
                                       float sampleRate)
   {
@@ -408,7 +408,7 @@ namespace Ep128Emu {
       throw Exception("sound file output is not available in this build");
 #endif
   }
-#endif // EXCLUDE_SOUND_LIBS
+
   void AudioOutput::setParameters(int deviceNumber_, float sampleRate_,
                                   float totalLatency_,
                                   int nPeriodsHW_, int nPeriodsSW_)
@@ -476,6 +476,7 @@ namespace Ep128Emu {
 #endif
     if (fileName == outputFileName)
       return;
+#ifndef EXCLUDE_SOUND_LIBS
     closeOutputFile_();
     outputFileName = "";
     if (fileName.length() != 0) {
@@ -490,6 +491,7 @@ namespace Ep128Emu {
         }
       }
     }
+#endif
   }
 
   void AudioOutput::sendAudioData(const int16_t *buf, size_t nFrames)

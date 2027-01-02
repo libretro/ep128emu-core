@@ -34,12 +34,15 @@ SOURCES_CPP := \
 	$(CORE_DIR)/src/cfg_db.cpp \
 	$(CORE_DIR)/src/joystick.cpp \
 	$(CORE_DIR)/src/soundio.cpp \
+	$(CORE_DIR)/src/sdd_journal.cpp \
 	$(CORE_DIR)/src/zx128vm.cpp \
 	$(CORE_DIR)/src/ula.cpp \
 	$(CORE_DIR)/src/zxioport.cpp \
 	$(CORE_DIR)/src/zxmemory.cpp \
 	$(CORE_DIR)/src/ay3_8912.cpp \
 	$(CORE_DIR)/src/zx_snap.cpp \
+	$(CORE_DIR)/src/betadisk.cpp \
+	$(CORE_DIR)/src/speccydos.cpp \
 	$(CORE_DIR)/src/cpc464vm.cpp \
 	$(CORE_DIR)/src/cpcdisk.cpp \
 	$(CORE_DIR)/src/cpcio.cpp \
@@ -52,6 +55,9 @@ SOURCES_CPP := \
 	$(CORE_DIR)/src/tvcmem.cpp \
 	$(CORE_DIR)/src/tvc_snap.cpp \
 	$(CORE_DIR)/src/tvcvideo.cpp \
+	$(CORE_DIR)/src/tvc256_card.cpp \
+	$(CORE_DIR)/src/tvc256_functions.cpp \
+	$(CORE_DIR)/src/tvc256_hostio.cpp \
 	$(CORE_DIR)/src/sdext.cpp \
 	$(CORE_DIR)/core/main.cpp \
 	$(CORE_DIR)/core/core.cpp \

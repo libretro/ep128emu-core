@@ -31,7 +31,9 @@ namespace Ep128 {
 
   void Ep128VM::resetMemoryConfiguration(size_t memSize)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     syncCbmMFTDisk(); // before any RAM/ROM owner mutation
+#endif
     stopDemo();
     // calculate new number of RAM segments
     size_t  nSegments = (memSize + 15) >> 4;

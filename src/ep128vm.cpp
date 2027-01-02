@@ -28,7 +28,11 @@
 #include "vm.hpp"
 #include "ep128vm.hpp"
 #include "rtc_battery.hpp"
+#ifndef EP128EMU_LIBRETRO_CORE
 #include "cbm_quickload.hpp"
+#else
+#include "../gui/sha256.hpp"
+#endif
 #include "disk_media.hpp"
 #include "debuglib.hpp"
 #include "videorec.hpp"
@@ -414,17 +418,22 @@ namespace Ep128 {
         std::FILE *f = (std::FILE *) 0;
         R.AF.B.h = 0x00;
         try {
+#ifndef EP128EMU_LIBRETRO_CORE
           // One-shot original driver via ordinary EXOS FILE: channels.
           // Leave normal working directory and original bundle unchanged.
           using namespace Ep128EmuCbmQuickLoad;
+#endif
           bool quickAlias = false;
+#ifndef EP128EMU_LIBRETRO_CORE
           if (n == 0x01 && vm.cbmQuickLoadState == Running &&
               vm.cbmQuickLoadFileState == Armed) {
             std::string aliasName(fileName);
             Ep128Emu::stringToLowerCase(aliasName);
             quickAlias = (aliasName == "cbm.ext");
           }
+#endif
           int err;
+#ifndef EP128EMU_LIBRETRO_CORE
           if (quickAlias) {
             f = vm.cbmQuickLoadFile.release();
             vm.cbmQuickLoadFileState = f ? Opened : FileError;
@@ -432,6 +441,7 @@ namespace Ep128 {
             err = f ? 0 : -5;
           }
           else
+#endif
             err = vm.openFileInWorkingDirectory(
                             f, fileName, (n == 0x01 ? "r+b" : "w+b"));
           if (err == -5) {
@@ -463,11 +473,13 @@ namespace Ep128 {
           }
         }
         catch (...) {
+#ifndef EP128EMU_LIBRETRO_CORE
           if (vm.cbmQuickLoadChannel == int(chn) &&
               vm.cbmQuickLoadState == Ep128EmuCbmQuickLoad::Running) {
             vm.cbmQuickLoadFileState = Ep128EmuCbmQuickLoad::FileError;
             vm.cbmQuickLoadChannel = -1;
           }
+#endif
           if (f)
             std::fclose(f);
           R.AF.B.h = 0xBA;
@@ -480,6 +492,7 @@ namespace Ep128 {
         R.AF.B.h = 0x00;
       else
         R.AF.B.h = 0xE4;
+#ifndef EP128EMU_LIBRETRO_CORE
       if (vm.cbmQuickLoadState == Ep128EmuCbmQuickLoad::Running &&
           vm.cbmQuickLoadChannel == int((*i_).first)) {
         vm.cbmQuickLoadFileState =
@@ -487,6 +500,7 @@ namespace Ep128 {
                            Ep128EmuCbmQuickLoad::FileError;
         vm.cbmQuickLoadChannel = -1;
       }
+#endif
       (*i_).second = (std::FILE *) 0;
       fileChannels.erase(i_);
       break;
@@ -591,11 +605,13 @@ namespace Ep128 {
       R.AF.B.h = 0xE7;
       break;
     case 0x0C:                          // INITIALIZATION
+#ifndef EP128EMU_LIBRETRO_CORE
       if (vm.cbmQuickLoadState == Ep128EmuCbmQuickLoad::Running &&
           vm.cbmQuickLoadFileState == Ep128EmuCbmQuickLoad::Opened) {
         vm.cbmQuickLoadFileState = Ep128EmuCbmQuickLoad::FileError;
         vm.cbmQuickLoadChannel = -1;
       }
+#endif
       closeAllFiles();
       R.AF.B.h = 0x00;
       break;
@@ -848,7 +864,9 @@ namespace Ep128 {
   {
     stopDemoPlayback();         // changing configuration implies stopping
     stopDemoRecording(false);   // any demo playback or recording
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC) cbmIEC->setSlotFrequency(unsigned(nickFrequency));
+#endif
     wd177x.setTimingClockFrequency(uint32_t(nickFrequency));
     floppyStepSound.setClock(uint32_t(daveFrequency));
     tapeQuietRelaySound.setClock(uint32_t(daveFrequency));
@@ -1083,6 +1101,7 @@ namespace Ep128 {
   {
     Ep128VM& vm = *reinterpret_cast<Ep128VM *>(userData);
     uint8_t value = vm.dave.readPort(addr);
+#ifndef EP128EMU_LIBRETRO_CORE
     if ((addr & 0x1FU) == 0x16U && vm.cbmIEC) {
       // Parallel printer disconnected, serial pins have the IEC owner.
       return uint8_t((value & 0xC7U) | 0x08U |
@@ -1095,6 +1114,7 @@ namespace Ep128 {
         (!vm.printerCaptureEnabled ||
          vm.printerOutputQueue.size() < printerQueueLimit))
       value &= uint8_t(~0x08U);
+#endif
     return value;
   }
 
@@ -1120,12 +1140,15 @@ namespace Ep128 {
     if ((addr & 0x1FU) == 0x16U)
       vm.printerDataLatch = value; // 8-bit Centronics DATA register
     else if ((addr & 0x1FU) == 0x15U) {
+#ifndef EP128EMU_LIBRETRO_CORE
       if (vm.cbmIEC)
         vm.printerStrobeActive = bool(value & 0x10U);
       else
+#endif
         vm.writePrinterStrobe(value);
     }
     vm.dave.writePort(addr, value);
+#ifndef EP128EMU_LIBRETRO_CORE
     if (vm.cbmIEC) {
       switch (addr & 0x1FU) {
       case 0x15: vm.cbmIEC->setReset(bool(value & 0x10U)); vm.wakeCbmIECClock(); break;
@@ -1133,8 +1156,9 @@ namespace Ep128 {
       case 0x17: vm.cbmIEC->setHostLines(!(value & 2U), !(value & 1U)); vm.wakeCbmIECClock(); break;
       }
     }
+#endif
   }
-
+#ifndef EP128EMU_LIBRETRO_CORE
   void Ep128VM::cbmIECSlotCallback(void *userData)
   {
     Ep128VM& vm = *static_cast<Ep128VM *>(userData);
@@ -1337,7 +1361,7 @@ namespace Ep128 {
     default: return 0x3E; // Enter
     }
   }
-
+#endif
   // Native EPFileIO extension commands. Values below are guest keyboard codes;
   // the high bit selects left Shift, so Shift+0 enters the underscore.
   uint8_t Ep128VM::defaultDeviceCommandKey() const
@@ -1371,6 +1395,7 @@ namespace Ep128 {
     // BASIC prompt remains a user contract; this does not detect line content.
     if (!defaultDeviceCommandCheckEditor)
       return true;
+#ifndef EP128EMU_LIBRETRO_CORE
     const CbmReadPhysical read(*this);
     const uint16_t sp = getZ80Registers().SP.W;
     const uint8_t depth = read(0x3FFF79U);
@@ -1380,12 +1405,14 @@ namespace Ep128 {
            sp >= 0xB000U && sp <= 0xB1FDU &&
            depth >= 0x81U && depth <= 0x83U &&
            Ep128EmuCbmQuickLoad::word(read,0x3FF1FDU) == 0xC948U;
+#endif
   }
 
   void Ep128VM::requestDefaultDeviceCommand(bool isFILE)
   {
     if (!fileIOEnabled)
       throw Ep128Emu::Exception("Enable Enterprise FILE I/O first");
+#ifndef EP128EMU_LIBRETRO_CORE
     if (defaultDeviceCommandKind || cbmNativeSelectUnit ||
         cbmQuickLoadState == Ep128EmuCbmQuickLoad::Running ||
         isPlayingDemo || isRecordingDemo || getIsDemoRecordingPending() ||
@@ -1398,10 +1425,16 @@ namespace Ep128 {
     const CbmReadPhysical read(*this);
     const bool checkEditor = memory.isSegmentROM(0) &&
                              Ep128EmuCbmQuickLoad::knownKernel(read);
+#else
+    const bool checkEditor = false;
+#endif
+
+#ifndef EP128EMU_LIBRETRO_CORE
     if (checkEditor &&
         (!memory.isSegmentRAM(0xFFU) ||
          Ep128EmuCbmQuickLoad::word(read,0x3FFFF8U) != 0x0104U))
       throw Ep128Emu::Exception("Return to an empty BASIC prompt first");
+#endif
     defaultDeviceCommandKind = uint8_t(isFILE ? 2 : 1);
     defaultDeviceCommandIndex = 0U;
     defaultDeviceCommandDown = false;
@@ -1489,7 +1522,7 @@ namespace Ep128 {
       setDefaultDeviceCommandKey(true);
     }
   }
-
+#ifndef EP128EMU_LIBRETRO_CORE
   void Ep128VM::startCbmNativeSelect(unsigned unit)
   {
     if(unit<8 || unit>11 || !getCbmMFTDriveEnabled(unit) ||
@@ -1616,6 +1649,7 @@ namespace Ep128 {
     ++rewindHostIOEpoch;
     return true;
   }
+#endif
   void Ep128VM::setBasicHostCommandsEnabled(bool enabled)
   {
     basicHostCommandsEnabled = enabled;
@@ -1698,7 +1732,7 @@ namespace Ep128 {
     else if (std::strcmp(text, "EP128EMU MAXSPEED-OFF") == 0)
       cancelBasicHostSpeed();
   }
-
+#ifndef EP128EMU_LIBRETRO_CORE
   void Ep128VM::cbmQuickLoadOpcode(void *user, uint16_t addr)
   {
     static_cast<Ep128VM *>(user)->observeCbmQuickLoadOpcode(addr);
@@ -2048,7 +2082,7 @@ namespace Ep128 {
     cbmPrinterOutputQueue.clear();
     cbmPrinterDrainPending.store(false,std::memory_order_release);
   }
-
+#endif
   void Ep128VM::setPrinterCaptureEnabled(bool enabled)
   {
     printerDeviceConnected = true; // GUI opted into virtual printer
@@ -2540,11 +2574,13 @@ namespace Ep128 {
                                       uint16_t addr, uint8_t value)
   {
     Ep128VM&  vm = *(reinterpret_cast<Ep128VM *>(userData));
+#ifndef EP128EMU_LIBRETRO_CORE
     if (vm.cbmIEC) {
       vm.prvB7PortState = value;
       vm.davePortWriteCallback(userData, addr, value);
       return;
     }
+#endif
     if ((value ^ vm.prvB7PortState) & 0x02) {
       if (!vm.mouseTimer) {
         if (EP128EMU_UNLIKELY(!vm.mouseEmulationEnabled)) {
@@ -3158,7 +3194,9 @@ namespace Ep128 {
       printerOutputQueue(),
       printerOverflowCount(0U),
       cbmPrinterDrainPending(false),
+#ifndef EP128EMU_LIBRETRO_CORE
       cbmIEC(),
+#endif
       cbmQuickLoadFile((std::FILE *) 0, &std::fclose),
       soundOutputSignal(0U),
       externalDACOutput(0U),
@@ -3332,6 +3370,7 @@ namespace Ep128 {
   Ep128VM::~Ep128VM()
   {
     saveCMOSBattery();
+#ifndef EP128EMU_LIBRETRO_CORE
     // Forced teardown cannot cancel process shutdown. Final drive
     // writeback failure is logged by the nonthrowing drive destructor.
     try { disableCbmMFT(); }
@@ -3339,6 +3378,7 @@ namespace Ep128 {
       setCbmIECClock(false);
       cbmIEC.reset();
     }
+#endif
     if (videoCapture) {
       delete videoCapture;
       videoCapture = (Ep128Emu::VideoCapture *) 0;
@@ -3362,8 +3402,10 @@ namespace Ep128 {
 
   void Ep128VM::run(size_t microseconds)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC && cbmIEC->diskWritebackFailed())
       throw Ep128Emu::Exception("CBM-MFT: D64 write/sync failed; restore access and retry");
+#endif
     serviceDemoSeries();
     if (isRecordingDemo || isPlayingDemo || demoRecordPendingFile ||
         seriesRecording || seriesPlayback || rewindRestoreMode ||
@@ -3466,6 +3508,7 @@ namespace Ep128 {
       if (demoPartEnded) break;
       nick.runOneSlot();
     } while (EP128EMU_EXPECT(--nickCyclesRemainingH > 0));
+#ifndef EP128EMU_LIBRETRO_CORE
     // Retire only at a safe slice boundary, never within traversal
     // of the callback chain. Port events rearm before the next slot.
     if (cbmIECClockRegistered && cbmIEC && !cbmIEC->needsClock())
@@ -3477,6 +3520,7 @@ namespace Ep128 {
       advanceCbmQuickLoad(microseconds);
     if (cbmNativeSelectUnit)
       advanceCbmNativeSelect(microseconds);
+#endif
     if (defaultDeviceCommandKind)
       advanceDefaultDeviceCommand(microseconds);
     serviceDemoSeries();
@@ -3488,6 +3532,7 @@ namespace Ep128 {
     for (int n = 0; n < 4; ++n)
       if (!syncFloppyDisk(n))
         throw Ep128Emu::Exception("FDD: write/sync failed; reset cancelled; retry");
+#ifndef EP128EMU_LIBRETRO_CORE
     syncCbmMFTDisk();
     cancelCbmMFTQuickLoad();
     // EXOS discards RAM extensions on cold boot. Release the live IEC
@@ -3497,6 +3542,7 @@ namespace Ep128 {
       disableCbmMFT();
       ++cbmColdResetEpoch;
     }
+#endif
     stopDemoPlayback();         // TODO: should be recorded as an event ?
     stopDemoRecording(false);
     // EXOS loses its live FILE: channel table across CPU reset. Do not keep
@@ -3517,6 +3563,7 @@ namespace Ep128 {
     for (uint16_t i = 0x00A0; i <= 0x00BF; i++)
       ioPorts.writeDebug(i, 0x00);
     dave.reset(isColdReset);
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC) {
       cbmIEC->setReset(true);
       cbmIEC->setReset(false);
@@ -3525,6 +3572,7 @@ namespace Ep128 {
       wakeCbmIECClock();
       ++rewindHostIOEpoch;
     }
+#endif
     setMemoryWaitTiming();
     remoteControlState = 0x00;
     cancelPendingTapeRelayRelease();
@@ -3704,11 +3752,13 @@ namespace Ep128 {
     const bool waitingForRelease =
         defaultDeviceCommandKind && !defaultDeviceCommandStarted &&
         (!isPressed || modifier);
+#ifndef EP128EMU_LIBRETRO_CORE
     if (!waitingForRelease) {
       cancelHostKeyboardSequence();
       if (isPressed)
         cancelCbmMFTQuickLoad();
     }
+#endif
     if (!isPlayingDemo)
       dave.setKeyboardState(keyCode, int(isPressed));
     if (isRecordingDemo) {
@@ -3727,7 +3777,9 @@ namespace Ep128 {
   void Ep128VM::setMouseState(int8_t dX, int8_t dY,
                               uint8_t buttonState, uint8_t mouseWheelEvents)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC) return;
+#endif
     if (EP128EMU_UNLIKELY(isRecordingDemo | isPlayingDemo)) {
       if (isPlayingDemo)
         return;
@@ -3768,10 +3820,12 @@ namespace Ep128 {
     vmStatus_.issue7ClockValue = getIssue7ClockValue();
     vmStatus_.turboExdosEnabled = getTurboExdosEnabled();
     vmStatus_.cbmDriveLEDState = 0U;
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       for (unsigned unit=8;unit<=11;++unit)
         if (cbmIEC->driveEnabled(unit))
           vmStatus_.cbmDriveLEDState |= uint8_t((2U | (cbmIEC->ledState(unit)&1U)) << (2*(unit-8)));
+#endif
     vmStatus_.cbmColdResetEpoch = cbmColdResetEpoch;
     vmStatus_.cbmQuickLoadGeneration = cbmQuickLoadGeneration;
     vmStatus_.cbmQuickLoadState = cbmQuickLoadState;
@@ -4061,7 +4115,9 @@ namespace Ep128 {
 
   void Ep128VM::setTapeFileName(const std::string& fileName)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmQuickLoadUsingTape) cancelCbmMFTQuickLoad();
+#endif
     ++rewindHostIOEpoch;  // new host tape/cursor invalidates past and future
     Ep128Emu::VirtualMachine::setTapeFileName(fileName, 1, true);
     tapeQuietRelaySound.clear();
@@ -4107,7 +4163,9 @@ namespace Ep128 {
 
   void Ep128VM::tapePlay()
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmQuickLoadUsingTape) cancelCbmMFTQuickLoad();
+#endif
     ++rewindHostIOEpoch;
     const bool wasStopped = (getTapeButtonState()==0);
     Ep128Emu::VirtualMachine::tapePlay();
@@ -4122,7 +4180,9 @@ namespace Ep128 {
 
   void Ep128VM::tapeRecord()
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmQuickLoadUsingTape) cancelCbmMFTQuickLoad();
+#endif
     ++rewindHostIOEpoch;
     const bool wasStopped = (getTapeButtonState()==0);
     Ep128Emu::VirtualMachine::tapeRecord();
@@ -4140,14 +4200,18 @@ namespace Ep128 {
 
   void Ep128VM::tapeStop()
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmQuickLoadUsingTape) cancelCbmMFTQuickLoad();
+#endif
     ++rewindHostIOEpoch;
     Ep128Emu::VirtualMachine::tapeStop();
   }
 
   void Ep128VM::tapeSeek(double t)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmQuickLoadUsingTape) cancelCbmMFTQuickLoad();
+#endif
     ++rewindHostIOEpoch;
     Ep128Emu::VirtualMachine::tapeSeek(t);
   }

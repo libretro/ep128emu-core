@@ -64,8 +64,10 @@ namespace Ep128 {
   {
     if (defaultDeviceCommandKind)
       throw Ep128Emu::Exception("Finish the native keyboard command before saving a snapshot");
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+#endif
 #ifndef ENABLE_A02_2DFX
     (void) includeDevice;
 #else
@@ -149,8 +151,10 @@ namespace Ep128 {
 
   void Ep128VM::saveMachineConfiguration(Ep128Emu::File& f)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+#endif
     Ep128Emu::File::Buffer  buf;
     buf.setPosition(0);
     buf.writeUInt32(0x01000002);        // version number
@@ -167,8 +171,10 @@ namespace Ep128 {
 
   void Ep128VM::recordDemo(Ep128Emu::File& f)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+#endif
     cancelBasicHostSpeed();
     cancelHostKeyboardSequence();
 #ifdef ENABLE_A02_2DFX
@@ -191,8 +197,10 @@ namespace Ep128 {
 
   void Ep128VM::startDemoRecording(Ep128Emu::File& f)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+#endif
     cancelBasicHostSpeed();
     cancelHostKeyboardSequence();
 #ifdef ENABLE_A02_2DFX
@@ -280,7 +288,9 @@ namespace Ep128 {
 
   bool Ep128VM::getRewindDiskState(RewindDiskState& out) const
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC) return false;
+#endif
     // P3 host-only integration: all four drives and WD177x must be idle.
     // No partial checkpoint is ever returned after an unsafe transfer.
     RewindDiskState tmp;
@@ -299,7 +309,9 @@ namespace Ep128 {
 
   bool Ep128VM::canRestoreRewindDiskState(const RewindDiskState& s) const
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC) return false;
+#endif
     if (getRewindHostIOEpoch() != s.hostIOEpoch)
       return false;
     for (int i = 0; i < 4; ++i) {
@@ -370,7 +382,9 @@ namespace Ep128 {
 #ifdef ENABLE_MIDI_PORT
     if (getIsMIDIDeviceActive()) return false;
 #endif
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC) return false;
+#endif
     // Only regular Enterprise IMG files with quiescent WD177x and a
     // completed-frame host-video checkpoint are eligible. Never replay
     // a disk operation to reconstruct the video while browsing history.
@@ -426,8 +440,10 @@ namespace Ep128 {
 
   void Ep128VM::setRewindRenderMode(bool enabled)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (enabled && cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before rewind");
+#endif
     if (enabled) { cancelHostKeyboardSequence(); cancelBasicHostSpeed(); }
     rewindRenderMode = enabled;
     if (enabled) tapeQuietRelaySound.clear();
@@ -549,7 +565,9 @@ namespace Ep128 {
     state.valid = false;
     state.deviceState.reset();
     state.memoryState.reset();
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC) return false;
+#endif
     state.memoryState = memory.captureRewindState();
 #ifdef ENABLE_A02_2DFX
     state.deviceState = a02Device.captureRewind();
@@ -620,7 +638,11 @@ namespace Ep128 {
   bool Ep128VM::canRestoreRewindRuntimeState(
       const Ep128Emu::VirtualMachine::RewindRuntimeState& state) const
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC || !state.valid || !memory.canRestoreRewindState(state.memoryState))
+#else
+    if (!state.valid || !memory.canRestoreRewindState(state.memoryState))
+#endif
       return false;
 #ifdef ENABLE_A02_2DFX
     if (!a02Device.canRestoreRewind(state.deviceState))
@@ -720,8 +742,10 @@ namespace Ep128 {
 
   void Ep128VM::setRewindRestoreMode(bool enabled)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (enabled && cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before rewind");
+#endif
     if (enabled) { cancelHostKeyboardSequence(); cancelBasicHostSpeed(); }
     rewindRestoreMode = enabled;
     if (enabled) tapeQuietRelaySound.clear();
@@ -733,8 +757,10 @@ namespace Ep128 {
   void Ep128VM::loadState(Ep128Emu::File::Buffer& buf)
   {
     cancelBasicHostSpeed();
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+#endif
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();
@@ -932,8 +958,10 @@ namespace Ep128 {
 
   void Ep128VM::loadMachineConfiguration(Ep128Emu::File::Buffer& buf)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+#endif
     cancelHostKeyboardSequence();
     buf.setPosition(0);
     // check version number
@@ -978,8 +1006,10 @@ namespace Ep128 {
 
   void Ep128VM::loadDemo(Ep128Emu::File::Buffer& buf)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+#endif
     cancelBasicHostSpeed();
     cancelHostKeyboardSequence();
     buf.setPosition(0);
@@ -1048,8 +1078,10 @@ namespace Ep128 {
   void Ep128VM::recordDemoSeries(const std::string& path, bool replace,
                                  bool append)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+#endif
     cancelBasicHostSpeed();
     cancelHostKeyboardSequence();
     stopDemo();
@@ -1153,8 +1185,10 @@ namespace Ep128 {
 
   void Ep128VM::playDemoSeries(const std::string& path)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+#endif
     cancelBasicHostSpeed();
     const std::vector<Ep128Emu::DemoSeriesEntry> entries =
         Ep128Emu::DemoSeriesIndex::read(path);
@@ -1361,8 +1395,10 @@ namespace Ep128 {
 
   void Ep128VM::registerChunkTypes(Ep128Emu::File& f)
   {
+#ifndef EP128EMU_LIBRETRO_CORE
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+#endif
     std::shared_ptr<Ep128Emu::File::Buffer> part(new Ep128Emu::File::Buffer());
     if (f.getChunkData(Ep128Emu::File::EP128EMU_CHUNKTYPE_DEMO_PART, *part)) {
       if (part->getDataSize() != 9 || part->readUInt32() != 1 ||

@@ -38,7 +38,9 @@
 #ifdef ENABLE_MIDI_PORT
 #  include "midi_input.hpp"
 #endif
+#ifndef EP128EMU_LIBRETRO_CORE
 #include "cbmiec.hpp"
+#endif
 #ifdef ENABLE_A02_2DFX
 #  include "twodfx_device.hpp"
 #endif
@@ -201,11 +203,15 @@ namespace Ep128 {
     std::atomic<bool> cbmPrinterDrainPending;
     uint64_t cbmPrinterOverflowCount = 0;
     static bool cbmPrinterSink(void*,uint16_t);
+#ifndef EP128EMU_LIBRETRO_CORE
     std::unique_ptr<CbmIEC> cbmIEC;
+#endif
     bool cbmIECClockRegistered = false;
     void setCbmIECClock(bool enabled);
     void wakeCbmIECClock();
+#ifndef EP128EMU_LIBRETRO_CORE
     void activateCbmMFT(std::unique_ptr<CbmIEC> candidate, bool eoiCompatibility);
+#endif
     uint32_t cbmColdResetEpoch = 0U;
     std::unique_ptr<std::FILE, int(*)(std::FILE*)> cbmQuickLoadFile;
     uint8_t cbmQuickLoadState = 0U;
@@ -539,7 +545,9 @@ namespace Ep128 {
     };
     void enableCbmMFTConfigured(const CbmMFTDriveConfig* drives, bool eoiCompatibility, bool printer = false);
     void setCbmMFTPrinterEnabled(bool enabled);
+#ifndef EP128EMU_LIBRETRO_CORE
     bool getCbmMFTPrinterEnabled() const { return cbmIEC && cbmIEC->printerEnabled(); }
+#endif
     // Cross-thread notification only; queue bytes use their own short-lived mutex.
     bool hasCbmMFTPrinterPending() const { return cbmPrinterDrainPending.load(std::memory_order_acquire); }
     size_t getCbmMFTPrinterPending() const { std::lock_guard<std::mutex> g(cbmPrinterMutex); return cbmPrinterOutputQueue.size(); }
@@ -552,18 +560,22 @@ namespace Ep128 {
     void enableCbmMFTDrive(unsigned unit, const uint8_t *rom, size_t size,
                            const char *disk = 0, bool readOnly = true);
     void disableCbmMFTDrive(unsigned unit);
+#ifndef EP128EMU_LIBRETRO_CORE
     bool getCbmMFTDriveEnabled(unsigned unit) const { return cbmIEC && cbmIEC->driveEnabled(unit); }
     // Only use under VMThread lock or during a synchronous 1541 break.
     CbmIEC* getCbmIECForDebug() { return cbmIEC.get(); }
+#endif
     void disableCbmMFT();
     void mountCbmMFTDisk(const char *disk, unsigned unit = 8);
     // Explicit writable opt-in, after host validation and writer lock.
     void mountCbmMFTDiskWritable(const char *disk, unsigned unit = 8);
     void syncCbmMFTDisk();
+#ifndef EP128EMU_LIBRETRO_CORE
     bool getCbmMFTDiskReadOnly(unsigned unit = 8) const
     { return !cbmIEC || cbmIEC->diskReadOnly(unit); }
     void ejectCbmMFTDisk(unsigned unit = 8);
     bool getCbmMFTEnabled() const { return bool(cbmIEC); }
+#endif
     int getCbmMFTActiveDrive() const;
     void setCbmMFTActiveDrive(unsigned unit);
     // EXOS default, not the last-used CBM device: 0 = non-CBM default,
@@ -594,10 +606,12 @@ namespace Ep128 {
     }
     virtual void cancelBasicHostSpeed()
     { basicHostFastSpeed = false; issue7HostFastSpeed = false; }
+#ifndef EP128EMU_LIBRETRO_CORE
     bool getCbmMFTHaveDisk(unsigned unit = 8) const { return cbmIEC && cbmIEC->haveDisk(unit); }
     uint64_t getCbmMFTEOICorrections() const {
       return cbmIEC ? cbmIEC->eoiCorrections() : 0;
     }
+#endif
     void setCbmMFTEOICompatibility(bool enabled);
     // Host action, called while owning the VM thread; no guest RAM injection.
     uint32_t startCbmMFTQuickLoad(const char *bundledDriverPath);
@@ -609,7 +623,9 @@ namespace Ep128 {
     // Called with VM thread locked. Pending means keyboard delivery, not EXOS success.
     void requestDefaultDeviceCommand(bool isFILE);
     bool getDefaultDeviceCommandPending() const { return defaultDeviceCommandKind != 0U; }
+#ifndef EP128EMU_LIBRETRO_CORE
     void cancelHostKeyboardSequence() override;
+#endif
     /*!
      * Reset emulated machine; if 'isColdReset' is true, RAM is cleared.
      */
