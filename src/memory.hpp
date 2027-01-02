@@ -22,6 +22,8 @@
 
 #include "ep128emu.hpp"
 #include "bplist.hpp"
+#include <memory>
+namespace Ep128Emu { struct RewindMemoryState; class RewindMemory; }
 #ifdef ENABLE_SDEXT
 #  include "sdext.hpp"
 #endif
@@ -38,11 +40,20 @@ namespace Ep128 {
     uint8_t **segmentBreakPointTable;
     size_t  *segmentBreakPointCntTable;
     bool    haveBreakPoints;
+    // Same opcode fast gate, with a separate non-debugger session owner.
+    bool    haveOpcodeHooks = false;
+    void (*opcodeObserver)(void *, uint16_t) = nullptr;
+    void *opcodeObserverData = nullptr;
     uint8_t breakPointPriorityThreshold;
     uint8_t *videoMemory;   // 64K for segments FC, FD, FE, and FF; always RAM
     uint8_t *dummyMemory;   // 2*16K dummy memory for invalid reads and writes
     uint8_t *pageAddressTableR[4];
     uint8_t *pageAddressTableW[4];
+    mutable Ep128Emu::RewindMemory *rewindMemory;
+    mutable bool rewindTracking;
+    mutable uint8_t rewindDirty[256 * 64];
+    uint8_t rewindDirtySink[64];
+    uint8_t *rewindDirtyMap[4];
 #ifdef ENABLE_SDEXT
     SDExt   *sdext;
 #endif
@@ -60,6 +71,12 @@ namespace Ep128 {
     void clearBreakPoints(uint8_t segment);
     void clearBreakPoints();
     void clearAllBreakPoints();
+    void setOpcodeObserver(void (*fn)(void *, uint16_t), void *data)
+    {
+      opcodeObserver = fn;
+      opcodeObserverData = fn ? data : nullptr;
+      haveOpcodeHooks = haveBreakPoints || fn != nullptr;
+    }
     void setBreakPointPriorityThreshold(int n);
     int getBreakPointPriorityThreshold();
     void loadSegment(uint8_t segment, bool isROM,
@@ -85,6 +102,11 @@ namespace Ep128 {
     void saveState(Ep128Emu::File&);
     void loadState(Ep128Emu::File::Buffer&);
     void registerChunkType(Ep128Emu::File&);
+    std::shared_ptr<const Ep128Emu::RewindMemoryState> captureRewindState() const;
+    bool canRestoreRewindState(const std::shared_ptr<const Ep128Emu::RewindMemoryState>&) const;
+    void restoreRewindState(const std::shared_ptr<const Ep128Emu::RewindMemoryState>&);
+    void releaseRewindState();
+    size_t getRewindMemoryUsage() const;
 #ifdef ENABLE_SDEXT
     void setSDExtPtr(SDExt *p)
     {
@@ -118,7 +140,7 @@ namespace Ep128 {
     if (EP128EMU_UNLIKELY(sdext->isSDExtSegment(pageTable[page])))
       value = sdext->readCartP3(addr);
 #endif
-    if (haveBreakPoints)
+    if (haveOpcodeHooks)
       checkExecuteBreakPoint(addr, page, value);
     return value;
   }
@@ -160,6 +182,7 @@ namespace Ep128 {
     }
 #endif
     pageAddressTableW[page][addr] = value;
+    if (rewindTracking) rewindDirtyMap[page][(addr & 0x3FFF) >> 8] = 1;
   }
 
   inline void Memory::writeRaw(uint32_t addr, uint8_t value)
@@ -171,8 +194,10 @@ namespace Ep128 {
     }
 #endif
     uint8_t segment = uint8_t(addr >> 14);
-    if (!segmentROMTable[segment])
+    if (!segmentROMTable[segment]) {
       segmentTable[segment][addr & 0x3FFF] = value;
+      if (rewindTracking) rewindDirty[(unsigned(segment) << 6) | ((addr & 0x3FFF) >> 8)] = 1;
+    }
   }
 
   inline void Memory::writeROM(uint32_t addr, uint8_t value)
@@ -184,8 +209,10 @@ namespace Ep128 {
     }
 #endif
     uint8_t segment = uint8_t(addr >> 14);
-    if (segmentTable[segment])
+    if (segmentTable[segment]) {
       segmentTable[segment][addr & 0x3FFF] = value;
+      if (rewindTracking) rewindDirty[(unsigned(segment) << 6) | ((addr & 0x3FFF) >> 8)] = 1;
+    }
   }
 
   inline uint8_t Memory::getPage(uint8_t page) const

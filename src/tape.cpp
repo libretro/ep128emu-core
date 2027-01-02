@@ -789,7 +789,8 @@ namespace Ep128Emu {
 
   // --------------------------------------------------------------------------
 
-  Tape_EPTE::Tape_EPTE(const char *fileName, int bitsPerSample)
+  Tape_EPTE::Tape_EPTE(const char *fileName, int bitsPerSample,
+                       bool enterpriseTiming)
     : Tape(bitsPerSample),
       f((std::FILE *) 0),
       bytesRemaining(0),
@@ -800,97 +801,177 @@ namespace Ep128Emu {
       samplesRemaining(0),
       leaderSampleCnt(0),
       chunkBytesRemaining(0),
-      chunkCnt(0)
+      chunkCnt(0),
+      chunkArray(),
+      tapirPhase(Legacy)
   {
     if (fileName == (char *) 0 || fileName[0] == '\0')
       throw Exception("invalid tape file name");
     f = fileOpen(fileName, "rb");
     if (!f)
       throw Exception("error opening tape file");
-    bool    isEPTEFile = false;
-    bool    isTAPirFile = false;
-    size_t fileSize;
-    if (std::fseek(f, 0L, SEEK_END) >= 0) {
-      fileSize = std::ftell(f);
-      if (fileSize >= EPTEHEADERLEN) {
-        std::fseek(f, 128L, SEEK_SET);
-        for (int i = 0; i < 32; i++) {
-          if (std::fgetc(f) != int(epteFileMagic[i]))
-            break;
-          if (i == 31)
-            isEPTEFile = true;
-        }
-        if(!isEPTEFile) {
-          std::fseek(f, EPTEHEADERLEN, SEEK_SET);
-          for (int i = 0; i < 3; i++) {
-            if (std::fgetc(f) != int(TAPirFileMagic[i]))
-              break;
-            if (i == 1)
-              isTAPirFile = true;
-          }
-        }
-      }
-    }
-    if (!isEPTEFile && !isTAPirFile) {
-      std::fclose(f);
-      //printf("EPTE/TAPir file not detected!\n");
-      throw Exception("invalid tape file header");
-    }
-    // Read headers (pointers to chunks)
-    uint32_t tmpChunkArray[128];
-    for (int i = 0; i < 128; i++) {
-      std::fseek(f, 4L*i, SEEK_SET);
-      uint32_t currChunkPointer;
-      currChunkPointer = uint32_t(std::fgetc(f) & 0xFF);
-      currChunkPointer |= (uint32_t(std::fgetc(f) & 0xFF) << 8);
-      currChunkPointer |= (uint32_t(std::fgetc(f) & 0xFF) << 16);
-      currChunkPointer |= (uint32_t(std::fgetc(f) & 0xFF) << 24);
-      // EPTE header: all chunks have pointers, final array can be filled.
-      if(isEPTEFile) {
-        chunkArray[i] = currChunkPointer;
-      }
-      else {
-        tmpChunkArray[i] = currChunkPointer;
-      }
-      //printf("Detected chunk: %d %08x\n",i,currChunkPointer);
-    }
-    bool firstZero = true;
-    for (int i = 0, j = 0; isTAPirFile && i < 127; i++) {
-      if (tmpChunkArray[i] == 0) {
-        if(!firstZero) {
+    try {
+      if (std::fseek(f, 0L, SEEK_END) < 0)
+        throw Exception("invalid tape file header");
+      const long n = std::ftell(f);
+      if (n < 512L || uint64_t(n - 512L) > 0xFFFFFFFFULL)
+        throw Exception("invalid tape file header");
+      const size_t fileSize = size_t(n);
+      uint8_t header[512];
+      if (std::fseek(f, 0L, SEEK_SET) < 0 ||
+          std::fread(header, 1U, sizeof(header), f) != sizeof(header))
+        throw Exception("invalid tape file header");
+      bool isEPTE = true;
+      for (size_t i = 0; i < 32U; i++) {
+        if (header[128U + i] != uint8_t(epteFileMagic[i])) {
+          isEPTE = false;
           break;
         }
-        else {
-          firstZero = false;
-        }
       }
-      // extend TAPir chunk list (file only contains pointers to header and first data chunks)
-      uint32_t startOffset = tmpChunkArray[i] + EPTEHEADERLEN;
-      uint32_t endOffset = tmpChunkArray[i+1] == 0 ? fileSize : tmpChunkArray[i+1] + EPTEHEADERLEN;
-      //printf("Analyzing chunk: %08x %08x\n",startOffset,endOffset);
-      for(uint32_t k = startOffset; k<endOffset; ) {
-        std::fseek(f, k, SEEK_SET);
-        // check for chunk header 00 6A
-        if (std::fgetc(f) != 0x0 || (std::fgetc(f) & 0xFF) != 0x6A ) {
-          throw Exception("invalid tape chunk header");
+      const bool isTAPir = (!isEPTE && n >= 515L &&
+                            std::fseek(f, 512L, SEEK_SET) == 0 &&
+                            std::fgetc(f) == 0x00 &&
+                            std::fgetc(f) == 0x6A);
+      if (!isEPTE && !isTAPir)
+        throw Exception("invalid tape file header");
+      for (size_t i = 0; i < 128U; i++) {
+        const size_t b = i * 4U;
+        chunkArray[i] = uint32_t(header[b]) |
+                        (uint32_t(header[b + 1U]) << 8) |
+                        (uint32_t(header[b + 2U]) << 16) |
+                        (uint32_t(header[b + 3U]) << 24);
+      }
+      if (isTAPir) {
+        if (enterpriseTiming)
+          tapirPhase = Gap;
+        indexTAPir(fileSize);
+      }
+      this->seek(0.0);
+    }
+    catch (...) {
+      std::fclose(f);
+      f = (std::FILE *) 0;
+      throw;
+    }
+  }
+
+  // Match tapeutil/tapeio.cpp at 24 kHz. A TAPir file stores the bytes
+  // starting at 00 6A, but no timing information.
+  namespace {
+    const unsigned int pilotPeriod = 10, syncPeriod = 16;
+    const unsigned int headCycles = 6000, dataCycles = 4800, tailCycles = 150;
+    const unsigned int gapSamples = 6000, fileGapSamples = 24000;
+
+    unsigned int tapirByteSamples(unsigned int b)
+    {
+      // A zero bit lasts 12 samples, a one bit 8.
+      b -= (b >> 1) & 0x55U;
+      b = (b & 0x33U) + ((b >> 2) & 0x33U);
+      return 96U - 4U * ((b + (b >> 4)) & 15U);
+    }
+  }
+
+  void Tape_EPTE::indexTAPir(size_t fileSize)
+  {
+    // The 128 offsets identify groups, not individual chunks. Scan once,
+    // retaining only chunk sizes and types. Playback reads sequentially.
+    if (chunkArray[0] != 0 || std::fseek(f, 512L, SEEK_SET) != 0)
+      throw Exception("invalid TAPir group offsets");
+    size_t pos = 512U;
+    uint64_t samples = fileGapSamples;
+    for (size_t i = 0; i < 128U && pos < fileSize; i++) {
+      const size_t end = (i == 127U || !chunkArray[i + 1]
+                          ? fileSize : size_t(chunkArray[i + 1]) + 512U);
+      if (end <= pos || end > fileSize)
+        throw Exception("invalid TAPir group offsets");
+      while (pos < end) {
+        const size_t start = pos;
+        unsigned char buf[258];
+        if (end - pos < 3 || std::fread(buf, 1, 3, f) != 3 ||
+            buf[0] != 0 || buf[1] != 0x6A)
+          throw Exception("invalid TAPir chunk header");
+        const bool header = buf[2] == 0xFF;
+        const unsigned int blocks = header ? 1U : buf[2];
+        if (header && !tapirChunks.empty())
+          samples += fileGapSamples;
+        samples += 2U * gapSamples + syncPeriod +
+                   ((header ? headCycles : dataCycles) + tailCycles) * pilotPeriod;
+        samples += tapirByteSamples(0) + tapirByteSamples(0x6A) +
+                   tapirByteSamples(buf[2]);
+        pos += 3;
+        for (unsigned int k = 0; k < blocks; k++) {
+          const int len = std::fgetc(f);
+          if (len == EOF)
+            throw Exception("truncated TAPir data block");
+          const size_t n = size_t(len ? len : 256) + 2U;
+          if (end - pos < n + 1 || std::fread(buf, 1, n, f) != n)
+            throw Exception("truncated TAPir data block");
+          samples += tapirByteSamples(unsigned(len));
+          for (size_t j = 0; j < n; j++)
+            samples += tapirByteSamples(buf[j]);
+          pos += n + 1;
         }
-        // header OK, store chunk
-        chunkArray[j] = k-0x200;
-        //printf("Stored extra chunk %03d %08x - %03d %08x\n",i,tmpChunkArray[i],j,chunkArray[j]);
-        j++;
-        uint8_t blockCount = uint8_t(std::fgetc(f) & 0xFF);
-        k += 3;
-        for(int l = 0; l < blockCount; l++) {
-          unsigned byteCount = uint8_t(std::fgetc(f) & 0xFF);
-          if (byteCount == 0) byteCount = 256;
-          k += 1 + byteCount + 2;
-          std::fseek(f, k, SEEK_SET);
-          //printf("Data block %d bytecount %d endpos %x \n",l,byteCount,k);
-          if (blockCount == 0xFF) break;
-        }
+        // Tape positions are exposed as 32-bit sample counts.
+        if (samples > 0xFFFFFFFFULL)
+          throw Exception("TAPir tape too long");
+        TAPirChunk chunk = { uint32_t(pos - start), header };
+        tapirChunks.push_back(chunk);
       }
     }
-    this->seek(0.0);
+    tapeLength = size_t(samples);
+  }
+
+  void Tape_EPTE::nextTAPirPulse()
+  {
+    if (outputState) {
+      outputState = 0;
+      samplesRemaining = halfPeriodSamples;
+      return;
+    }
+    switch (tapirPhase) {
+    case Legacy:
+      return;   // handled by the original EPTE player
+    case Gap:
+      samplesRemaining = (chunkCnt ? 2U : 1U) * gapSamples;
+      if (chunkCnt == tapirChunks.size()) {
+        samplesRemaining = gapSamples + fileGapSamples;
+        return;
+      }
+      if (chunkCnt && tapirChunks[chunkCnt].header)
+        samplesRemaining += fileGapSamples;
+      leaderSampleCnt = tapirChunks[chunkCnt].header ? headCycles : dataCycles;
+      chunkBytesRemaining = tapirChunks[chunkCnt++].size;
+      tapirPhase = Leader;
+      return;
+    case Leader:
+    case Trailer:
+      halfPeriodSamples = pilotPeriod / 2;
+      if (!--leaderSampleCnt)
+        tapirPhase = (tapirPhase == Leader ? Sync : Gap);
+      break;
+    case Sync:
+      halfPeriodSamples = syncPeriod / 2;
+      tapirPhase = Data;
+      break;
+    case Data:
+      if (!bitsRemaining) {
+        int b = std::fgetc(f);
+        if (b == EOF)
+          throw Exception("truncated TAPir data block");
+        shiftReg = uint8_t(b);
+        bitsRemaining = 8;
+        --chunkBytesRemaining;
+      }
+      halfPeriodSamples = (shiftReg & 1) ? 4 : 6;
+      shiftReg >>= 1;
+      if (!--bitsRemaining && !chunkBytesRemaining) {
+        leaderSampleCnt = tailCycles;
+        tapirPhase = Trailer;
+      }
+      break;
+    }
+    outputState = 1 << (requestedBitsPerSample - 1);
+    samplesRemaining = halfPeriodSamples;
   }
 
   Tape_EPTE::~Tape_EPTE()
@@ -903,6 +984,13 @@ namespace Ep128Emu {
   {
     if (endOfTape) {
       outputState = 0;
+      return;
+    }
+    if (tapirPhase != Legacy) {
+      if (!samplesRemaining)
+        nextTAPirPulse();
+      --samplesRemaining;
+      endOfTape = (++tapePosition == tapeLength);
       return;
     }
     if (!samplesRemaining) {
@@ -956,12 +1044,15 @@ namespace Ep128Emu {
         // next chunk
         size_t  startPos = 0;
         size_t  endPos = 0;
-        if (chunkCnt < 128) {
-          startPos = chunkArray[chunkCnt];
-          if (++chunkCnt < 128) {
-            endPos = chunkArray[chunkCnt];
-          }
-          std::fseek(f, long(startPos + 512), SEEK_SET);
+        if (chunkCnt < tapirChunks.size()) {
+          // Other machines keep their existing five-second pilot.
+          endPos = tapirChunks[chunkCnt++].size;
+        }
+        else if (chunkCnt < 128U) {
+          startPos = size_t(chunkArray[chunkCnt]);
+          if (++chunkCnt < 128U)
+            endPos = size_t(chunkArray[chunkCnt]);
+          std::fseek(f, long(startPos + 512U), SEEK_SET);
         }
         if (endPos > startPos)
           chunkBytesRemaining = endPos - startPos;
@@ -989,7 +1080,6 @@ namespace Ep128Emu {
   void Tape_EPTE::seek(double t)
   {
     if (t <= 0.0) {
-      tapeLength = 0;
       tapePosition = 0;
       outputState = 0;
       bytesRemaining = 0;
@@ -1001,6 +1091,13 @@ namespace Ep128Emu {
       leaderSampleCnt = 0;
       chunkBytesRemaining = 0;
       chunkCnt = 0;
+      if (tapirPhase != Legacy) {
+        tapirPhase = Gap;
+        if (std::fseek(f, 512L, SEEK_SET) != 0)
+          throw Exception("cannot rewind TAPir tape");
+        return;
+      }
+      tapeLength = 0;
       if (std::fseek(f, 0L, SEEK_END) >= 0) {
         long    n = std::ftell(f);
         if (n > 512L) {
@@ -2199,7 +2296,7 @@ namespace Ep128Emu {
   // --------------------------------------------------------------------------
 
   Tape *openTapeFile(const char *fileName, int mode,
-                     long sampleRate_, int bitsPerSample)
+                     long sampleRate_, int bitsPerSample, bool enterpriseTiming)
   {
     Tape    *t = (Tape *) 0;
     if (mode != 3) {
@@ -2208,7 +2305,7 @@ namespace Ep128Emu {
       }
       catch (...) {
         try {
-          t = new Tape_EPTE(fileName, bitsPerSample);
+          t = new Tape_EPTE(fileName, bitsPerSample, enterpriseTiming);
         }
         catch (...) {
           try {

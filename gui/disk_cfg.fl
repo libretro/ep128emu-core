@@ -1,0 +1,1288 @@
+# data file for the Fltk User Interface Designer (fluid)
+version 1.0110 
+do_not_include_H_from_C 
+header_name {.hpp} 
+code_name {.cpp}
+decl {\#include "gui.hpp"} {selected
+} 
+
+decl {\#include "ep128vm.hpp"} {} 
+
+decl {\#include "tvc64vm.hpp"} {}
+decl {\#include "zx128vm.hpp"} {}
+
+decl {\#include <typeinfo>} {}
+decl {\#include "c09_disk_media.hpp"} {}
+decl {\#include "disk_geometry_preview.hpp"} {}
+decl {\#include <cstdio>} {}
+
+class Ep128EmuGUI_DiskConfigWindow {open
+} {
+  decl {Ep128EmuGUI& gui;} {}
+  Function {Ep128EmuGUI_DiskConfigWindow(Ep128EmuGUI& gui_) : gui(gui_)} {open
+  } {
+    Fl_Window window {
+      label {Disk configuration}
+      callback {{
+  try {
+    if (diskConfigTabs->value() == cbmDiskGroup) gui.syncCbmMftMedia();
+    gui.applyEmulatorConfiguration();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+  updateWindow();
+  window->hide();
+}} open
+      xywh {88 224 700 450} type Double color 48 visible
+    } {
+      Fl_Tabs diskConfigTabs {open
+        xywh {10 10 680 395}
+      } {
+        Fl_Group {} {
+          label Floppy open
+          xywh {10 35 680 370} box THIN_UP_BOX
+        } {
+          Fl_Group {} {open
+            tooltip {Geometry -1 means automatic only when a valid FAT header supplies it, when one missing field can be derived, or when a conventional 80 tracks x 2 sides x 9 sectors image exactly matches the selected sector size. Otherwise specify geometry.} xywh {20 45 660 80} box THIN_UP_BOX
+          } {
+            Fl_Button floppyADeviceButton {
+              label {A:}
+              callback {{
+  try {
+\#ifdef WIN32
+    gui.config["floppy.a.imageFile"] = "\\\\\\\\.\\\\A:";
+\#else
+    gui.config["floppy.a.imageFile"] = "/dev/fd0";
+\#endif
+    floppyAImageFileValuator->value(gui.config.floppy.a.imageFile.c_str());
+    updateMediaInfo();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              tooltip {Use real floppy disk in drive A} xywh {28 55 25 25} color 50 selection_color 51 labelfont 1
+            }
+            Fl_Input floppyAImageFileValuator {
+              callback {{
+  try {
+    gui.config["floppy.a.imageFile"] = o->value();
+    updateMediaInfo();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              tooltip {File names like /dev/fd0u720 (Linux) or \\\\.\\A: (Windows) can be used for direct access to actual floppy disks; leave the file name blank to have no disk emulated in this drive} xywh {55 55 310 25}
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Button floppyAInsertButton {
+              label {@fileopen}
+              callback {{
+  try {
+    std::string tmp;
+    if (gui.browseDiskImage(tmp, gui.legacyFloppyFolderGroup(), 0U,
+                       "Disk image files\\t*",
+                                              "Select disk image file")) {
+      gui.config["floppy.a.imageFile"] = tmp;
+      gui.rememberDiskImage(tmp);
+      floppyAImageFileValuator->value(tmp.c_str());
+      updateMediaInfo();
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {375 55 25 25} color 50 selection_color 51 labelcolor 3
+            }
+            Fl_Box {} {
+              label {Image file}
+              xywh {410 55 90 25} align 20
+            }
+            Fl_Button floppyAEjectButton {
+              label Eject
+              callback {{
+  gui.menuCallback_Options_FloppyRmA((Fl_Widget*)0,&gui);
+  updateWindow();
+}}
+              tooltip {Eject the disk using the existing Disk > Remove drive command.} xywh {535 55 63 25} color 50
+            }
+            Fl_Button floppyAProtectButton {
+              label Protect
+              tooltip {The legacy EP/TVC/CPC floppy controller does not expose a safe live write-protect toggle through the existing GUI API. This button is intentionally unavailable; read-only media remain protected.} xywh {605 55 75 25} deactivate
+            }
+            Fl_Box floppyAMediaInfo {
+              tooltip {Detected image geometry (tracks/sides/sectors/bytes per sector).} xywh {505 92 175 23} labelsize 11 align 16
+            }
+            Fl_Value_Input floppyATracksValuator {
+              label Tracks
+              callback {{
+  gui.config.floppy.a.tracks = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyAChanged = true;
+  o->value(double(gui.config.floppy.a.tracks));
+}}
+              xywh {30 92 40 23} align 8 when 4 minimum -1 maximum 254 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Value_Input floppyASidesValuator {
+              label Sides
+              callback {{
+  gui.config.floppy.a.sides = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyAChanged = true;
+  o->value(double(gui.config.floppy.a.sides));
+}}
+              xywh {130 92 35 23} align 8 when 4 minimum -1 maximum 2 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Value_Input floppyASectorsPerTrackValuator {
+              label {Sectors per track}
+              callback {{
+  gui.config.floppy.a.sectorsPerTrack = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyAChanged = true;
+  o->value(double(gui.config.floppy.a.sectorsPerTrack));
+}}
+              xywh {215 92 40 23} align 8 when 4 minimum -1 maximum 240 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Choice floppyABytesPerSectorValuator {
+              label Bytes
+              callback {{
+  static const int sizes[] = {128, 256, 512, 1024};
+  if (o->value() >= 0 && o->value() <= 3) {
+    gui.config.floppy.a.bytesPerSector = sizes[o->value()];
+    gui.config.floppyAChanged = true;
+  }
+}}
+              tooltip {Sector size in bytes. Standard Enterprise/TVC disks use 512 bytes. Select another size only if required by the disk image.} xywh {390 92 76 23} down_box BORDER_BOX align 8
+              code0 {o->add("128|256|512|1024");}
+            } {}
+          }
+          Fl_Group {} {open
+            tooltip {Geometry -1 means automatic only when a valid FAT header supplies it, when one missing field can be derived, or when a conventional 80 tracks x 2 sides x 9 sectors image exactly matches the selected sector size. Otherwise specify geometry.} xywh {20 135 660 80} box THIN_UP_BOX
+          } {
+            Fl_Button floppyBDeviceButton {
+              label {B:}
+              callback {{
+  try {
+\#ifdef WIN32
+    gui.config["floppy.b.imageFile"] = "\\\\\\\\.\\\\B:";
+\#else
+    gui.config["floppy.b.imageFile"] = "/dev/fd1";
+\#endif
+    floppyBImageFileValuator->value(gui.config.floppy.b.imageFile.c_str());
+    updateMediaInfo();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              tooltip {Use real floppy disk in drive B} xywh {28 145 25 25} color 50 selection_color 51 labelfont 1
+            }
+            Fl_Input floppyBImageFileValuator {
+              callback {{
+  try {
+    gui.config["floppy.b.imageFile"] = o->value();
+    updateMediaInfo();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              tooltip {File names like /dev/fd0u720 (Linux) or \\\\.\\A: (Windows) can be used for direct access to actual floppy disks; leave the file name blank to have no disk emulated in this drive} xywh {55 145 310 25}
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Button floppyBInsertButton {
+              label {@fileopen}
+              callback {{
+  try {
+    std::string tmp;
+    if (gui.browseDiskImage(tmp, gui.legacyFloppyFolderGroup(), 1U,
+                       "Disk image files\\t*",
+                                              "Select disk image file")) {
+      gui.config["floppy.b.imageFile"] = tmp;
+      floppyBImageFileValuator->value(tmp.c_str());
+      updateMediaInfo();
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {375 145 25 25} color 50 selection_color 51 labelcolor 3
+            }
+            Fl_Box {} {
+              label {Image file}
+              xywh {410 145 90 25} align 20
+            }
+            Fl_Button floppyBEjectButton {
+              label Eject
+              callback {{
+  gui.menuCallback_Options_FloppyRmB((Fl_Widget*)0,&gui);
+  updateWindow();
+}}
+              tooltip {Eject the disk using the existing Disk > Remove drive command.} xywh {535 145 63 25} color 50
+            }
+            Fl_Button floppyBProtectButton {
+              label Protect
+              tooltip {The legacy EP/TVC/CPC floppy controller does not expose a safe live write-protect toggle through the existing GUI API. This button is intentionally unavailable; read-only media remain protected.} xywh {605 145 75 25} deactivate
+            }
+            Fl_Box floppyBMediaInfo {
+              tooltip {Detected image geometry (tracks/sides/sectors/bytes per sector).} xywh {505 182 175 23} labelsize 11 align 16
+            }
+            Fl_Value_Input floppyBTracksValuator {
+              label Tracks
+              callback {{
+  gui.config.floppy.b.tracks = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyBChanged = true;
+  o->value(double(gui.config.floppy.b.tracks));
+}}
+              xywh {30 182 40 23} align 8 when 4 minimum -1 maximum 254 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Value_Input floppyBSidesValuator {
+              label Sides
+              callback {{
+  gui.config.floppy.b.sides = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyBChanged = true;
+  o->value(double(gui.config.floppy.b.sides));
+}}
+              xywh {130 182 35 23} align 8 when 4 minimum -1 maximum 2 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Value_Input floppyBSectorsPerTrackValuator {
+              label {Sectors per track}
+              callback {{
+  gui.config.floppy.b.sectorsPerTrack = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyBChanged = true;
+  o->value(double(gui.config.floppy.b.sectorsPerTrack));
+}}
+              xywh {215 182 40 23} align 8 when 4 minimum -1 maximum 240 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Choice floppyBBytesPerSectorValuator {
+              label Bytes
+              callback {{
+  static const int sizes[] = {128, 256, 512, 1024};
+  if (o->value() >= 0 && o->value() <= 3) {
+    gui.config.floppy.b.bytesPerSector = sizes[o->value()];
+    gui.config.floppyBChanged = true;
+  }
+}}
+              tooltip {Sector size in bytes. Standard Enterprise/TVC disks use 512 bytes. Select another size only if required by the disk image.} xywh {390 182 76 23} down_box BORDER_BOX align 8
+              code0 {o->add("128|256|512|1024");}
+            } {}
+          }
+          Fl_Group {} {open
+            tooltip {Geometry -1 means automatic only when a valid FAT header supplies it, when one missing field can be derived, or when a conventional 80 tracks x 2 sides x 9 sectors image exactly matches the selected sector size. Otherwise specify geometry.} xywh {20 225 660 80} box THIN_UP_BOX
+          } {
+            Fl_Input floppyCImageFileValuator {
+              label {C: }
+              callback {{
+  try {
+    gui.config["floppy.c.imageFile"] = o->value();
+    updateMediaInfo();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              tooltip {File names like /dev/fd0u720 (Linux) or \\\\.\\A: (Windows) can be used for direct access to actual floppy disks; leave the file name blank to have no disk emulated in this drive} xywh {55 235 310 25} labelfont 1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Button floppyCInsertButton {
+              label {@fileopen}
+              callback {{
+  try {
+    std::string tmp;
+    if (gui.browseDiskImage(tmp, gui.legacyFloppyFolderGroup(), 2U,
+                       "Disk image files\\t*",
+                                              "Select disk image file")) {
+      gui.config["floppy.c.imageFile"] = tmp;
+      floppyCImageFileValuator->value(tmp.c_str());
+      updateMediaInfo();
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {375 235 25 25} color 50 selection_color 51 labelcolor 3
+            }
+            Fl_Box {} {
+              label {Image file}
+              xywh {410 235 90 25} align 20
+            }
+            Fl_Button floppyCEjectButton {
+              label Eject
+              callback {{
+  gui.menuCallback_Options_FloppyRmC((Fl_Widget*)0,&gui);
+  updateWindow();
+}}
+              tooltip {Eject the disk using the existing Disk > Remove drive command.} xywh {535 235 63 25} color 50
+            }
+            Fl_Button floppyCProtectButton {
+              label Protect
+              tooltip {The legacy EP/TVC/CPC floppy controller does not expose a safe live write-protect toggle through the existing GUI API. This button is intentionally unavailable; read-only media remain protected.} xywh {605 235 75 25} deactivate
+            }
+            Fl_Box floppyCMediaInfo {
+              tooltip {Detected image geometry (tracks/sides/sectors/bytes per sector).} xywh {505 272 175 23} labelsize 11 align 16
+            }
+            Fl_Value_Input floppyCTracksValuator {
+              label Tracks
+              callback {{
+  gui.config.floppy.c.tracks = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyCChanged = true;
+  o->value(double(gui.config.floppy.c.tracks));
+}}
+              xywh {30 272 40 23} align 8 when 4 minimum -1 maximum 254 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Value_Input floppyCSidesValuator {
+              label Sides
+              callback {{
+  gui.config.floppy.c.sides = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyCChanged = true;
+  o->value(double(gui.config.floppy.c.sides));
+}}
+              xywh {130 272 35 23} align 8 when 4 minimum -1 maximum 2 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Value_Input floppyCSectorsPerTrackValuator {
+              label {Sectors per track}
+              callback {{
+  gui.config.floppy.c.sectorsPerTrack = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyCChanged = true;
+  o->value(double(gui.config.floppy.c.sectorsPerTrack));
+}}
+              xywh {215 272 40 23} align 8 when 4 minimum -1 maximum 240 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Choice floppyCBytesPerSectorValuator {
+              label Bytes
+              callback {{
+  static const int sizes[] = {128, 256, 512, 1024};
+  if (o->value() >= 0 && o->value() <= 3) {
+    gui.config.floppy.c.bytesPerSector = sizes[o->value()];
+    gui.config.floppyCChanged = true;
+  }
+}}
+              tooltip {Sector size in bytes. Standard Enterprise/TVC disks use 512 bytes. Select another size only if required by the disk image.} xywh {390 272 76 23} down_box BORDER_BOX align 8
+              code0 {o->add("128|256|512|1024");}
+            } {}
+          }
+          Fl_Group {} {open
+            tooltip {Geometry -1 means automatic only when a valid FAT header supplies it, when one missing field can be derived, or when a conventional 80 tracks x 2 sides x 9 sectors image exactly matches the selected sector size. Otherwise specify geometry.} xywh {20 315 660 80} box THIN_UP_BOX
+          } {
+            Fl_Input floppyDImageFileValuator {
+              label {D: }
+              callback {{
+  try {
+    gui.config["floppy.d.imageFile"] = o->value();
+    updateMediaInfo();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              tooltip {File names like /dev/fd0u720 (Linux) or \\\\.\\A: (Windows) can be used for direct access to actual floppy disks; leave the file name blank to have no disk emulated in this drive} xywh {55 325 310 25} labelfont 1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Button floppyDInsertButton {
+              label {@fileopen}
+              callback {{
+  try {
+    std::string tmp;
+    if (gui.browseDiskImage(tmp, gui.legacyFloppyFolderGroup(), 3U,
+                       "Disk image files\\t*",
+                                              "Select disk image file")) {
+      gui.config["floppy.d.imageFile"] = tmp;
+      floppyDImageFileValuator->value(tmp.c_str());
+      updateMediaInfo();
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {375 325 25 25} color 50 selection_color 51 labelcolor 3
+            }
+            Fl_Box {} {
+              label {Image file}
+              xywh {410 325 90 25} align 20
+            }
+            Fl_Button floppyDEjectButton {
+              label Eject
+              callback {{
+  gui.menuCallback_Options_FloppyRmD((Fl_Widget*)0,&gui);
+  updateWindow();
+}}
+              tooltip {Eject the disk using the existing Disk > Remove drive command.} xywh {535 325 63 25} color 50
+            }
+            Fl_Button floppyDProtectButton {
+              label Protect
+              tooltip {The legacy EP/TVC/CPC floppy controller does not expose a safe live write-protect toggle through the existing GUI API. This button is intentionally unavailable; read-only media remain protected.} xywh {605 325 75 25} deactivate
+            }
+            Fl_Box floppyDMediaInfo {
+              tooltip {Detected image geometry (tracks/sides/sectors/bytes per sector).} xywh {505 362 175 23} labelsize 11 align 16
+            }
+            Fl_Value_Input floppyDTracksValuator {
+              label Tracks
+              callback {{
+  gui.config.floppy.d.tracks = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyDChanged = true;
+  o->value(double(gui.config.floppy.d.tracks));
+}}
+              xywh {30 362 40 23} align 8 when 4 minimum -1 maximum 254 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Value_Input floppyDSidesValuator {
+              label Sides
+              callback {{
+  gui.config.floppy.d.sides = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyDChanged = true;
+  o->value(double(gui.config.floppy.d.sides));
+}}
+              xywh {130 362 35 23} align 8 when 4 minimum -1 maximum 2 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Value_Input floppyDSectorsPerTrackValuator {
+              label {Sectors per track}
+              callback {{
+  gui.config.floppy.d.sectorsPerTrack = int(o->clamp(o->value()) + 1.5) - 1;
+  gui.config.floppyDChanged = true;
+  o->value(double(gui.config.floppy.d.sectorsPerTrack));
+}}
+              xywh {215 362 40 23} align 8 when 4 minimum -1 maximum 240 step 1 value -1
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Choice floppyDBytesPerSectorValuator {
+              label Bytes
+              callback {{
+  static const int sizes[] = {128, 256, 512, 1024};
+  if (o->value() >= 0 && o->value() <= 3) {
+    gui.config.floppy.d.bytesPerSector = sizes[o->value()];
+    gui.config.floppyDChanged = true;
+  }
+}}
+              tooltip {Sector size in bytes. Standard Enterprise/TVC disks use 512 bytes. Select another size only if required by the disk image.} xywh {390 362 76 23} down_box BORDER_BOX align 8
+              code0 {o->add("128|256|512|1024");}
+            } {}
+          }
+        }
+        Fl_Group ideConfigGroup {
+          label {IDE/SD} open
+          xywh {10 35 520 370} box THIN_UP_BOX hide
+        } {
+          Fl_Group {} {
+            label {Primary master} open
+            xywh {20 45 500 61} box THIN_UP_BOX align 21
+          } {
+            Fl_Input ide0ImageFileValuator {
+              callback {{
+  try {
+    gui.config["ide.imageFile0"] = o->value();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {30 71 410 25}
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Button {} {
+              label {...}
+              callback {{
+  try {
+    std::string tmp;
+    if (gui.browseFile(tmp, gui.diskImageDirectory,
+                       "Hard disk image files\\t*",
+                       Fl_Native_File_Chooser::BROWSE_FILE,
+                       "Select IDE disk image file")) {
+      gui.config["ide.imageFile0"] = tmp;
+      ide0ImageFileValuator->value(tmp.c_str());
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {445 71 25 25} color 50 selection_color 51
+            }
+          }
+          Fl_Group {} {
+            label {Primary slave} open
+            xywh {20 116 500 61} box THIN_UP_BOX align 21
+          } {
+            Fl_Input ide1ImageFileValuator {
+              callback {{
+  try {
+    gui.config["ide.imageFile1"] = o->value();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {30 142 410 25}
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Button {} {
+              label {...}
+              callback {{
+  try {
+    std::string tmp;
+    if (gui.browseFile(tmp, gui.diskImageDirectory,
+                       "Hard disk image files\\t*",
+                       Fl_Native_File_Chooser::BROWSE_FILE,
+                       "Select IDE disk image file")) {
+      gui.config["ide.imageFile1"] = tmp;
+      ide1ImageFileValuator->value(tmp.c_str());
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {445 142 25 25} color 50 selection_color 51
+            }
+          }
+          Fl_Group {} {
+            label {Secondary master} open
+            xywh {20 187 500 61} box THIN_UP_BOX align 21
+          } {
+            Fl_Input ide2ImageFileValuator {
+              callback {{
+  try {
+    gui.config["ide.imageFile2"] = o->value();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {30 213 410 25}
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Button {} {
+              label {...}
+              callback {{
+  try {
+    std::string tmp;
+    if (gui.browseFile(tmp, gui.diskImageDirectory,
+                       "Hard disk image files\\t*",
+                       Fl_Native_File_Chooser::BROWSE_FILE,
+                       "Select IDE disk image file")) {
+      gui.config["ide.imageFile2"] = tmp;
+      ide2ImageFileValuator->value(tmp.c_str());
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {445 213 25 25} color 50 selection_color 51
+            }
+          }
+          Fl_Group {} {
+            label {Secondary slave} open
+            xywh {20 258 500 61} box THIN_UP_BOX align 21
+          } {
+            Fl_Input ide3ImageFileValuator {
+              callback {{
+  try {
+    gui.config["ide.imageFile3"] = o->value();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {30 284 410 25}
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Button {} {
+              label {...}
+              callback {{
+  try {
+    std::string tmp;
+    if (gui.browseFile(tmp, gui.diskImageDirectory,
+                       "Hard disk image files\\t*",
+                       Fl_Native_File_Chooser::BROWSE_FILE,
+                       "Select IDE disk image file")) {
+      gui.config["ide.imageFile3"] = tmp;
+      ide3ImageFileValuator->value(tmp.c_str());
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {445 284 25 25} color 50 selection_color 51
+            }
+          }
+          Fl_Group sdCardImageGroup {
+            label {SD card} open
+            xywh {20 334 500 61} box ENGRAVED_FRAME align 21
+          } {
+            Fl_Input sdExtImageFileValuator {
+              callback {{
+  try {
+    if (gui.config.sdext.imageFile != o->value()) {
+      gui.config.sdext.imageFile = o->value();
+      gui.config.sdCardImageChanged = true;
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {30 360 410 25}
+              code0 {o->cursor_color(Fl_Color(3));}
+            }
+            Fl_Button {} {
+              label {...}
+              callback {{
+  try {
+    std::string tmp;
+    if (gui.browseFile(tmp, gui.diskImageDirectory,
+                       "Hard disk image files\\t*",
+                       Fl_Native_File_Chooser::BROWSE_FILE,
+                       "Select SD card image file")) {
+      if (tmp != gui.config.sdext.imageFile) {
+        gui.config.sdext.imageFile = tmp;
+        gui.config.sdCardImageChanged = true;
+        sdExtImageFileValuator->value(gui.config.sdext.imageFile.c_str());
+      }
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+}}
+              xywh {445 360 25 25} color 50 selection_color 51
+            }
+          }
+        }
+        Fl_Group cbmDiskGroup {
+          label Commodore open
+          xywh {10 35 680 370} hide
+        } {
+          Fl_Group cbmDrive8Group {
+            label {Drive 8 (CBM8:)}
+            xywh {20 53 660 71} box THIN_UP_BOX align 5
+          } {
+            Fl_Box cbmDisk8Path {
+              xywh {35 63 460 25} box DOWN_BOX align 84 labelsize 14
+              code0 {o->color(FL_BACKGROUND2_COLOR); o->labelcolor(FL_FOREGROUND_COLOR);}
+            }
+            Fl_Button cbmDisk8Browse {
+              label {@fileopen}
+              callback {{
+  gui.menuCallback_CbmMftDisk(o, &gui, 8);
+  updateCbmMftControls();
+}}
+              xywh {505 63 25 25} selection_color 50
+            }
+            Fl_Button cbmDisk8Eject {
+              label Eject
+              callback {{
+  gui.menuCallback_CbmMftEject(o, &gui, 8);
+  updateCbmMftControls();
+}}
+              xywh {540 63 60 25} selection_color 50
+            }
+            Fl_Light_Button cbmDisk8Protect {
+              label Protect
+              callback {{
+  gui.menuCallback_CbmMftProtect(o, &gui, 8);
+  updateCbmMftControls();
+}}
+              xywh {605 63 65 25} color 50 selection_color 3
+            }
+            Fl_Light_Button cbmDisk8Active {
+              label Select
+              tooltip {Use only at an empty BASIC prompt. CBMKEEP sends native :Kn; check the Enterprise screen. Do not select inside a running application. Light shows verified EXOS default only.}
+              callback {{
+  gui.menuCallback_CbmMftActive(o, &gui, 8);
+  updateCbmMftControls();
+}}
+              xywh {35 92 100 23} selection_color 2
+            }
+            Fl_Button cbmDisk8New {
+              label {New D64...}
+              callback {{
+  gui.menuCallback_CbmMftNew(o, &gui, 8);
+  updateCbmMftControls();
+}}
+              xywh {540 92 130 23} selection_color 50
+            }
+          }
+          Fl_Group cbmDrive9Group {
+            label {Drive 9 (CBM9:)}
+            xywh {20 135 660 71} box THIN_UP_BOX align 5
+          } {
+            Fl_Box cbmDisk9Path {
+              xywh {35 145 460 25} box DOWN_BOX align 84 labelsize 14
+              code0 {o->color(FL_BACKGROUND2_COLOR); o->labelcolor(FL_FOREGROUND_COLOR);}
+            }
+            Fl_Button cbmDisk9Browse {
+              label {@fileopen}
+              callback {{
+  gui.menuCallback_CbmMftDisk(o, &gui, 9);
+  updateCbmMftControls();
+}}
+              xywh {505 145 25 25} selection_color 50
+            }
+            Fl_Button cbmDisk9Eject {
+              label Eject
+              callback {{
+  gui.menuCallback_CbmMftEject(o, &gui, 9);
+  updateCbmMftControls();
+}}
+              xywh {540 145 60 25} selection_color 50
+            }
+            Fl_Light_Button cbmDisk9Protect {
+              label Protect
+              callback {{
+  gui.menuCallback_CbmMftProtect(o, &gui, 9);
+  updateCbmMftControls();
+}}
+              xywh {605 145 65 25} color 50 selection_color 3
+            }
+            Fl_Light_Button cbmDisk9Active {
+              label Select
+              tooltip {Use only at an empty BASIC prompt. CBMKEEP sends native :Kn; check the Enterprise screen. Do not select inside a running application. Light shows verified EXOS default only.}
+              callback {{
+  gui.menuCallback_CbmMftActive(o, &gui, 9);
+  updateCbmMftControls();
+}}
+              xywh {35 174 100 23} selection_color 2
+            }
+            Fl_Button cbmDisk9New {
+              label {New D64...}
+              callback {{
+  gui.menuCallback_CbmMftNew(o, &gui, 9);
+  updateCbmMftControls();
+}}
+              xywh {540 174 130 23} selection_color 50
+            }
+          }
+          Fl_Group cbmDrive10Group {
+            label {Drive 10 (CBM10:)}
+            xywh {20 217 660 71} box THIN_UP_BOX align 5
+          } {
+            Fl_Box cbmDisk10Path {
+              xywh {35 227 460 25} box DOWN_BOX align 84 labelsize 14
+              code0 {o->color(FL_BACKGROUND2_COLOR); o->labelcolor(FL_FOREGROUND_COLOR);}
+            }
+            Fl_Button cbmDisk10Browse {
+              label {@fileopen}
+              callback {{
+  gui.menuCallback_CbmMftDisk(o, &gui, 10);
+  updateCbmMftControls();
+}}
+              xywh {505 227 25 25} selection_color 50
+            }
+            Fl_Button cbmDisk10Eject {
+              label Eject
+              callback {{
+  gui.menuCallback_CbmMftEject(o, &gui, 10);
+  updateCbmMftControls();
+}}
+              xywh {540 227 60 25} selection_color 50
+            }
+            Fl_Light_Button cbmDisk10Protect {
+              label Protect
+              callback {{
+  gui.menuCallback_CbmMftProtect(o, &gui, 10);
+  updateCbmMftControls();
+}}
+              xywh {605 227 65 25} color 50 selection_color 3
+            }
+            Fl_Light_Button cbmDisk10Active {
+              label Select
+              tooltip {Use only at an empty BASIC prompt. CBMKEEP sends native :Kn; check the Enterprise screen. Do not select inside a running application. Light shows verified EXOS default only.}
+              callback {{
+  gui.menuCallback_CbmMftActive(o, &gui, 10);
+  updateCbmMftControls();
+}}
+              xywh {35 256 100 23} selection_color 2
+            }
+            Fl_Button cbmDisk10New {
+              label {New D64...}
+              callback {{
+  gui.menuCallback_CbmMftNew(o, &gui, 10);
+  updateCbmMftControls();
+}}
+              xywh {540 256 130 23} selection_color 50
+            }
+          }
+          Fl_Group cbmDrive11Group {
+            label {Drive 11 (CBM11:)}
+            xywh {20 299 660 71} box THIN_UP_BOX align 5
+          } {
+            Fl_Box cbmDisk11Path {
+              xywh {35 309 460 25} box DOWN_BOX align 84 labelsize 14
+              code0 {o->color(FL_BACKGROUND2_COLOR); o->labelcolor(FL_FOREGROUND_COLOR);}
+            }
+            Fl_Button cbmDisk11Browse {
+              label {@fileopen}
+              callback {{
+  gui.menuCallback_CbmMftDisk(o, &gui, 11);
+  updateCbmMftControls();
+}}
+              xywh {505 309 25 25} selection_color 50
+            }
+            Fl_Button cbmDisk11Eject {
+              label Eject
+              callback {{
+  gui.menuCallback_CbmMftEject(o, &gui, 11);
+  updateCbmMftControls();
+}}
+              xywh {540 309 60 25} selection_color 50
+            }
+            Fl_Light_Button cbmDisk11Protect {
+              label Protect
+              callback {{
+  gui.menuCallback_CbmMftProtect(o, &gui, 11);
+  updateCbmMftControls();
+}}
+              xywh {605 309 65 25} color 50 selection_color 3
+            }
+            Fl_Light_Button cbmDisk11Active {
+              label Select
+              tooltip {Use only at an empty BASIC prompt. CBMKEEP sends native :Kn; check the Enterprise screen. Do not select inside a running application. Light shows verified EXOS default only.}
+              callback {{
+  gui.menuCallback_CbmMftActive(o, &gui, 11);
+  updateCbmMftControls();
+}}
+              xywh {35 338 100 23} selection_color 2
+            }
+            Fl_Button cbmDisk11New {
+              label {New D64...}
+              callback {{
+  gui.menuCallback_CbmMftNew(o, &gui, 11);
+  updateCbmMftControls();
+}}
+              xywh {540 338 130 23} selection_color 50
+            }
+          }
+          Fl_Button cbmLoadDriver {
+            label {Load driver}
+            tooltip {Start at an empty BASIC prompt. Loads original CBM.EXT via FILE: or read-only tape, temporarily disables speed limit/audio.}
+            callback {{
+  gui.menuCallback_CbmMftQuickLoad(o, &gui);
+  refreshCbmMftActiveControls();
+}}
+            xywh {20 377 125 23} selection_color 50
+          }
+          Fl_Box cbmDiskNotice {
+            label {Enable CBM-MFT in Machine / Configure.}
+            xywh {150 381 520 18} align 16 labelsize 11
+          }
+        }
+      }
+      Fl_Button floppyClearAllButton {
+        label {Clear all}
+        callback {{
+  try {
+    if (diskConfigTabs->value() == cbmDiskGroup) {
+      for (unsigned unit=8;unit<=11;++unit)
+        gui.menuCallback_CbmMftEject(o, &gui, unit);
+      updateCbmMftControls();
+      return;
+    }
+    if (diskConfigTabs->value() != ideConfigGroup) {
+      gui.config.floppy.a.tracks = -1;
+      gui.config.floppy.a.sides = -1;
+      gui.config.floppy.a.sectorsPerTrack = -1;
+      gui.config.floppy.a.bytesPerSector = 512;
+      gui.config.floppyAChanged = true;
+      gui.config.floppy.a.imageFile.clear();
+      gui.config.floppy.b.tracks = -1;
+      gui.config.floppy.b.sides = -1;
+      gui.config.floppy.b.sectorsPerTrack = -1;
+      gui.config.floppy.b.bytesPerSector = 512;
+      gui.config.floppyBChanged = true;
+      gui.config.floppy.b.imageFile.clear();
+      gui.config.floppy.c.tracks = -1;
+      gui.config.floppy.c.sides = -1;
+      gui.config.floppy.c.sectorsPerTrack = -1;
+      gui.config.floppy.c.bytesPerSector = 512;
+      gui.config.floppyCChanged = true;
+      gui.config.floppy.c.imageFile.clear();
+      gui.config.floppy.d.tracks = -1;
+      gui.config.floppy.d.sides = -1;
+      gui.config.floppy.d.sectorsPerTrack = -1;
+      gui.config.floppy.d.bytesPerSector = 512;
+      gui.config.floppyDChanged = true;
+      gui.config.floppy.d.imageFile.clear();
+    }
+    else {
+      gui.config.ideDisk0Changed = true;
+      gui.config.ide.imageFile0.clear();
+      gui.config.ideDisk1Changed = true;
+      gui.config.ide.imageFile1.clear();
+      gui.config.ideDisk2Changed = true;
+      gui.config.ide.imageFile2.clear();
+      gui.config.ideDisk3Changed = true;
+      gui.config.ide.imageFile3.clear();
+      gui.config.sdCardImageChanged = true;
+      gui.config.sdext.imageFile.clear();
+    }
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+  updateWindow();
+}}
+        xywh {15 415 80 25} selection_color 50
+      }
+      Fl_Button floppyApplyButton {
+        label Apply
+        callback {{
+  try {
+    if (diskConfigTabs->value() == cbmDiskGroup) gui.syncCbmMftMedia();
+    gui.applyEmulatorConfiguration();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+  updateWindow();
+}}
+        xywh {555 415 60 25} selection_color 50
+      }
+      Fl_Button floppyOKButton {
+        label OK
+        callback {{
+  try {
+    if (diskConfigTabs->value() == cbmDiskGroup) gui.syncCbmMftMedia();
+    gui.applyEmulatorConfiguration();
+  }
+  catch (std::exception& e) {
+    gui.errorMessage(e.what());
+  }
+  updateWindow();
+  window->hide();
+}}
+        xywh {625 415 60 25} selection_color 50
+      }
+    }
+  }
+  Function {~Ep128EmuGUI_DiskConfigWindow()} {open
+  } {
+    code {{
+  delete window;
+}} {}
+  }
+  Function {show()} {open return_type void
+  } {
+    code {{
+  updateWindow();
+  if (!window->shown())
+    gui.positionAuxiliaryWindow(window);
+  window->show();
+}} {}
+  }
+  Function {shown()} {open return_type bool
+  } {
+    code {{
+  return bool(window->shown());
+}} {}
+  }
+  Function {hide()} {open return_type void
+  } {
+    code {{
+  window->hide();
+}} {}
+  }
+  Function {updateMediaInfo()} {open return_type void
+  } {
+    code {{
+  Fl_Box *infos[4]={floppyAMediaInfo,floppyBMediaInfo,
+                    floppyCMediaInfo,floppyDMediaInfo};
+  Fl_Value_Input *tracks[4]={floppyATracksValuator,floppyBTracksValuator,
+                             floppyCTracksValuator,floppyDTracksValuator};
+  Fl_Value_Input *sides[4]={floppyASidesValuator,floppyBSidesValuator,
+                            floppyCSidesValuator,floppyDSidesValuator};
+  Fl_Value_Input *sectors[4]={floppyASectorsPerTrackValuator,
+                              floppyBSectorsPerTrackValuator,
+                              floppyCSectorsPerTrackValuator,
+                              floppyDSectorsPerTrackValuator};
+  Fl_Choice *bytes[4]={floppyABytesPerSectorValuator,floppyBBytesPerSectorValuator,
+                       floppyCBytesPerSectorValuator,floppyDBytesPerSectorValuator};
+  const std::string *paths[4]={
+    &gui.config.floppy.a.imageFile,&gui.config.floppy.b.imageFile,
+    &gui.config.floppy.c.imageFile,&gui.config.floppy.d.imageFile
+  };
+  const int originalTracks[4]={gui.config.floppy.a.tracks,gui.config.floppy.b.tracks,
+                               gui.config.floppy.c.tracks,gui.config.floppy.d.tracks};
+  const int originalSides[4]={gui.config.floppy.a.sides,gui.config.floppy.b.sides,
+                              gui.config.floppy.c.sides,gui.config.floppy.d.sides};
+  const int originalSectors[4]={gui.config.floppy.a.sectorsPerTrack,
+                                gui.config.floppy.b.sectorsPerTrack,
+                                gui.config.floppy.c.sectorsPerTrack,
+                                gui.config.floppy.d.sectorsPerTrack};
+  const int originalBytes[4]={gui.config.floppy.a.bytesPerSector,
+                              gui.config.floppy.b.bytesPerSector,
+                              gui.config.floppy.c.bytesPerSector,
+                              gui.config.floppy.d.bytesPerSector};
+  // Original Enterprise/TVC geometry fields remain the sole geometry display.
+  // Never write recognized ZX CHS into the persisted EXDOS configuration.
+  const bool legacyGeometry=(typeid(gui.vm)==typeid(Ep128::Ep128VM) ||
+                             typeid(gui.vm)==typeid(TVC64::TVC64VM));
+  for(int n=0;n<4;++n) {
+    // Keep mount dispatch and manual CHS values independent of this preview.
+    const Ep128Emu::DiskGeometryPreview detected=
+        Ep128Emu::previewDiskGeometry(*paths[n]);
+    const Ep128Emu::C09DiskMedia media=detected.regular?
+        Ep128Emu::inspectC09DiskMedia(*paths[n]):Ep128Emu::C09DiskMedia();
+    typedef Ep128Emu::DiskGeometryPreview P;
+    std::string label, tip;
+    if (detected.known() && legacyGeometry) {
+      const bool foreign=detected.type==P::SDD || detected.type==P::TRD;
+      const bool match=media.identified() &&
+          ((media.type==Ep128Emu::C09DiskMedia::SpeccySDD && detected.type==P::SDD) ||
+           (media.type==Ep128Emu::C09DiskMedia::BetaTRD && detected.type==P::TRD)) &&
+          media.tracks==int(detected.tracks) && media.sides==int(detected.sides);
+      label=detected.type==P::ExdosFAT?"EXDOS FAT":
+            detected.type==P::SDD?"SDD":
+            detected.type==P::TRD?"TRD":detected.name();
+      label+=" "+detected.displayGeometry();
+      tip=std::string(detected.name())+": "+detected.displayGeometry()+
+          " (tracks/sides/sectors/bytes per sector).";
+      if (detected.tracks>80)
+        tip+=" Total tracks: "+detected.geometry().substr(0,detected.geometry().find('/'))+".";
+      if (foreign && match && typeid(gui.vm)==typeid(Ep128::Ep128VM))
+        tip+=" This Enterprise mount route is read-only.";
+      else if (foreign && match)
+        tip+=" Guest filesystem and drive compatibility depend on the machine.";
+      else if (!foreign && !media.identified())
+        tip+=" Image access depends on drive settings and file permissions.";
+      if (detected.type==P::ApricotFAT || detected.type==P::EarlyFAT)
+        tip+=" Manual geometry may be required.";
+      if (detected.type==P::SDD)
+        tip+=" Expected side-major order.";
+      if (foreign && !match) {
+        label+=" ?";
+        tip+=" Name or geometry does not match the existing mount route.";
+      } else if (!foreign && media.identified()) {
+        label+=" ?";
+        tip+=" Content conflicts with the existing SDD/TRD mount route.";
+      }
+      if (!foreign && !media.identified() &&
+          ((originalTracks[n]>0 && originalTracks[n]!=int(detected.tracks)) ||
+           (originalSides[n]>0 && originalSides[n]!=int(detected.sides)) ||
+           (originalSectors[n]>0 && originalSectors[n]!=int(detected.sectors)) ||
+           (originalBytes[n]>0 && originalBytes[n]!=int(detected.bytes)))) {
+        label+=" ?";
+        tip+=" Manual geometry differs from content.";
+      }
+
+    }
+    else if (media.identified()) {
+      label=media.sideMajor()?"SDD (size only)":"TRD (size only)";
+      tip="Filename and size agree; filesystem header not verified.";
+      if (detected.type==P::Uncertain) {
+        label=media.sideMajor()?"SDD: header uncertain":"TRD: header uncertain";
+        tip="Header or geometry is inconsistent; existing mount policy unchanged.";
+      }
+    }
+    else if (media.type==Ep128Emu::C09DiskMedia::Invalid) {
+      label="Invalid SDD/TRD";
+      tip="Image length incompatible with existing mount route.";
+    }
+    else if (legacyGeometry && detected.type==P::Uncertain) {
+      label="Geometry uncertain";
+      tip="Header, FAT signature or image length inconsistent; use manual settings.";
+    }
+    infos[n]->copy_label(label.c_str());
+    infos[n]->copy_tooltip(tip.empty()?0:tip.c_str());
+    if(!legacyGeometry)continue;
+    const bool recognized=media.identified();
+    tracks[n]->value(double(recognized?media.tracks:originalTracks[n]));
+    sides[n]->value(double(recognized?media.sides:originalSides[n]));
+    sectors[n]->value(double(recognized?media.sectors:originalSectors[n]));
+    const int sectorSize=recognized?media.bytesPerSector:originalBytes[n];
+    bytes[n]->value(sectorSize==128?0:sectorSize==256?1:
+                    sectorSize==1024?3:2);
+    // Foreign 256-byte-sector geometry is informational; legacy IMG editing
+    // remains available as soon as the SDD/TRD media is replaced or ejected.
+    if(recognized) {
+      tracks[n]->deactivate();sides[n]->deactivate();
+      sectors[n]->deactivate();bytes[n]->deactivate();
+    }
+    else {
+      tracks[n]->activate();sides[n]->activate();
+      sectors[n]->activate();bytes[n]->activate();
+    }
+  }
+}} {}
+  }
+  Function {updateCbmMftControls()} {open return_type void
+  } {
+    code {{
+  Fl_Group* groups[] = {cbmDrive8Group, cbmDrive9Group, cbmDrive10Group, cbmDrive11Group};
+  Fl_Box* paths[] = {cbmDisk8Path, cbmDisk9Path, cbmDisk10Path, cbmDisk11Path};
+  Fl_Light_Button* protect[] = {cbmDisk8Protect, cbmDisk9Protect, cbmDisk10Protect, cbmDisk11Protect};
+  Fl_Button* eject[] = {cbmDisk8Eject, cbmDisk9Eject, cbmDisk10Eject, cbmDisk11Eject};
+  for (unsigned i=0;i<4;++i) {
+    const unsigned unit=i+8;
+    const std::string& path=gui.cbmDriveDisk(unit);
+    const std::string::size_type sep=path.find_last_of("/\\\\");
+    const std::string name=path.substr(sep==std::string::npos?0:sep+1);
+    // FLTK labels interpret @ as a symbol escape; show literal filenames.
+    std::string label;
+    for(char c:name) { if(c=='@') label+='@'; label+=c; }
+    paths[i]->copy_label(label.c_str());
+    paths[i]->copy_tooltip(path.empty()?0:path.c_str());
+    protect[i]->value(gui.cbmDriveProtect(unit));
+    if (gui.cbmMftEnabled && gui.cbmDriveEnabled(unit)) groups[i]->activate();
+    else groups[i]->deactivate();
+    if (path.empty()) { protect[i]->deactivate(); eject[i]->deactivate(); }
+    else { protect[i]->activate(); eject[i]->activate(); }
+  }
+  refreshCbmMftActiveControls();
+}} {}
+  }
+  Function {refreshCbmMftActiveControls()} {open return_type void
+  } {
+    code {{
+  Fl_Light_Button* active[] = {cbmDisk8Active, cbmDisk9Active, cbmDisk10Active, cbmDisk11Active};
+  const int selected=gui.cbmMftActiveDrive();
+  if(gui.cbmMftEnabled && !gui.cbmQuickLoadPending) cbmLoadDriver->activate();
+  else cbmLoadDriver->deactivate();
+  for(unsigned i=0;i<4;++i) {
+    active[i]->value(selected==int(i+8));
+    if((selected<0 && selected!=-3) || !gui.cbmMftEnabled || !gui.cbmDriveEnabled(i+8))
+      active[i]->deactivate();
+    else active[i]->activate();
+  }
+  cbmDiskNotice->label(!gui.cbmMftEnabled ?
+      "Enable CBM-MFT in Machine / Configure." :
+      (selected==-2 ? "VM busy; selection light will refresh automatically." :
+       (selected==-3 ? "Default unknown. Select at empty BASIC prompt; check native response." :
+        (selected<0 ? "Original CBM driver not detected. Load CBM.EXT." :
+         (selected==0 ? "No CBM default. Select at empty BASIC prompt." : "Use empty BASIC prompt. Light: verified EXOS default.")))));
+}} {}
+  }
+  Function {pollCbmMftActiveControls()} {open return_type void
+  } {
+    code {{
+  if(window->shown() && diskConfigTabs->value()==cbmDiskGroup)
+    refreshCbmMftActiveControls();
+}} {}
+  }
+  Function {updateWindow()} {open return_type void
+  } {
+    code {{
+  updateCbmMftControls();
+  // Keep the guest-owned ZX drive rows intact during concurrent Options
+  // menu updates. The Spectrum panel is deliberately NOT modal.
+  if (typeid(gui.vm) == typeid(ZX128::ZX128VM) && window->shown())
+    return;
+  floppyAImageFileValuator->value(gui.config.floppy.a.imageFile.c_str());
+  floppyBImageFileValuator->value(gui.config.floppy.b.imageFile.c_str());
+  floppyCImageFileValuator->value(gui.config.floppy.c.imageFile.c_str());
+  floppyDImageFileValuator->value(gui.config.floppy.d.imageFile.c_str());
+  const std::string *legacyPaths[4] = {
+    &gui.config.floppy.a.imageFile, &gui.config.floppy.b.imageFile,
+    &gui.config.floppy.c.imageFile, &gui.config.floppy.d.imageFile
+  };
+  Fl_Button *legacyEject[4] = {
+    floppyAEjectButton, floppyBEjectButton,
+    floppyCEjectButton, floppyDEjectButton
+  };
+  for (int n=0;n<4;++n) {
+    if (legacyPaths[n]->empty()) legacyEject[n]->deactivate();
+    else legacyEject[n]->activate();
+  }
+  if (typeid(gui.vm) != typeid(Ep128::Ep128VM) &&
+      typeid(gui.vm) != typeid(TVC64::TVC64VM)) {
+    ideConfigGroup->deactivate();
+    ideConfigGroup->hide();
+    diskConfigTabs->remove(*ideConfigGroup);
+    floppyATracksValuator->deactivate();
+    floppyASidesValuator->deactivate();
+    floppyASectorsPerTrackValuator->deactivate();
+    floppyABytesPerSectorValuator->deactivate();
+    floppyBTracksValuator->deactivate();
+    floppyBSidesValuator->deactivate();
+    floppyBSectorsPerTrackValuator->deactivate();
+    floppyBBytesPerSectorValuator->deactivate();
+    floppyCTracksValuator->deactivate();
+    floppyCSidesValuator->deactivate();
+    floppyCSectorsPerTrackValuator->deactivate();
+    floppyCBytesPerSectorValuator->deactivate();
+    floppyDTracksValuator->deactivate();
+    floppyDSidesValuator->deactivate();
+    floppyDSectorsPerTrackValuator->deactivate();
+    floppyDBytesPerSectorValuator->deactivate();
+  }
+  else {
+    if (ideConfigGroup->parent() != diskConfigTabs) {
+      diskConfigTabs->add(*ideConfigGroup);
+      ideConfigGroup->hide();
+    }
+    ideConfigGroup->activate();
+    floppyATracksValuator->activate();
+    floppyASidesValuator->activate();
+    floppyASectorsPerTrackValuator->activate();
+    floppyABytesPerSectorValuator->activate();
+    floppyBTracksValuator->activate();
+    floppyBSidesValuator->activate();
+    floppyBSectorsPerTrackValuator->activate();
+    floppyBBytesPerSectorValuator->activate();
+    floppyCTracksValuator->activate();
+    floppyCSidesValuator->activate();
+    floppyCSectorsPerTrackValuator->activate();
+    floppyCBytesPerSectorValuator->activate();
+    floppyDTracksValuator->activate();
+    floppyDSidesValuator->activate();
+    floppyDSectorsPerTrackValuator->activate();
+    floppyDBytesPerSectorValuator->activate();
+    floppyATracksValuator->value(double(gui.config.floppy.a.tracks));
+    floppyASidesValuator->value(double(gui.config.floppy.a.sides));
+    floppyASectorsPerTrackValuator->value(double(gui.config.floppy.a.sectorsPerTrack));
+    const int sectorSizeA = gui.config.floppy.a.bytesPerSector;
+    floppyABytesPerSectorValuator->value(
+        sectorSizeA == 128 ? 0 : sectorSizeA == 256 ? 1 :
+        sectorSizeA == 1024 ? 3 : 2);
+    floppyBTracksValuator->value(double(gui.config.floppy.b.tracks));
+    floppyBSidesValuator->value(double(gui.config.floppy.b.sides));
+    floppyBSectorsPerTrackValuator->value(double(gui.config.floppy.b.sectorsPerTrack));
+    const int sectorSizeB = gui.config.floppy.b.bytesPerSector;
+    floppyBBytesPerSectorValuator->value(
+        sectorSizeB == 128 ? 0 : sectorSizeB == 256 ? 1 :
+        sectorSizeB == 1024 ? 3 : 2);
+    floppyCTracksValuator->value(double(gui.config.floppy.c.tracks));
+    floppyCSidesValuator->value(double(gui.config.floppy.c.sides));
+    floppyCSectorsPerTrackValuator->value(double(gui.config.floppy.c.sectorsPerTrack));
+    const int sectorSizeC = gui.config.floppy.c.bytesPerSector;
+    floppyCBytesPerSectorValuator->value(
+        sectorSizeC == 128 ? 0 : sectorSizeC == 256 ? 1 :
+        sectorSizeC == 1024 ? 3 : 2);
+    floppyDTracksValuator->value(double(gui.config.floppy.d.tracks));
+    floppyDSidesValuator->value(double(gui.config.floppy.d.sides));
+    floppyDSectorsPerTrackValuator->value(double(gui.config.floppy.d.sectorsPerTrack));
+    const int sectorSizeD = gui.config.floppy.d.bytesPerSector;
+    floppyDBytesPerSectorValuator->value(
+        sectorSizeD == 128 ? 0 : sectorSizeD == 256 ? 1 :
+        sectorSizeD == 1024 ? 3 : 2);
+    if (typeid(gui.vm) == typeid(TVC64::TVC64VM)) {
+      ide0ImageFileValuator->deactivate();
+      ide1ImageFileValuator->deactivate();
+      ide2ImageFileValuator->deactivate();
+      ide3ImageFileValuator->deactivate();
+    }
+    else {
+      ide0ImageFileValuator->value(gui.config.ide.imageFile0.c_str());
+      ide1ImageFileValuator->value(gui.config.ide.imageFile1.c_str());
+      ide2ImageFileValuator->value(gui.config.ide.imageFile2.c_str());
+      ide3ImageFileValuator->value(gui.config.ide.imageFile3.c_str());
+    }
+    sdExtImageFileValuator->value(gui.config.sdext.imageFile.c_str());
+  }
+  updateMediaInfo();
+}} {}
+  }
+} 

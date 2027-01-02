@@ -23,6 +23,7 @@
 #include "ep128emu.hpp"
 #include "display.hpp"
 #include "snd_conv.hpp"
+#include "video_capture_timing.hpp"
 
 namespace Ep128Emu {
 
@@ -99,7 +100,10 @@ namespace Ep128Emu {
      *         (c0a, c1a, bitmap_a, c0b, c1b, bitmap_b) and the pixel width
      *         is 1
      *   0x08: eight 8-bit color indices (pixel width = 2)
-     * The buffer contains 'nBytes' (in the range of 96 to 432) bytes of data.
+     *   0x10: sixteen independent 8-bit color indices (2DFX).
+     * The stock buffer uses 96..432 bytes; with 2DFX
+     * source-only video it may use up to 48 * 17 = 816 bytes.
+     * RLE8/YV12 capture buffers already reserve at least 816/1024 bytes.
      */
     virtual void horizontalSync(const uint8_t *buf, size_t nBytes) = 0;
     /*!
@@ -108,6 +112,13 @@ namespace Ep128Emu {
      * (0 to 56).
      */
     void vsyncStateChange(bool newState, unsigned int currentSlot_);
+    // Duration of frames actually committed to the current AVI file.
+    // The VM thread owns both capture and this counter; GUI reads only
+    // its published VMStatus snapshot, never the live capture object.
+    double getRecordedDurationSeconds() const
+    {
+      return recordedVideoSeconds(framesWritten, frameRate);
+    }
     void openFile(const char *fileName);
     void setErrorCallback(void (*func)(void *userData, const char *msg),
                           void *userData_);
@@ -161,6 +172,7 @@ namespace Ep128Emu {
     uint32_t    *frameSizes;
     int         cycleCnt;
     bool        prvOddFrame;
+    bool        preserveAllVideoFrames; // H.264 Pixel Graphics diagnostics
     uint8_t     *colormap;
     // ----------------
     void frameDone();
@@ -173,7 +185,8 @@ namespace Ep128Emu {
     VideoCapture_RLE8(void indexToRGBFunc(uint8_t color,
                                           float& r, float& g, float& b) =
                           (void (*)(uint8_t, float&, float&, float&)) 0,
-                      int frameRate_ = 50);
+                      int frameRate_ = 50,
+                      bool preserveAllVideoFrames_ = false);
     virtual ~VideoCapture_RLE8();
     virtual void runOneCycle(uint32_t audioInput);
     virtual void setClockFrequency(size_t freq_);

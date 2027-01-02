@@ -873,6 +873,14 @@ namespace Ep128 {
       if (vsyncFlag != wasVsync)
         vsyncStateChange(vsyncFlag, currentSlot);
     }
+#ifdef ENABLE_A02_2DFX
+    // Slot 7 is the first of 48 transmitted video-wire slots.
+    // An LPT border or VSYNC slot cannot accept /EXTC on real hardware,
+    // even when the encoded native pixel is identical to an active one.
+    if (currentSlot >= 7 && currentSlot < 55)
+      a02ExternalColourGate_[currentSlot - 7] =
+        (displayEnabled && lpb.videoMode != 0 ? 0x03u : 0x00u);
+#endif
     if (EP128EMU_UNLIKELY(!(currentSlot >= 8 && currentSlot < 54))) {
       switch (currentSlot) {
       case 0:                           // slots 0 to 7: read LPB
@@ -1033,6 +1041,9 @@ namespace Ep128 {
 
   void Nick::clearLineBuffer()
   {
+#ifdef ENABLE_A02_2DFX
+    memset(a02ExternalColourGate_, 0, sizeof(a02ExternalColourGate_));
+#endif
     uint32_t  *p = reinterpret_cast<uint32_t *>(lineBuf);
     for (int i = 0; i < 129; i++)
       p[i] = 0U;
@@ -1079,7 +1090,7 @@ namespace Ep128 {
         lpb.palette[14] = fixBias | 6;
         lpb.palette[15] = fixBias | 7;
       }
-      // Speaker control (bit 7) is handled in ep128vm
+      // Bit 7 controls the physical internal speaker, not external stereo.
       break;
     case 1:
       borderColor = value;

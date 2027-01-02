@@ -54,6 +54,8 @@ namespace CPC464 {
     int       nCylinders;               // number of cylinders (1 to 240)
     int       nSides;                   // number of sides (1 or 2)
     bool      writeProtectFlag;
+    bool      pendingHostWrites;
+    bool      physicalMedia;
     uint8_t   currentCylinder;          // drive head position
     int       randomSeed;               // for emulating weak sectors
     // ----------------
@@ -66,6 +68,7 @@ namespace CPC464 {
     CPCDiskImage();
     virtual ~CPCDiskImage();
     virtual void openDiskImage(const char *fileName);
+    bool syncDiskImage();
     inline bool haveDisk() const
     {
       return (imageFile != (std::FILE *) 0);
@@ -132,6 +135,9 @@ namespace CPC464 {
     FDC765_CPC();
     virtual ~FDC765_CPC();
     virtual void openDiskImage(int n, const char *fileName);
+    bool syncDiskImage(int n) { return floppyDrives[n & 3].syncDiskImage(); }
+    // External media state cannot be reconstructed by CPC snapshots.
+    bool isDiskImageMounted(int n) const { return haveDisk(n); }
    protected:
     virtual bool haveDisk(int driveNum) const;
     virtual bool getIsTrack0(int driveNum) const;

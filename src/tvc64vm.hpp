@@ -32,6 +32,9 @@
 #include "vm.hpp"
 #include "ep_fdd.hpp"
 #include "wd177x.hpp"
+#ifdef ENABLE_A02_2DFX
+#  include "a02_2dfx_device.hpp"
+#endif
 #ifdef ENABLE_SDEXT
 #  include "sdext.hpp"
 #endif
@@ -79,6 +82,7 @@ namespace TVC64 {
       virtual EP128EMU_REGPARM1 void tapePatch();
      public:
       void closeFile();
+      bool hasOpenHostFile() const { return fileIOFile != 0; }
     };
     class Memory_ : public Memory {
      private:
@@ -168,6 +172,9 @@ namespace TVC64 {
     // true after loading a snapshot; if not playing a demo as well, the
     // keyboard state will be cleared
     bool      snapshotLoadFlag;
+    bool      rewindRestoreMode;
+    bool      rewindRenderMode;
+    uint64_t  rewindHostIOEpoch;
     // used for counting time between demo events (in CRTC cycles)
     uint64_t  demoTimeCnt;
     // floppy drives
@@ -195,19 +202,10 @@ namespace TVC64 {
 #ifdef ENABLE_SDEXT
     Ep128::SDExt  sdext;
 #endif
-#ifdef ENABLE_SPRITEEXT
-    Ep128::SpriteExt  spriteext;
-    bool      spriteExtEnabled;
-    uint8_t   spriteExtModel;           // 0: disabled, 1: TVC256++, 2: 2DFX
-#endif
-#ifdef ENABLE_RESID
-    Ep128::SID       *sid;
-    bool      sidEnabled;
-    uint8_t   sidModel;                 // 0: disabled, 1: 6581, 2: 8580
-    uint8_t   sidAddressRegister;
-    int32_t   sidOutputAccumulator;
-    int32_t   sidVolumeL;
-    int32_t   sidVolumeR;
+#ifdef ENABLE_A02_2DFX
+    Ep128Emu::A02TwoDFX a02Device;
+    bool a02IRQLineHigh;
+    void a02UpdateIRQ();
 #endif
     // ----------------
     EP128EMU_INLINE void updateCPUCycles(int cycles);
@@ -221,6 +219,11 @@ namespace TVC64 {
     static void ioPortWriteCallback(void *userData,
                                     uint16_t addr, uint8_t value);
     static uint8_t ioPortDebugReadCallback(void *userData, uint16_t addr);
+#ifdef ENABLE_A02_2DFX
+    static uint8_t a02PortReadCallback(void *, uint16_t);
+    static uint8_t a02PortDebugReadCallback(void *, uint16_t);
+    static void a02PortWriteCallback(void *, uint16_t, uint8_t);
+#endif
     static EP128EMU_REGPARM2 void hSyncStateChangeCallback(void *userData,
                                                            bool newState);
     static EP128EMU_REGPARM2 void vSyncStateChangeCallback(void *userData,
@@ -245,6 +248,22 @@ namespace TVC64 {
    public:
     TVC64VM(Ep128Emu::VideoDisplay&, Ep128Emu::AudioOutput&);
     virtual ~TVC64VM();
+#ifdef ENABLE_A02_2DFX
+    // Experimental read-only frame-clock diagnostic; no guest state/ABI
+    // change in the default-off five-platform build.
+    uint64_t getA02VideoFrameCount() const { return a02Device.videoFrames(); }
+    bool getA02Enabled() const { return a02Device.enabled(); }
+    bool getA02GuestBusTouched() const { return a02Device.guestBusTouched(); }
+    bool getA02EngineActive() const { return a02Device.engineActive(); }
+    uint8_t getA02StatusSnapshot() const { return a02Device.statusSnapshot(); }
+    void setA02Enabled(bool enabled);
+    bool getA02Model122() const { return a02Device.newer(); }
+    void setA02Model122(bool newer);
+    void setA02ShowSprites(bool show) { a02Device.setShowSprites(show); }
+    bool getA02ShowSprites() const { return a02Device.showSprites(); }
+    void setA02ShowLayer(unsigned layer, bool show) { a02Device.setShowLayer(layer, show); }
+    bool getA02ShowLayer(unsigned layer) const { return a02Device.showLayer(layer); }
+#endif
     /*!
      * Run emulation for the specified number of microseconds.
      */
@@ -327,7 +346,8 @@ namespace TVC64 {
             (void (*)(void *, const char *)) 0,
         void (*fileNameCallback_)(void *userData, std::string& fileName) =
             (void (*)(void *, std::string&)) 0,
-        void *userData_ = (void *) 0);
+        void *userData_ = (void *) 0,
+        bool preserveAllVideoFrames_ = false);
     /*!
      * Set output file name for video capture (an empty file name means no
      * file is written). openVideoCapture() should be called first.
@@ -346,7 +366,8 @@ namespace TVC64 {
      */
     virtual void setDiskImageFile(int n, const std::string& fileName_,
                                   int nTracks_ = -1, int nSides_ = 2,
-                                  int nSectorsPerTrack_ = 9);
+                                  int nSectorsPerTrack_ = 9,
+                                  int bytesPerSector_ = 512);
     /*!
      * Returns the current state of the disk drive LEDs, which is the sum
      * of any of the following values:
@@ -374,6 +395,7 @@ namespace TVC64 {
      *   0x30000000: SD card 2 cyan LED is on (high priority)
      */
     virtual uint32_t getFloppyDriveLEDState();
+    virtual bool syncFloppyDisk(int n);
     // ---------------------------- TAPE EMULATION ----------------------------
     /*!
      * Set tape image file name (if the file name is NULL or empty, tape
@@ -573,6 +595,16 @@ namespace TVC64 {
      * playing a demo.
      */
     virtual bool getIsPlayingDemo() const;
+    virtual bool getIsRewindRestoreSupported() const;
+    virtual uint64_t getRewindHostIOEpoch() const;
+    virtual void setRewindRenderMode(bool enabled);
+    virtual void setWorkingDirectory(const std::string& dirName_);
+    virtual void setEnableFileIO(bool enabled);
+    virtual bool getRewindRuntimeState(
+        Ep128Emu::VirtualMachine::RewindRuntimeState& state) const;
+    virtual bool restoreRewindRuntimeState(
+        const Ep128Emu::VirtualMachine::RewindRuntimeState& state);
+    virtual void setRewindRestoreMode(bool enabled);
     // ----------------
     virtual void loadState(Ep128Emu::File::Buffer&);
     virtual void loadMachineConfiguration(Ep128Emu::File::Buffer&);

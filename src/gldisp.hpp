@@ -73,7 +73,10 @@ namespace Ep128Emu {
     bool enableShader();
     void disableShader();
     void displayFrame();
+    bool drawFrame_pixelArt(Message_LineData **lineBuffers_,
+                           double x0, double y0, double x1, double y1);
     void initializeGLDisplay();
+    virtual void resetRewindOutputBuffers();
     void drawFrame_quality0(Message_LineData **lineBuffers_,
                             double x0, double y0, double x1, double y1,
                             bool oddFrame_);
@@ -90,18 +93,37 @@ namespace Ep128Emu {
                             double x0, double y0, double x1, double y1,
                             bool oddFrame_);
     void copyFrameToRingBuffer();
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+    void updatePresentationSync();
+    Timer presentationTimer;
+    double nextPresentationTime;
+    double presentationInterval;
+    bool presentationVSync;
+    void *swapControlContext;
+    void *swapControlWindow;
+    void *swapControlMonitor;
+    unsigned long lastDisplayQuery = 0;
+    int swapControlMode;
+    int savedSwapInterval;
+    bool swapIntervalChanged;
+#endif
     static void fltkIdleCallback(void *userData_);
     // ----------------
     Colormap      colormap;
     bool          *linesChanged;
     // 1024x16 texture in 16-bit (R5G6B5) format
     uint16_t      *textureBuffer16;
+    std::vector<uint16_t> scale2xInput;
+    std::vector<uint16_t> scale2xOutput;
+    std::vector<uint16_t> pixelArtViewport; // visible-only upload, <=2048²
+    unsigned long scale2xTextureID;
    protected:
     unsigned long textureID;
    private:
     uint8_t       forceUpdateLineCnt;
     uint8_t       forceUpdateLineMask;
     bool          redrawFlag;
+    bool          hostPresentationPaused; // GUI-thread owned, no guest change
     bool          prvFrameWasOdd;
     int           lastLineNum;
     Timer         noInputTimer;
@@ -111,6 +133,8 @@ namespace Ep128Emu {
     double        displayFrameRate;
     double        inputFrameRate;
     Message_LineData  **frameRingBuffer[4];
+    bool          rewindRingResetPending;
+    bool          rewindGLClearPending;
     double        ringBufferReadPos;
     int           ringBufferWritePos;
     int           shaderMode;   // 0: no shader, 1: PAL
@@ -134,6 +158,7 @@ namespace Ep128Emu {
      * redraw() needs to be called to update the display.
      */
     virtual bool checkEvents();
+    virtual void setPresentationPaused(bool paused);
    protected:
     virtual void draw();
    public:

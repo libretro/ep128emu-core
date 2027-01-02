@@ -22,6 +22,11 @@
 #include "cpcdisk.hpp"
 #include "wd177x.hpp"
 #include "system.hpp"
+#ifdef WIN32
+# include <io.h>
+#else
+# include <unistd.h>
+#endif
 
 static const char *dskFileHeader = "MV - CPCEMU Disk-File\r\nDisk-Info\r\n";
 static const char *dskTrackHeader = "Track-Info\r\n";
@@ -177,18 +182,17 @@ namespace CPC464 {
         uint32_t  sectorSize = uint32_t(0x80U << (buf[(j << 3) + 27] & 0x07));
         uint32_t  dataSize =
             uint32_t(buf[(j << 3) + 30]) | (uint32_t(buf[(j << 3) + 31]) << 8);
-
-        sectorTableBuf[sectorTableBufPos].statusRegister1 =
-            buf[(j << 3) + 28] & 0xA5;
-        sectorTableBuf[sectorTableBufPos].statusRegister2 =
-            buf[(j << 3) + 29] & 0x61;
-
-        /* weak sector in image: allow longer data when Data Error status bits are present */
+        const uint8_t st1 = buf[(j << 3) + 28] & 0xA5U;
+        const uint8_t st2 = buf[(j << 3) + 29] & 0x61U;
+        // Extended DSK can contain intentionally malformed/weak sector data
+        // with a Data Error in ST1 or ST2. Preserve the old strict check for
+        // normal sectors; the full track-length boundary is checked below.
+        // Upstream accidentally checked ST1 twice: ST2 bit 5 matters too.
+        const bool dataError = ((st1 | st2) & 0x20U) != 0U;
         if (dataSize < 1U ||
             ((dataSize & (sectorSize - 1U)) != 0U &&
              !(dataSize >= 0x1000U && dataSize < sectorSize) &&
-             !(sectorTableBuf[sectorTableBufPos].statusRegister1 & 0x20 ||
-               sectorTableBuf[sectorTableBufPos].statusRegister1 & 0x20 ))) {
+             !dataError)) {
           throw Ep128Emu::Exception("invalid sector header "
                                     "in CPC disk image file");
         }
@@ -198,6 +202,8 @@ namespace CPC464 {
         sectorTableBuf[sectorTableBufPos].sideNum = buf[(j << 3) + 25];
         sectorTableBuf[sectorTableBufPos].sectorNum = buf[(j << 3) + 26];
         sectorTableBuf[sectorTableBufPos].sectorSizeCode = buf[(j << 3) + 27];
+        sectorTableBuf[sectorTableBufPos].statusRegister1 = st1;
+        sectorTableBuf[sectorTableBufPos].statusRegister2 = st2;
         filePos = filePos + size_t(dataSize);
         if (filePos > nextFilePos) {
           throw Ep128Emu::Exception("unexpected end of track data "
@@ -363,7 +369,7 @@ namespace CPC464 {
       imageFile((std::FILE *) 0),
       nCylinders(0),
       nSides(0),
-      writeProtectFlag(true),
+      writeProtectFlag(true), pendingHostWrites(false), physicalMedia(false),
       currentCylinder(1),
       randomSeed(0)
   {
@@ -376,16 +382,42 @@ namespace CPC464 {
 
   CPCDiskImage::~CPCDiskImage()
   {
-    // close image file
-    openDiskImage((char *) 0);
+    // Explicit eject and graceful stop perform the retryable preflight.
+    // A destructor cannot propagate an exception or keep a live VM owner.
+    try { openDiskImage((char *) 0); }
+    catch (...) {
+      if (imageFile) std::fclose(imageFile);
+      delete[] trackTable;
+      delete[] sectorTableBuf;
+    }
+  }
+
+  bool CPCDiskImage::syncDiskImage()
+  {
+    if (!pendingHostWrites) return true;
+    if (!imageFile) return false;
+    std::clearerr(imageFile);
+    if (std::fflush(imageFile) != 0) return false;
+    if (!physicalMedia) {
+#ifdef WIN32
+      if (::_commit(::_fileno(imageFile)) != 0) return false;
+#else
+      if (::fsync(fileno(imageFile)) != 0) return false;
+#endif
+    }
+    pendingHostWrites = false;
+    return true;
   }
 
   void CPCDiskImage::openDiskImage(const char *fileName)
   {
-    // close any previous image file first
+    // The old handle and geometry remain owned on a failed sync.
+    if (!syncDiskImage())
+      throw Ep128Emu::Exception("CPC FDD: write/sync failed; disk remains mounted; retry");
     if (imageFile)
-      std::fclose(imageFile);           // FIXME: errors are ignored here
+      std::fclose(imageFile);
     imageFile = (std::FILE *) 0;
+    physicalMedia = false;
     if (trackTable)
       delete[] trackTable;
     trackTable = (CPCDiskTrackInfo *) 0;
@@ -399,8 +431,10 @@ namespace CPC464 {
     if (fileName == (char *) 0 || fileName[0] == '\0')
       return;
     try {
-      if (openFloppyDevice(fileName))
+      if (openFloppyDevice(fileName)) {
+        physicalMedia = true;
         return;
+      }
       // open image file
       imageFile = Ep128Emu::fileOpen(fileName, "r+b");
       if (!imageFile) {
@@ -553,6 +587,11 @@ namespace CPC464 {
     if (physicalSector < 0 || physicalSector >= int(t.nSectors))
       return FDC765::CPCDISK_ERROR_SECTOR_NOT_FOUND;
     CPCDiskSectorInfo&  s = t.sectorTable[physicalSector];
+    // The CPC has no track writeback buffer: failed writes return an error
+    // to the guest, which must retry the sector. Track host persistence
+    // separately until a successful boundary sync.
+    std::clearerr(imageFile);
+    pendingHostWrites = true;
     FDC765::CPCDiskError  err = FDC765::CPCDISK_NO_ERROR;
     if ((statusRegister2 ^ s.statusRegister2) & 0x40) {
       err = FDC765::CPCDISK_ERROR_WRITE_FAILED;

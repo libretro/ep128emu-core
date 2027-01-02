@@ -27,6 +27,11 @@ namespace TVC64 {
 
   void TVC64VM::saveState(Ep128Emu::File& f)
   {
+#ifdef ENABLE_A02_2DFX
+
+    if (a02Device.touched())
+      throw Ep128Emu::Exception("2DFX active: TVC snapshot/rewind unavailable");
+#endif
     memory.saveState(f);
     ioPorts.saveState(f);
     crtc.saveState(f);
@@ -77,6 +82,11 @@ namespace TVC64 {
 
   void TVC64VM::recordDemo(Ep128Emu::File& f)
   {
+#ifdef ENABLE_A02_2DFX
+
+    if (a02Device.touched())
+      throw Ep128Emu::Exception("2DFX active: TVC demo unavailable");
+#endif
     // turn off tape motor, stop any previous demo recording or playback,
     // and reset keyboard state
     tapeInputSignal = 0;
@@ -93,7 +103,7 @@ namespace TVC64 {
     saveMachineConfiguration(f);
     saveState(f);
     demoBuffer.clear();
-    demoBuffer.writeUInt32(0x0002000B); // version 2.0.11
+    demoBuffer.writeUInt32(0x0002000B); // demo format identifier
     demoFile = &f;
     isRecordingDemo = true;
     setCallback(&demoRecordCallback, this, true);
@@ -123,8 +133,78 @@ namespace TVC64 {
 
   // --------------------------------------------------------------------------
 
+  bool TVC64VM::getIsRewindRestoreSupported() const
+  {
+#ifdef ENABLE_A02_2DFX
+    // 2DFX RRAM is external to the current bounded VM rewind snapshot.
+    if (a02Device.touched())
+      return false;
+#endif
+    if (z80.hasOpenHostFile())
+      return false;
+    for (int i=0; i<4; i++) {
+      if (floppyDrives[i].haveDisk())
+        return false;
+    }
+    return !(haveTape() && getTapeButtonState() != 0 && getIsTapeMotorOn());
+  }
+
+  uint64_t TVC64VM::getRewindHostIOEpoch() const
+  {
+    return rewindHostIOEpoch;
+  }
+
+  void TVC64VM::setRewindRenderMode(bool enabled)
+  {
+    rewindRenderMode = enabled;
+  }
+
+  void TVC64VM::setWorkingDirectory(const std::string& dirName_)
+  {
+    Ep128Emu::VirtualMachine::setWorkingDirectory(dirName_);
+    ++rewindHostIOEpoch;
+  }
+
+  void TVC64VM::setEnableFileIO(bool enabled)
+  {
+    Ep128Emu::VirtualMachine::setEnableFileIO(enabled);
+    ++rewindHostIOEpoch;
+  }
+
+  bool TVC64VM::getRewindRuntimeState(
+      Ep128Emu::VirtualMachine::RewindRuntimeState& state) const
+  {
+    state.cyclePhaseLow = crtcCyclesRemainingL;
+    state.cyclePhaseHigh = crtcCyclesRemainingH;
+    videoRenderer.getRewindState(state.machineData);
+    state.valid = true;
+    return true;
+  }
+
+  bool TVC64VM::restoreRewindRuntimeState(
+      const Ep128Emu::VirtualMachine::RewindRuntimeState& state)
+  {
+    if (!state.valid)
+      return false;
+    crtcCyclesRemainingL = state.cyclePhaseLow;
+    crtcCyclesRemainingH = state.cyclePhaseHigh;
+    return videoRenderer.restoreRewindState(state.machineData);
+  }
+
+  void TVC64VM::setRewindRestoreMode(bool enabled)
+  {
+    rewindRestoreMode = enabled;
+    if (enabled)
+      snapshotLoadFlag = false;
+  }
+
   void TVC64VM::loadState(Ep128Emu::File::Buffer& buf)
   {
+#ifdef ENABLE_A02_2DFX
+
+    if (a02Device.touched())
+      throw Ep128Emu::Exception("2DFX active: TVC snapshot/rewind unavailable");
+#endif
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();
@@ -132,11 +212,17 @@ namespace TVC64 {
       buf.setPosition(buf.getDataSize());
       throw Ep128Emu::Exception("incompatible TVC snapshot version");
     }
-    stopDemo();
-    snapshotLoadFlag = true;
-    // reset floppy and SD card emulation, as the state of these is not saved
-    resetFloppyDrives(true);
-    z80.closeFile();
+    if (!rewindRestoreMode) {
+      stopDemo();
+      snapshotLoadFlag = true;
+      // Normal snapshot files do not save complete external floppy/file state.
+      resetFloppyDrives(true);
+      z80.closeFile();
+    }
+    else {
+      // Rewind stays on the same live timeline: preserve external I/O state.
+      snapshotLoadFlag = false;
+    }
     try {
       z80.triggerInterrupt();
       videoRenderer.setVideoMemory(memory.getVideoMemory());
@@ -214,6 +300,11 @@ namespace TVC64 {
 
   void TVC64VM::loadDemo(Ep128Emu::File::Buffer& buf)
   {
+#ifdef ENABLE_A02_2DFX
+
+    if (a02Device.touched())
+      throw Ep128Emu::Exception("2DFX active: TVC demo unavailable");
+#endif
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();

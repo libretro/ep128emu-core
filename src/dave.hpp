@@ -135,6 +135,7 @@ namespace Ep128 {
     int     int_1_active;
     int     int_2_active;
     uint32_t  audioOutput;
+    bool      rewindRestoreMode;
     uint8_t page0Segment;
     uint8_t page1Segment;
     uint8_t page2Segment;
@@ -242,6 +243,15 @@ namespace Ep128 {
      * +------+-------+-------+-------+-------+-------+-------+-------+-------+
      */
     void setKeyboardState(int keyCode, int state);
+    bool isKeyboardIdle() const
+    {
+      for (unsigned i=0;i<16;++i)
+        if (keyboardState[i]!=0xFFU) return false;
+      return true;
+    }
+    bool getKeyboardState(int keyCode) const {
+      return !(keyboardState[(keyCode & 0x78) >> 3] & (1U << (keyCode & 7)));
+    }
     inline void setMouseInput(uint8_t value)
     {
       mouseInput = value;
@@ -260,6 +270,10 @@ namespace Ep128 {
      */
     void saveState(Ep128Emu::File::Buffer&);
     void saveState(Ep128Emu::File&);
+    inline void setRewindRestoreMode(bool enabled)
+    {
+      rewindRestoreMode = enabled;
+    }
     /*!
      * Load snapshot.
      */

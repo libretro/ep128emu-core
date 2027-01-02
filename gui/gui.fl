@@ -1,0 +1,763 @@
+# data file for the Fltk User Interface Designer (fluid)
+version 1.0109 
+do_not_include_H_from_C 
+header_name {.hpp} 
+code_name {.cpp}
+decl {\#include "gui.hpp"} {selected
+} 
+
+class Ep128EmuGUI {open
+} {
+  decl {void queueWindowsDroppedFiles(const std::string& files);} {public
+  }
+  decl {friend void ep128emuShutdownBetaPre(Ep128EmuGUI&);} {public
+  }
+  decl {friend void ep128emuShutdownBetaPost(Ep128EmuGUI&);} {public
+  }
+  decl {friend class Ep128EmuMenuBar;} {public
+  }
+  decl {friend class Ep128EmuGUI_DiskConfigWindow;} {public
+  }
+  decl {friend class Ep128EmuGUI_DisplayConfigWindow;} {public
+  }
+  decl {friend class Ep128EmuGUI_KbdConfigWindow;} {public
+  }
+  decl {friend class Ep128EmuGUI_SoundConfigWindow;} {public
+  }
+  decl {friend class Ep128EmuGUI_MachineConfigWindow;} {public
+  }
+  decl {friend class Ep128EmuGUI_DebugWindow;} {public
+  }
+  decl {friend class Cbm1541DebuggerWindow;} {public
+  }
+  decl {friend class Ep128EmuGUIMonitor;} {public
+  }
+  decl {friend class Ep128EmuGUI_AboutWindow;} {public
+  }
+  decl {friend class Ep128EmuGUI_ShortcutConfigWindow;} {public
+  }
+  decl {Ep128Emu::VideoDisplay& display;} {}
+  decl {Ep128Emu::AudioOutput& audioOutput;} {}
+  decl {Ep128Emu::VirtualMachine& vm;} {}
+  decl {Ep128Emu::VMThread& vmThread;} {}
+  decl {Ep128Emu::EmulatorConfiguration& config;} {}
+  decl {Ep128Emu::FLTKDisplay_ *flDisplay;} {}
+  decl {Fl_Window *emulatorWindow;} {}
+  decl {uintptr_t mainThreadID;} {}
+  decl {int displayMode;} {}
+  decl {bool pixelPerfectEnabled;} {}
+  decl {bool snapshotRuntimeMemoryActive;} {}
+  decl {int pixelPerfectPreviousWidth;} {}
+  decl {int pixelPerfectPreviousHeight;} {}
+  decl {int pixelPerfectMenuScreenNum;} {}
+  decl {float pixelPerfectMenuScreenScale;} {}
+  decl {int pixelPerfectMenuDisplayMode;} {}
+  decl {int mouseXOffset;} {}
+  decl {int mouseYOffset;} {}
+  decl {bool exitFlag;} {}
+  decl {bool errorFlag;} {}
+  decl {int restartMachineType;} {}
+  decl {int restartLoadType;} {}
+  decl {std::string restartLoadFileName;} {}
+  decl {int oldWindowWidth;} {}
+  decl {int oldWindowHeight;} {}
+  decl {int oldDisplayMode;} {}
+  decl {int mainWindowPositionX;} {}
+  decl {int mainWindowPositionY;} {}
+  decl {int oldDemoStatus;} {}
+  decl {int32_t oldSpeedPercentage;} {}
+  decl {bool oldPauseFlag;} {}
+  decl {bool runtimeHUDEnabled;} {}
+  decl {bool tapeREMDisplayEnabled;} {}
+  decl {bool a02Enabled;} {}
+  decl {bool a02ProfileEnabled;} {}
+  decl {bool a02Profile122;} {}
+  decl {bool a02Model122;} {}
+  decl {bool a02StartupDemoOverride;} {}
+  decl {bool a02ShowSprites;} {}
+  decl {bool a02ShowNative, a02ShowBack, a02ShowFront;} {}
+  decl {bool cbmMftEnabled;} {}
+  decl {bool cbmMftProfileEnabled;} {}
+  decl {bool cbmMftEOI;} {}
+  decl {bool cbmMftPrinterEnabled;} {}
+  decl {bool cbmPrinterSoundEnabled;} {}
+  decl {bool escpPrinterFast;} {}
+  decl {std::string cbmMftPrinterDirectory;} {}
+  decl {void toggleCbmMftPrinter();} {}
+  decl {void saveCbmMftPrinterOutput();} {}
+  decl {void newCbmMftPrinterPaper();} {}
+  decl {CbmPrinterSpool cbmPrinterSpool;} {}
+  decl {CbmPrinterPreviewWindow* cbmPrinterPreview;} {}
+  decl {Cbm1541DebuggerWindow* cbm1541Debugger;} {}
+  decl {static void menuCallback_Debug_Cbm1541(Fl_Widget*, void*);} {}
+  decl {void shutdownCbm1541Debugger();} {}
+  decl {void destroyCbm1541Debugger();} {}
+
+  decl {Ep128Emu::Timer cbmPrinterPollTimer;} {}
+  decl {bool drainCbmMftPrinter();} {}
+  decl {void pollCbmMftPrinter();} {}
+  decl {static void cbmPrinterServiceTimeout(void*);} {}
+  decl {void refreshCbmMftPrinterPreview();} {}
+  decl {void showCbmMftPrinterPreview();} {}
+  decl {void closeCbmMftPrinterPreview();} {}
+  decl {bool cbmMftDiskProtect;} {}
+  decl {bool cbmMftDrive8Enabled;} {}
+  decl {bool cbmMftExtraEnabled[3];} {}
+  decl {bool cbmMftExtraProtect[3];} {}
+  decl {std::string cbmMftExtraROM[3];} {}
+  decl {std::string cbmMftExtraDisk[3];} {}
+  decl {bool& cbmDriveEnabled(unsigned unit);} {}
+  decl {bool& cbmDriveProtect(unsigned unit);} {}
+  decl {std::string& cbmDriveROM(unsigned unit);} {}
+  decl {std::string& cbmDriveDisk(unsigned unit);} {}
+  decl {void toggleCbmMftDrive(unsigned unit);} {}
+  decl {uint32_t cbmQuickLoadPending;} {}
+  decl {uint32_t cbmColdResetEpochSeen;} {}
+  decl {void syncCbmMftColdReset(uint32_t publishedEpoch);} {}
+  decl {std::string cbmMftROMPath;} {}
+  decl {std::string cbmMftDiskPath;} {}
+  decl {std::string cbmMftDiskDirectory;} {}
+  decl {Fl_Box *a02LogoStatus;} {}
+  decl {Fl_Box *a02PowerLED;} {}
+  decl {bool a02EngineActive;} {}
+  decl {Fl_Window *a02DebugWindow;} {}
+  decl {Fl_Box *a02DebugStatusText;} {}
+  decl {Fl_Box *a02DebugLEDs[8];} {}
+  decl {int a02DebugLastStatus;} {}
+  decl {bool a02DebugLastEnabled;} {}
+  decl {bool a02DebugLastEngine;} {}
+  decl {bool diagnosticLoggingEnabled;} {}
+  decl {bool showInformationalDialogs;} {}
+  decl {bool betaDOSAutoEnterOnReset;} {}
+  decl {int betaDOSAutoEnterPolls;} {}
+  decl {std::string runtimeStatusText;} {}
+  decl {bool tapeRelayClickEnabled;} {}
+  decl {int floppyStepTimingModel;} {}
+  decl {bool floppyStepSoundEnabled;} {}
+  decl {void applyFloppyStepSoundLocked();} {}
+  decl {void applyTapeRelaySoundLocked();} {}
+  decl {void setFloppyStepTimingModel(int mode);} {}
+
+  decl {bool printerCaptureEnabled;} {}
+  decl {int printerCaptureOptInVersion;} {}
+  decl {int printerOutputFormat;} {}
+  decl {std::string printerOutputDirectory;} {}
+  decl {std::FILE *printerOutputFile;} {}
+  decl {uint64_t printerOverflowReported;} {}
+  decl {CbmPrinterSpool escpPrinterSpool;} {}
+  decl {CbmPrinterPreviewWindow* escpPrinterPreview;} {}
+  decl {std::string escpPrinterPending;} {}
+  decl {uint64_t escpPrinterRejected, escpPrinterLastCommitted;} {}
+  decl {bool drainEscpPrinter();} {}
+  decl {void showEscpPrinterPreview();} {}
+  decl {void closeEscpPrinterPreview();} {}
+  decl {void saveEscpPrinterRaw();} {}
+  decl {void newEscpPrinterPaper();} {}
+  decl {static void menuCallback_Machine_PrinterPreview(Fl_Widget *o, void *v);} {}
+  decl {int tapeMotorSpinUpDelayMs;} {}
+  decl {bool largeMenuEnabled;} {}
+  decl {int rewindHistoryLimitMiB;} {}
+  decl {bool rewindCaptureUserEnabled;} {}
+  decl {double measuredFPS;} {}
+  decl {uint64_t statsFrameSequence;} {}
+  decl {bool oldAudioRecordingFlag;} {}
+  decl {bool oldVideoRecordingFlag;} {}
+  decl {Ep128Emu::Timer audioRecordTimer;} {}
+  decl {Ep128Emu::Timer videoRecordTimer;} {}
+  decl {long oldTapeSampleRate;} {}
+  decl {int oldTapeSampleSize;} {}
+  decl {uint32_t oldFloppyDriveLEDState;} {}
+  decl {uint8_t oldCbmDriveLEDState;} {}
+  decl {uint8_t oldTapeRemoteState;} {}
+  decl {uint32_t oldTapeMotorClickCount;} {}
+  decl {bool oldForceTapeMotorOn;} {}
+  decl {bool oldTapeReadOnlyFlag;} {}
+  decl {long oldTapePosition;} {}
+  decl {uint32_t functionKeyState;} {}
+  decl {int functionKeyOwner[4];} {}
+  decl {std::map<int, int> guestAltKeyOwners;} {}
+  decl {int tapeButtonState;} {}
+  decl {int oldTapeButtonState;} {}
+  decl {std::string demoRecordFileName;} {}
+  decl {Ep128Emu::File *demoRecordFile;} {}
+  decl {std::string quickSnapshotFileName;} {}
+  decl {bool updateDisplayEntered;} {}
+  decl {bool debugWindowShowFlag;} {}
+  decl {bool debugWindowOpenFlag;} {}
+  decl {bool browseFileWindowShowFlag;} {}
+  decl {Ep128EmuNativePicker::Gate nativePickerGate;} {}
+  decl {int showNativeFileChooser();} {}
+  decl {void c09DiskPanelRefresh_();} {}
+
+  decl {std::atomic<bool> guestFileIOPickerActive;} {}
+  decl {int browseFileStatus;} {}
+  decl {Fl_Native_File_Chooser *browseFileWindow;} {}
+  decl {Fl_Window *windowToShow;} {}
+  decl {std::string snapshotDirectory;} {}
+  decl {std::string demoDirectory;} {}
+  decl {std::string soundFileDirectory;} {}
+  decl {std::string videoFileDirectory;} {}
+  decl {std::string videoCaptureOutputFileName;} {}
+  decl {std::string videoCaptureTempFileName;} {}
+  decl {int activeVideoCaptureFormat;} {}
+  decl {int audioRecordFormat;} {}
+  decl {std::string appShortcutStrings[EP_SC_COUNT];} {}
+  decl {int appShortcutKeys[EP_SC_COUNT];} {}
+  decl {int appShortcutModifiers[EP_SC_COUNT];} {}
+  decl {uint32_t appShortcutPressedMask;} {}
+  decl {std::string configDirectory;} {}
+  decl {std::string loadFileDirectory;} {}
+  decl {std::string tapeImageDirectory;} {}
+  decl {std::string diskImageDirectory;} {}
+  decl {Ep128EmuDiskFolderHistory diskImageFolderHistory;} {}
+  decl {unsigned int legacyFloppyFolderGroup() const;} {public
+  }
+  decl {bool browseDiskImage(std::string& fileName, unsigned int family, unsigned int drive, const char *pattern, const char *title);} {public
+  }
+  decl {void c09DiskPanelOpen_(bool restoreFocusAfterDisable);} {public
+  }
+  decl {void c09DiskPanelClose_(bool restoreFocus);} {public
+  }
+  decl {static void c09DiskPanelTick_(void *userData);} {public
+  }
+  decl {std::string romImageDirectory;} {}
+  decl {std::string speccyDOSMountedSDDPath;} {}
+  decl {bool speccyDOSWriteProtect;} {}
+  decl {bool betaDiskWriteProtect;} {}
+  decl {std::string betaDiskTemporaryDiskFile;} {}
+  decl {std::string c09SpeccyImagePath[4];} {}
+  decl {std::string c09BetaImagePath[4];} {}
+  decl {Ep128EmuZXRemount::State c09RememberedMedia;} {}
+  decl {std::string c09ActiveROMHash;} {}
+  decl {bool c09GracefulMediaStop;} {}
+  decl {void captureRememberedZXMedia();} {}
+  decl {std::string restoreRememberedZXMedia(unsigned family, const std::vector<uint8_t>& rom);} {}
+
+  decl {bool c09SpeccyWriteProtect[4];} {}
+  decl {bool c09BetaWriteProtect[4];} {}
+  decl {int betaDOSInputStep;} {}
+  decl {bool betaDOSInputPressed;} {}
+  decl {std::string debuggerDirectory;} {}
+  decl {std::string screenshotDirectory;} {}
+  decl {std::string autoScreenshotDirectory;} {}
+  decl {bool screenshotSoundEnabled;} {}
+  decl {std::string screenshotFileName;} {}
+  decl {unsigned int screenshotSequence;} {}
+  decl {std::string recentDiskImages[10];} {}
+  decl {std::string recentTapeImages[10];} {}
+  decl {std::string recentSnapshots[10];} {}
+  decl {std::string recentConfigurations[10];} {}
+  decl {bool dropPasteExpected;} {}
+  decl {std::string pendingDroppedFiles;} {}
+  decl {std::string archiveTemporaryDirectory;} {}
+  decl {std::string archiveAutoRunText;} {}
+  decl {size_t archiveAutoRunPosition;} {}
+  decl {int archiveAutoRunPhase;} {}
+  decl {int archiveAutoRunKeyCode;} {}
+  decl {bool archiveAutoRunShift;} {}
+  decl {unsigned int archiveAutoRunPreviousSpeedPercentage;} {}
+  decl {bool archiveAutoRunSpeedOverrideActive;} {}
+  decl {uint64_t archiveAutoRunBootFrameStart;} {}
+  decl {uint64_t archiveAutoRunPostStartupFrame;} {}
+  decl {uint64_t archiveAutoRunKeyFrameStart;} {}
+  decl {Ep128Emu::File::Buffer archiveOriginalConfigState;} {}
+  decl {bool archiveTemporaryConfigActive;} {}
+  decl {Ep128Emu::ConfigurationDB guiConfig;} {}
+  decl {Ep128EmuGUI_DiskConfigWindow *diskConfigWindow;} {}
+  decl {Ep128EmuGUI_DisplayConfigWindow *displaySettingsWindow;} {}
+  decl {Ep128EmuGUI_KbdConfigWindow *keyboardConfigWindow;} {}
+  decl {Ep128EmuGUI_SoundConfigWindow *soundSettingsWindow;} {}
+  decl {Ep128EmuGUI_MachineConfigWindow *machineConfigWindow;} {}
+  decl {Ep128EmuGUI_DebugWindow *debugWindow;} {}
+  decl {Ep128EmuGUI_AboutWindow *aboutWindow;} {}
+  decl {Ep128EmuGUI_ShortcutConfigWindow *shortcutConfigWindow;} {}
+  decl {Ep128Emu::JoystickInput joystickInput;} {}
+  decl {Ep128Emu::Timer statsTimer;} {}
+  decl {char windowTitleBuf[256];} {}
+  decl {unsigned int savedSpeedPercentage;} {}
+  decl {float mouseXScale;} {}
+  decl {float mouseYScale;} {}
+  decl {int mouseXMin;} {}
+  decl {int mouseYMin;} {}
+  decl {int prvMouseXPos;} {}
+  decl {int prvMouseYPos;} {}
+  decl {int prvMouseButtonState;} {}
+  decl {void init_();} {}
+  decl {void updateDisplay_windowTitle();} {}
+  decl {void updateDisplay_windowMode();} {}
+  decl {void updateDisplay_windowSize();} {}
+  decl {void getPixelPerfectDisplayRect(int& x, int& y, int& w, int& h);} {}
+  decl {void getPixelPerfectWindowSize(float ppu, int& w, int& h);} {}
+  decl {void updatePixelPerfectMenuLabel(bool force = false);} {}
+  decl {void resizePixelPerfectWindow();} {}
+  decl {void applyPixelPerfectDisplayState(bool remapHighRes_ = true);} {}
+  decl {void pollPrinterOutput();} {}
+  decl {void setPrinterOutputFormat(int fmt);} {}
+  decl {void closePrinterOutputFile();} {}
+  decl {void setTapeMotorSpinUpDelay(int ms);} {}
+  decl {unsigned int getEffectiveTapeMotorSpinUpDelayMs() const;} {}
+  decl {void updateRecordingStatusDisplay();} {}
+  decl {void updateA02DebugPanel();} {}
+  decl {void updateRuntimeStatusDisplay(const Ep128Emu::VMThread::VMThreadStatus& status);} {}
+  decl {void syncRecordingStatusState();} {}
+  decl {void updateDisplay(double t = 0.025);} {public
+  }
+  decl {void errorMessage(const char *msg);} {public
+  }
+  decl {Fl_Menu_Item& getMenuItem(int n);} {}
+  decl {int getMenuItemIndex(int n);} {}
+  decl {void createMenus();} {}
+  decl {int getMenuBarHeight() const;} {}
+  decl {void applyMenuSize();} {}
+  decl {void applyTapeREMDisplay();} {}
+  decl {void applyRewindHistoryLimit();} {}
+  decl {void requestMachineRestart(int machineType);} {}
+  decl {void requestMachineRestartAndLoad(int machineType, int loadType, const std::string& fileName);} {}
+  decl {bool prepareMachineTypedLoad(int fileMachineType, const std::string& fileName, int loadType, bool addRecent);} {}
+  decl {void run();} {public
+  }
+  decl {int getRestartMachineType() const { return restartMachineType; }} {public
+  }
+  decl {int getRestartLoadType() const { return restartLoadType; }} {public
+  }
+  decl {const std::string& getRestartLoadFileName() const { return restartLoadFileName; }} {public
+  }
+  decl {void resizeWindow(int w, int h);} {}
+  decl {void restoreMainWindowPosition();} {}
+  decl {void positionAuxiliaryWindow(Fl_Window *w);} {public
+  }
+  decl {void sendMouseEvent(bool enableButtons, bool mouseWheelEvent);} {}
+  decl {static int handleFLTKEvent(void *userData, int event);} {}
+  decl {bool lockVMThread(size_t t = 2000);} {public
+  }
+  decl {void unlockVMThread();} {public
+  }
+  decl {bool browseFile(std::string& fileName, std::string& dirName, const char *pattern, int type, const char *title, bool confirmOverwrite = true);} {public
+  }
+  decl {bool browseAudioOutputFile(std::string& fileName);} {public
+  }
+  decl {void writeFile(Ep128Emu::File& f, const char *fileName);} {public
+  }
+  decl {void applyEmulatorConfiguration(bool updateWindowFlag_ = false, bool explicitFileIOChange = false, bool preserveRuntimeFileIO = false);} {public
+  }
+  decl {void setSnapshotRuntimeMemoryActive(bool active);} {public
+  }
+  decl {bool getSnapshotRuntimeMemoryActive() const { return snapshotRuntimeMemoryActive; }} {public
+  }
+  decl {void updateMenu();} {}
+  decl {bool setApplicationShortcuts(const std::string *values, std::string& error);} {}
+  decl {void resetApplicationShortcuts();} {}
+  decl {void refreshApplicationShortcutMenus();} {}
+  decl {void syncTimelineKeyState(int shortcutIndex, bool pressed);} {}
+  decl {bool handleApplicationShortcut(int keyCode, bool isKeyPress);} {}
+  decl {bool isGuestAltKey(int key);} {}
+  decl {bool guestAltChord();} {}
+  decl {static void nextFrameRepeatCallback(void *userData);} {}
+  decl {static void previousFrameRepeatCallback(void *userData);} {}
+  decl {static void errorMessageCallback(void *userData, const char *msg);} {}
+  decl {static void fileNameCallback(void *userData, std::string& fileName);} {}
+  decl {static void videoFileNameCallback(void *userData, std::string& fileName);} {}
+  decl {static void fltkCheckCallback(void *userData);} {}
+  decl {static void screenshotCallback(void *userData, const unsigned char *buf, int w_, int h_);} {}
+  decl {static void pollJoystickInput(void *userData);} {}
+  decl {bool closeDemoFile(bool stopDemo_);} {}
+  decl {void saveQuickConfig(int n);} {}
+  decl {void addRecentFile(std::string *list, const std::string& fileName);} {}
+  decl {void removeRecentFile(std::string *list, int n);} {}
+  decl {void refreshRecentMenus();} {}
+  decl {void loadSnapshotFile(const std::string& fileName, bool addRecent = true);} {}
+  decl {void loadConfigFile(const std::string& fileName, bool addRecent = true);} {}
+  decl {void openTapeImageFile(const std::string& fileName, bool addRecent = true);} {}
+  decl {void insertFloppyAImageFile(const std::string& fileName, bool addRecent = true);} {}
+  decl {void processDroppedFiles(const std::string& fileList);} {}
+  decl {bool processDroppedArchive(const std::string& fileName);} {}
+  decl {bool chooseArchiveProgram(const std::string& directory, const std::vector<std::string>& programs, std::string& selectedFile);} {}
+  decl {bool chooseArchiveRunConfiguration(const std::string& archiveDirectory, const std::string& programFile, bool& useStandard128K);} {}
+  decl {bool archiveCurrentSetupSupportsAutoRun() const;} {}
+  decl {bool archiveStandard128KAvailable() const;} {}
+  decl {void applyArchiveStandard128KConfiguration();} {}
+  decl {void restoreArchivePersistentConfiguration();} {}
+  decl {void rollbackArchiveTemporaryConfiguration();} {}
+  decl {void finishArchiveFileIOOverride(bool updateWindowFlag_, bool replaceConfiguration_);} {}
+  decl {void startArchiveAutoRun(const std::string& programFile);} {}
+  decl {void restoreArchiveAutoRunSpeed();} {}
+  decl {void archiveAutoRunStep();} {}
+  decl {static void archiveAutoRunCallback(void *userData);} {}
+  decl {void rememberDiskImage(const std::string& fileName) { addRecentFile(recentDiskImages, fileName); }} {public
+  }
+  decl {static void droppedFileCallback(void *userData);} {}
+  decl {static void menuCallback_File_LoadFile(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_LoadSnapshot(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_RecentDisk(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_RecentTape(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_RecentSnapshot(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_RecentConfig(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_RecentClearAll(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_LoadConfig(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_SaveConfig(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_SaveMainCfg(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_RevertCfg(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_QSFileName(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_QSLoad(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_QSSave(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_SaveSnapshot(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_RecordDemo(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_RecordDemoSeries(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_LoadDemoSeries(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_StopDemo(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_RecordSound(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_StopSndRecord(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_RecordVideo(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_StopAVIRecord(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_Screenshot(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_ScreenshotAs(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_ScreenshotSound(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_CbmPrinterSound(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_PrinterFast(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_AutoScreenshotFolder(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_File_AutoScreenshotDefault(Fl_Widget *o, void *v);} {}
+  decl {static void screenshotNoticeTimeout(void *userData);} {}
+  decl {void screenshotSavedNotice(const std::string& path);} {}
+  decl {static void screenshotAsCallback(void *userData, const unsigned char *buf, int w, int h);} {}
+  decl {void saveScreenshot(const unsigned char *buf, int w, int h, bool saveAs);} {}
+  decl {bool checkWritableSDDBeforeShutdown();} {}
+  decl {bool stopVMForGracefulShutdown();} {}
+  decl {static void menuCallback_File_Quit(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Pause(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_NextFrame(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_PreviousFrame(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Previous100(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Next100(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_OldestFrame(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_LatestFrame(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RewindCapture(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RewindHistory16(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RewindHistory32(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RewindHistory64(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RewindHistory128(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RewindHistory256(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RestartAsEP(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RestartAsZX(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RestartAsCPC(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_RestartAsTVC(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_FullSpeed(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Speed_10(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Speed_25(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Speed_50(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Speed_100(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Speed_200(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Speed_400(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_OpenTape(Fl_Widget *o, void *v);} {}
+  decl {void enableSpeccyDOSROM(const std::vector<uint8_t>& rom);} {}
+  decl {static void menuCallback_Machine_SpeccyDOSBundled1770(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_SpeccyDOSBundled1772(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_SpeccyDOSROM(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_SpeccyDOSDisk(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_SpeccyDOSWriteProtect(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_SpeccyDOSEject(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_SpeccyDOSDisable(Fl_Widget *o, void *v);} {}
+  decl {void enableBetaDiskROM(const std::vector<uint8_t>& rom);} {}
+  decl {static void menuCallback_Machine_BetaDiskBundled503(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_BetaDiskBundled504(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_BetaDiskBundled604(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_BetaDiskROM(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_BetaDiskEnterDOS(Fl_Widget *o, void *v);} {}
+  decl {static void betaDOSInputCallback(void *userData);} {}
+  decl {void betaDOSInputTick();} {}
+  decl {void armBetaDOSAutoEnterIfReady();} {}
+  decl {void cancelBetaDOSAutoEnter();} {}
+  decl {static void betaDOSAutoEnterCallback(void *userData);} {}
+  decl {void betaDOSAutoEnterTick();} {}
+  decl {static void menuCallback_Machine_BetaDiskAutoEnter(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_BetaDiskTRD(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_BetaDiskWriteProtect(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_BetaDiskEject(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_BetaDiskDisable(Fl_Widget *o, void *v);} {}
+  decl {void applyCbmMftEnabled(bool enabled);} {}
+  decl {static void menuCallback_CbmMftEnable(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_CbmMftROM(Fl_Widget *o, void *v, unsigned unit = 8);} {}
+  decl {static void menuCallback_CbmMftProtect(Fl_Widget *o, void *v, unsigned unit = 8);} {}
+  decl {void syncCbmMftMedia();} {}
+  decl {static void menuCallback_CbmMftQuickLoad(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_CbmMftDisk(Fl_Widget *o, void *v, unsigned unit = 8);} {}
+  decl {void insertCbmMftDisk(std::string path, unsigned unit = 8, bool readOnly = true);} {}
+  decl {int cbmMftActiveDrive();} {public
+  }
+  decl {static void menuCallback_CbmMftActive(Fl_Widget *, void *, unsigned unit);} {public
+  }
+  decl {static void menuCallback_CbmMftNew(Fl_Widget *o, void *v, unsigned unit = 8);} {}
+  decl {static void menuCallback_CbmMftEject(Fl_Widget *o, void *v, unsigned unit = 8);} {}
+  decl {static void menuCallback_CbmMftEOI(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_PrinterCapture(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_PrinterFormatText(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_PrinterFormatRaw(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_PrinterNewFile(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapePlay(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeForce(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeSpin0(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeSpin500(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeSpin1000(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeSpin1500(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeStop(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeRecord(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeRewind(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapePrvCP(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeBwd10s(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeBwd60s(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeNxtCP(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeFwd10s(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeFwd60s(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_AddCP(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_DeleteCP(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_DeleteCPs(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TapeClose(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Reset(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_NMI(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_DiskMagic(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_ColdReset(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_ResetFreqs(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_ResetAll(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_QuickCfgL1(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_QuickCfgL2(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_QuickCfgS1(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_QuickCfgS2(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_Configure(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TwoDFXDebug(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_DpySize1(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_DpySize2(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_DpySize3(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_DpyMode(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_DpyPixelPerfect(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_MenuSizeStandard(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_MenuSizeLarge(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_DpyConfig(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_RuntimeHUD(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_TapeREMDisplay(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TwoDFX(Fl_Widget *o, void *v);} {}
+  decl {void selectA02Model(bool newer);} {}
+  decl {static void menuCallback_A02Model114(Fl_Widget *, void *);} {}
+  decl {static void menuCallback_A02Model122(Fl_Widget *, void *);} {}
+  decl {static void menuCallback_Machine_TwoDFXSprites(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TwoDFXNative(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TwoDFXBack(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_TwoDFXFront(Fl_Widget *o, void *v);} {}
+  decl {void toggleA02Layer(unsigned layer, bool& show);} {}
+  decl {static void menuCallback_Options_InformationDialogs(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_DiagToggle(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_DiagPath(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_SndIncVol(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_SndDecVol(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_SndConfig(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_TapeRelayClick(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyStepSound(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyTimingFast(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyTiming1770(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyTiming1772(Fl_Widget *o, void *v);} {}
+
+  decl {static void menuCallback_Options_FloppyRmA(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyRmB(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyRmC(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyRmD(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyRmv(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyRpA(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyRpB(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyRpC(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyRpD(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyRpl(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FloppyCfg(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_PPriority(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_KbdConfig(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_AppShortcuts(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Options_FileIODir(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Debug_OpenDebugger(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Help_About(Fl_Widget *o, void *v);} {}
+  Function {Ep128EmuGUI(Ep128Emu::VideoDisplay& display_, Ep128Emu::AudioOutput& audioOutput_, Ep128Emu::VirtualMachine& vm_, Ep128Emu::VMThread& vmThread_, Ep128Emu::EmulatorConfiguration& config_) : display(display_), audioOutput(audioOutput_), vm(vm_), vmThread(vmThread_), config(config_), joystickInput(true), escpPrinterSpool(true,true)} {open
+  } {
+    code {{
+  this->init_();
+}} {}
+    Fl_Window mainWindow {
+      label ep128emu open
+      xywh {248 54 400 360} type Single color 48 resizable
+      code0 {o->add(emulatorWindow);} size_range {384 348 1536 1182} visible
+    } {
+      Fl_Menu_Bar mainMenuBar {open
+        xywh {0 2 380 30} box FLAT_BOX color 48 class Ep128EmuMenuBar
+      } {}
+      Fl_Group diskStatusDisplayGroup {open
+        xywh {410 0 30 30} box PLASTIC_THIN_UP_BOX color 255
+      } {
+        Fl_Box driveALEDDisplay {
+          xywh {416 2 18 5} box THIN_DOWN_BOX color 56
+        }
+        Fl_Box driveBLEDDisplay {
+          xywh {416 9 18 5} box THIN_DOWN_BOX color 56
+        }
+        Fl_Box driveCLEDDisplay {
+          xywh {416 16 18 5} box THIN_DOWN_BOX color 56
+        }
+        Fl_Box driveDLEDDisplay {
+          xywh {416 23 18 5} box THIN_DOWN_BOX color 56
+        }
+        Fl_Box cbmDrive8LED {
+          tooltip {CBM drive 8: green = power, red = activity}
+          xywh {425 2 12 5} box THIN_DOWN_BOX color 56 hide
+        }
+        Fl_Box cbmDrive9LED {
+          tooltip {CBM drive 9: green = power, red = activity}
+          xywh {425 9 12 5} box THIN_DOWN_BOX color 56 hide
+        }
+        Fl_Box cbmDrive10LED {
+          tooltip {CBM drive 10: green = power, red = activity}
+          xywh {425 16 12 5} box THIN_DOWN_BOX color 56 hide
+        }
+        Fl_Box cbmDrive11LED {
+          tooltip {CBM drive 11: green = power, red = activity}
+          xywh {425 23 12 5} box THIN_DOWN_BOX color 56 hide
+        }
+      }
+      Fl_Group statusDisplayGroup {open
+        xywh {40 330 360 30} color 48
+      } {
+        Fl_Box remCaptionDisplay {
+          label {REM:} tooltip {Enterprise tape remote outputs}
+          xywh {78 335 30 20} color 48 labelsize 11 labelcolor 0 align 16
+        }
+        Fl_Box rem1StatusDisplay {
+          tooltip {REM1 (Enterprise tape remote output)}
+          xywh {110 340 11 11} box OVAL_BOX color 56
+        }
+        Fl_Box rem1NumberDisplay {
+          label 1
+          xywh {122 335 11 20} color 48 labelsize 11 labelcolor 0 align 16
+        }
+        Fl_Box rem2StatusDisplay {
+          tooltip {REM2 (Enterprise tape remote output)}
+          xywh {136 340 11 11} box OVAL_BOX color 56
+        }
+        Fl_Box rem2NumberDisplay {
+          label 2
+          xywh {148 335 11 20} color 48 labelsize 11 labelcolor 0 align 16
+        }
+        Fl_Box demoStatusDisplay1 {
+          label {Demo:}
+          xywh {50 335 50 20} color 48 labelsize 12 align 20 hide
+        }
+        Fl_Box demoStatusDisplay2 {
+          xywh {171 335 14 20} box THIN_DOWN_BOX color 56 labelfont 5 labelsize 12 labelcolor 6 align 16
+        }
+        Fl_Box tapeInfoDisplay {
+          xywh {191 335 106 20} color 48 labelsize 12 align 16
+          code0 {o->label("Tape: none");}
+        }
+        Fl_Group videoRecordStatusDisplay {open
+          xywh {144 335 150 20} box THIN_DOWN_BOX color 56 hide
+        } {
+          Fl_Box videoRecordLabelDisplay {
+            label {REC V}
+            xywh {148 335 50 20} color 56 labelfont 5 labelsize 12 labelcolor 1 align 16
+          }
+          Fl_Box videoRecordTimeDisplay {
+            label {00:00}
+            xywh {198 335 90 20} color 56 labelfont 4 labelsize 12 labelcolor 6 align 16
+          }
+        }
+        Fl_Group audioRecordStatusDisplay {open
+          xywh {144 335 150 20} box THIN_DOWN_BOX color 56 hide
+        } {
+          Fl_Box audioRecordLabelDisplay {
+            label {REC A}
+            xywh {148 335 50 20} color 56 labelfont 5 labelsize 12 labelcolor 1 align 16
+          }
+          Fl_Box audioRecordTimeDisplay {
+            label {00:00}
+            xywh {198 335 90 20} color 56 labelfont 4 labelsize 12 labelcolor 6 align 16
+          }
+        }
+        Fl_Group tapePositionDisplay {open
+          xywh {298 335 100 20} box THIN_DOWN_BOX color 56 labelfont 4 labelsize 12 labelcolor 6 align 24
+        } {
+          Fl_Box tapeStatusDisplay {
+            xywh {298 335 20 20} color 56 labelfont 5 labelsize 12 labelcolor 6 align 24
+          }
+        }
+      }
+    }
+    Fl_Window errorMessageWindow {
+      label {ep128emu error} open
+      xywh {249 553 280 150} type Double color 48 modal visible
+    } {
+      Fl_Box {} {
+        xywh {10 10 260 95} box THIN_UP_BOX
+      }
+      Fl_Box errorMessageText {
+        xywh {20 15 240 85} box FLAT_BOX align 144
+      }
+      Fl_Button {} {
+        label OK
+        callback {errorMessageWindow->hide();}
+        xywh {105 115 70 25} selection_color 50
+      }
+    }
+    code {{
+  diskConfigWindow = new Ep128EmuGUI_DiskConfigWindow(*this);
+  displaySettingsWindow = new Ep128EmuGUI_DisplayConfigWindow(*this);
+  keyboardConfigWindow = new Ep128EmuGUI_KbdConfigWindow(*this);
+  soundSettingsWindow = new Ep128EmuGUI_SoundConfigWindow(*this);
+  machineConfigWindow = new Ep128EmuGUI_MachineConfigWindow(*this);
+  debugWindow = new Ep128EmuGUI_DebugWindow(*this);
+  aboutWindow = new Ep128EmuGUI_AboutWindow(*this);
+  shortcutConfigWindow = new Ep128EmuGUI_ShortcutConfigWindow(*this);
+}} {}
+  }
+  Function {~Ep128EmuGUI()} {open
+  } {
+    code {{
+  Fl::remove_timeout(&screenshotNoticeTimeout, (void *) this);
+  shutdownCbm1541Debugger();
+  debugWindow->hide();
+  ep128emuShutdownBetaPre(*this);
+  vmThread.quit(true);
+  ep128emuShutdownBetaPost(*this);
+  destroyCbm1541Debugger();
+  // VM has stopped: flush any last acknowledged output before closing.
+  if (printerOutputFile && typeid(vm) == typeid(Ep128::Ep128VM)) {
+    std::string remaining;
+    static_cast<Ep128::Ep128VM&>(vm).drainPrinterOutput(remaining);
+    if (!remaining.empty())
+      std::fwrite(remaining.data(), 1, remaining.size(), printerOutputFile);
+  }
+  closePrinterOutputFile();
+  closeCbmMftPrinterPreview();
+  closeEscpPrinterPreview();
+  errorMessageWindow->hide();
+  diskConfigWindow->hide();
+  displaySettingsWindow->hide();
+  keyboardConfigWindow->hide();
+  soundSettingsWindow->hide();
+  machineConfigWindow->hide();
+  aboutWindow->hide();
+  shortcutConfigWindow->hide();
+  mainWindow->hide();
+  Fl::remove_check(&fltkCheckCallback, (void *) this);
+  Fl::wait(0.0);
+  mainWindow->remove(*emulatorWindow);
+  delete errorMessageWindow;
+  delete browseFileWindow;
+  delete diskConfigWindow;
+  delete displaySettingsWindow;
+  delete keyboardConfigWindow;
+  delete soundSettingsWindow;
+  delete machineConfigWindow;
+  delete debugWindow;
+  delete aboutWindow;
+  delete shortcutConfigWindow;
+  if (a02DebugWindow) { a02DebugWindow->hide(); delete a02DebugWindow; }
+  delete mainWindow;
+  restoreArchivePersistentConfiguration();
+  config.vm.speedPercentage = 100U;
+  config.sound.file = "";
+  config.tape.imageFile = "";
+}} {}
+  }
+} 

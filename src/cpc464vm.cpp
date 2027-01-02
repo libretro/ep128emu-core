@@ -764,6 +764,8 @@ namespace CPC464 {
     CPC464VM& vm = *(reinterpret_cast<CPC464VM *>(userData));
     vm.tapeSamplesRemaining += vm.tapeSamplesPerCRTCCycle;
     if (vm.tapeSamplesRemaining >= 0) {
+      if (vm.rewindRenderMode)
+        throw Ep128Emu::Exception("Rewind CPC host tape I/O blocked");
       // assume tape sample rate < crtcFrequency
       vm.tapeSamplesRemaining -= (int64_t(1) << 32);
       uint8_t prvTapeInput = vm.tapeInputSignal;
@@ -1027,6 +1029,9 @@ namespace CPC464 {
       isRecordingDemo(false),
       isPlayingDemo(false),
       snapshotLoadFlag(false),
+      rewindRestoreMode(false),
+      rewindRenderMode(false),
+      rewindHostIOEpoch(0ULL),
       demoTimeCnt(0UL),
       floppyDrive((FDC765_CPC *) 0),
       floppyCycleCnt(1),
@@ -1095,6 +1100,11 @@ namespace CPC464 {
         (bool(ppiPortCState & 0x10) | getIsTapeMotorForcedOn());
     if (newTapeCallbackFlag != tapeCallbackFlag) {
       if (newTapeCallbackFlag == prvTapeCallbackFlag) {
+        // The physical host tape cursor is not in snapshot history.
+        if (rewindRenderMode && newTapeCallbackFlag)
+          throw Ep128Emu::Exception(
+              "Rewind CPC host tape activity blocked");
+        ++rewindHostIOEpoch;
         tapeCallbackFlag = newTapeCallbackFlag;
         tapeInputSignal = 0;
         updatePPIState();
@@ -1120,6 +1130,9 @@ namespace CPC464 {
 
   void CPC464VM::reset(bool isColdReset)
   {
+    for (int n = 0; n < 4; ++n)
+      if (!syncFloppyDisk(n))
+        throw Ep128Emu::Exception("FDD: write/sync failed; reset cancelled; retry");
     stopDemoPlayback();         // TODO: should be recorded as an event ?
     stopDemoRecording(false);
     z80.reset();
@@ -1238,12 +1251,18 @@ namespace CPC464 {
 
   void CPC464VM::getVMStatus(VMStatus& vmStatus_)
   {
+    vmStatus_.cbmDriveLEDState = 0U;
+    vmStatus_.cbmColdResetEpoch = 0U;
+    vmStatus_.cbmQuickLoadGeneration = 0U;
+    vmStatus_.cbmQuickLoadState = 0U;
     vmStatus_.tapeReadOnly = getIsTapeReadOnly();
     vmStatus_.tapePosition = getTapePosition();
     vmStatus_.tapeLength = getTapeLength();
     vmStatus_.tapeSampleRate = getTapeSampleRate();
     vmStatus_.tapeSampleSize = getTapeSampleSize();
     vmStatus_.floppyDriveLEDState = floppyDrive->getLEDState(0x0C);
+    vmStatus_.videoCaptureDurationSeconds =
+        (videoCapture ? videoCapture->getRecordedDurationSeconds() : 0.0);
     vmStatus_.isPlayingDemo = isPlayingDemo;
     if (demoFile != (Ep128Emu::File *) 0 && !isRecordingDemo)
       stopDemoRecording(true);
@@ -1255,7 +1274,8 @@ namespace CPC464 {
       bool yuvFormat_,
       void (*errorCallback_)(void *userData, const char *msg),
       void (*fileNameCallback_)(void *userData, std::string& fileName),
-      void *userData_)
+      void *userData_,
+      bool preserveAllVideoFrames_)
   {
     if (!videoCapture) {
       if (yuvFormat_) {
@@ -1264,7 +1284,7 @@ namespace CPC464 {
       }
       else {
         videoCapture = new Ep128Emu::VideoCapture_RLE8(
-                               &CPCVideo::convertPixelToRGB, frameRate_);
+                               &CPCVideo::convertPixelToRGB, frameRate_, preserveAllVideoFrames_);
       }
       videoCapture->setClockFrequency(crtcFrequency);
       setCallback(&videoCaptureCallback, this, true);
@@ -1293,19 +1313,27 @@ namespace CPC464 {
 
   void CPC464VM::setDiskImageFile(int n, const std::string& fileName_,
                                   int nTracks_, int nSides_,
-                                  int nSectorsPerTrack_)
+                                  int nSectorsPerTrack_, int bytesPerSector_)
   {
     (void) nTracks_;
     (void) nSides_;
     (void) nSectorsPerTrack_;
+    (void) bytesPerSector_; // CPC disk model is independent of EP WD177x
 #ifndef ENABLE_SDEXT
     if (n < 0 || n > 7)
 #else
     if (n < 0 || n > 8)
 #endif
       throw Ep128Emu::Exception("invalid disk drive number");
-    if (n < 4)
+    if (n < 4) {
+      ++rewindHostIOEpoch;  // invalidate both timeline directions on swap/eject
       floppyDrive->openDiskImage(n, fileName_.c_str());
+    }
+  }
+
+  bool CPC464VM::syncFloppyDisk(int n)
+  {
+    return n < 0 || n >= 4 || floppyDrive->syncDiskImage(n);
   }
 
   uint32_t CPC464VM::getFloppyDriveLEDState()
@@ -1315,6 +1343,7 @@ namespace CPC464 {
 
   void CPC464VM::setTapeFileName(const std::string& fileName)
   {
+    ++rewindHostIOEpoch;  // external tape cursor/media changes are not saved
     Ep128Emu::VirtualMachine::setTapeFileName(fileName);
     if (haveTape()) {
       tapeSamplesPerCRTCCycle =
@@ -1325,6 +1354,7 @@ namespace CPC464 {
 
   void CPC464VM::tapePlay()
   {
+    ++rewindHostIOEpoch;
     Ep128Emu::VirtualMachine::tapePlay();
     if (haveTape() && getIsTapeMotorOn() && getTapeButtonState() != 0)
       stopDemo();
@@ -1332,6 +1362,7 @@ namespace CPC464 {
 
   void CPC464VM::tapeRecord()
   {
+    ++rewindHostIOEpoch;
     Ep128Emu::VirtualMachine::tapeRecord();
     if (haveTape() && getIsTapeMotorOn() && getTapeButtonState() != 0)
       stopDemo();
@@ -1339,11 +1370,13 @@ namespace CPC464 {
 
   void CPC464VM::tapeStop()
   {
+    ++rewindHostIOEpoch;
     Ep128Emu::VirtualMachine::tapeStop();
   }
 
   void CPC464VM::tapeSeek(double t)
   {
+    ++rewindHostIOEpoch;
     Ep128Emu::VirtualMachine::tapeSeek(t);
   }
 

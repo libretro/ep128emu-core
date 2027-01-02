@@ -25,6 +25,8 @@
 #  include <direct.h>
 #  include <windows.h>
 #  include <process.h>
+#  include <io.h>
+#  include <fcntl.h>
 #else
 #  include <sys/time.h>
 #  include <unistd.h>
@@ -35,6 +37,9 @@
 #endif
 
 #include <errno.h>
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+#  include <cstdlib>
+#endif
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fstream>
@@ -305,9 +310,54 @@ namespace Ep128Emu {
     startTime = getRealTime_() - offs;
   }
 
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+  bool winPacingEnabled()
+  {
+    static const char *legacy = std::getenv("EP128EMU_LEGACY_PACING");
+    static const bool enabled = !(legacy && legacy[0] == '1' && !legacy[1]);
+    return enabled;
+  }
+  namespace {
+
+
+    struct HostWaitTimer {
+      HANDLE handle;
+      HostWaitTimer() : handle(NULL) {
+        typedef HANDLE (WINAPI *CreateTimerFn)(LPSECURITY_ATTRIBUTES,
+                                               LPCWSTR, DWORD, DWORD);
+        HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+        CreateTimerFn createTimer = kernel ? reinterpret_cast<CreateTimerFn>(
+            GetProcAddress(kernel, "CreateWaitableTimerExW")) : NULL;
+        if (createTimer)
+          handle = createTimer(NULL, NULL, 0x00000002UL,
+                               TIMER_MODIFY_STATE | SYNCHRONIZE);
+        if (!handle) handle = CreateWaitableTimerW(NULL, FALSE, NULL);
+      }
+      ~HostWaitTimer() { if (handle) CloseHandle(handle); }
+    };
+  }
+#endif
+
   void Timer::wait(double t)
   {
 #ifdef WIN32
+#  if defined(EP128EMU_WINPACING)
+    if (winPacingEnabled()) {
+      if (!(t > 0.0)) { Sleep(0); return; }
+      // Clamp to a finite DWORD millisecond wait, not INFINITE.
+      if (t > 4294967.294) t = 4294967.294;
+      static thread_local HostWaitTimer timer;
+      LARGE_INTEGER due;
+      due.QuadPart = -LONGLONG(t * 10000000.0 + 0.5);
+      if (!due.QuadPart) due.QuadPart = -1;
+      if (timer.handle && SetWaitableTimer(timer.handle, &due, 0, NULL,
+                                          NULL, FALSE) &&
+          WaitForSingleObject(timer.handle, INFINITE) == WAIT_OBJECT_0)
+        return;
+      Sleep(DWORD(t * 1000.0 + 0.999));
+      return;
+    }
+#  endif
     Sleep((unsigned int) (t * 1000.0 + 0.5));
 #else
     usleep((unsigned int) (t * 1000000.0 + 0.5));
@@ -402,6 +452,23 @@ namespace Ep128Emu {
     std::string dirName;
 
     dirName = "";
+#if defined(__linux__)
+    // An explicit per-process profile path is authoritative for *all*
+    // File(useHomeDirectory=true) reads and writes, including EP/ZX/CPC/TVC
+    // configs, GUI state and the makecfg installer. No implicit migration.
+    const char *profile = std::getenv("EP128EMU_HOME");
+    if (profile && profile[0]) {
+      if (profile[0] != '/')
+        throw Exception("EP128EMU_HOME must be an absolute directory path");
+      dirName = profile;
+      if (mkdir(dirName.c_str(), 0700) != 0 && errno != EEXIST)
+        throw Exception("cannot create EP128EMU_HOME profile directory");
+      struct stat info;
+      if (stat(dirName.c_str(), &info) != 0 || !S_ISDIR(info.st_mode))
+        throw Exception("EP128EMU_HOME is not a directory");
+      return dirName;
+    }
+#endif
 #ifndef WIN32
     if (std::getenv("HOME") != (char*) 0)
       dirName = std::getenv("HOME");
@@ -570,6 +637,28 @@ namespace Ep128Emu {
     fileName += s;
   }
 
+  void setFileNameExtension(std::string& fileName, const char *s)
+  {
+    if (s == (char *) 0 || s[0] == '\0' || fileName.empty())
+      return;
+
+    size_t basePos = fileName.find_last_of(":/\\");
+    basePos = (basePos == std::string::npos ? 0 : basePos + 1);
+    if (basePos >= fileName.length())
+      return;
+
+    size_t dotPos = fileName.find_last_of('.');
+    if (dotPos == std::string::npos || dotPos < basePos || dotPos == basePos) {
+      fileName += '.';
+      fileName += s;
+      return;
+    }
+
+    fileName.erase(dotPos + 1);
+    fileName += s;
+  }
+
+
 #ifdef WIN32
 
   void convertToUTF8(std::string& buf, const wchar_t *s)
@@ -651,6 +740,23 @@ namespace Ep128Emu {
     wchar_t *mode_ = &(tmpBuf2[0]);
     convertUTF8(fileName_, fileName, 480);
     convertUTF8(mode_, mode, 32);
+    // Win7 x86 uses MSVCRT, whose _wfopen does not understand ISO C11
+    // exclusive mode "wbx". The safe auto-screenshot path must create a
+    // new Unicode file atomically without truncating an existing capture.
+    if (std::strcmp(mode, "wbx") == 0) {
+      int fd = _wopen(fileName_, _O_BINARY | _O_WRONLY | _O_CREAT | _O_EXCL,
+                      _S_IREAD | _S_IWRITE);
+      if (fd < 0)
+        return (std::FILE *) 0;  // propagate EEXIST to caller
+      std::FILE *f = _wfdopen(fd, L"wb");
+      if (!f) {
+        const int savedError = errno;
+        _close(fd);
+        _wremove(fileName_);  // only the just-created empty file
+        errno = savedError;
+      }
+      return f;
+    }
     return _wfopen(fileName_, mode_);
   }
 

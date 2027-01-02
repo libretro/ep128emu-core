@@ -1,0 +1,28 @@
+{
+  "upstream": "https://github.com/istvan-v/sjasmep",
+  "commit": "b3317a81a40506d19441d5724a97b357c8afbda9",
+  "license": "permissive zlib-style notice in upstream source",
+  "upstream_files_sha256": {
+    "Makefile": "250a3e2378efbbcefe34c5a30a2ef8e9bda346c3dd82e31b617d086823ee1ab6",
+    "README.md": "c30450e2c688ec4a79018d4204b8ce5589e4b5c52d2a1b256e79adb102c5b2e5",
+    "sjasm.txt": "c9d4c65db888a98883bd28b0f963b4137bf293f8a401df1b6aee6a31eb3e0588",
+    "direct.cpp": "bc9ccc59e78ec9f001ba1396da209ead7188682c55b93cb50ce5c776a8aa7cc1",
+    "direct.h": "0c8b77b9c31a249dc7462a8dc6720f619f355f19b9bfec65567990a66879edba",
+    "loose.cpp": "f3c4171c1b63b5988fe6e943a44ae643f52e23b1d44ae29f458d9043c5f493b4",
+    "loose.h": "49155c46750e449ca6f89ee6ea8c771b3d054b111ec367228847acaac28ee0dd",
+    "parser.cpp": "72dd4d08a335da269868139b4897ff652eb10838c50093e32b0be61ca361e887",
+    "parser.h": "1b8bb5448ffc86a9d333f31f1a0697754a50069e451e1d61c2c9ca6057f4e6c6",
+    "piz80.cpp": "1ce689f3877075f9341867d6c4ef0514d05b8fdcb10ae9e5fe9d7d4b235e1a57",
+    "piz80.h": "4bde88cef0c33488672e65183c1441aef9359119cf0bca0e795b0de25032d1a4",
+    "reader.cpp": "c14507b2eaf542dddec60113a26283c0df2b320bbecbf6f1b32a991567b0587a",
+    "reader.h": "9edc97f965ff18d62d90222b340cd28bcca2652fabbcef515b216e19b2bf4ecf",
+    "sjasm.cpp": "d82748eb0cb83c82857002e158a311c44d3a7c02a6053fc6f4f37ef9c65c8a5b",
+    "sjasm.h": "02f0a4780f19fc01b3c0163404086c6dc957143bdf0cd600ddd41d95eb693753",
+    "sjio.cpp": "587c6cba640d381150dc54db753a8ecc1409639b232b3036a07ec7a645e8af8a",
+    "sjio.h": "0f3d7f0d67ca93ca2b79b2a54465455b639b9bf934a778f6e3305cd488b68ed9",
+    "tables.cpp": "bcbbff9aea6dca6d7e2493be982c7ffc858f2c3846d3caf437c5bc4bc0a9453e",
+    "tables.h": "92aeba0ca09ec15519a05b44561dcbbe42c74e44cea53bb1700d5647a1c9b646"
+  },
+  "derived_notice_sha256": "a3228758ef8ce7bfedfe5e2e54caf6e5502d0c5603081d84d1a234c8a5b38f99",
+  "modified_upstream_files": []
+}

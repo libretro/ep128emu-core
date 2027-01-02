@@ -22,6 +22,7 @@
 
 #include "ep128emu.hpp"
 #include "crtc6845.hpp"
+#include <vector>
 
 namespace TVC64 {
 
@@ -44,6 +45,11 @@ namespace TVC64 {
     uint8_t   videoMode;
     uint8_t   hSyncLen;
     uint8_t   hSyncPos;
+#ifdef ENABLE_A02_2DFX
+    // Live delayed CRTC display-enable, 48 wire slots x two 8px halves.
+    // A solid-colour active slot must NOT be mistaken for border.
+    uint8_t   a02ExternalColourGate_[48];
+#endif
     // --------
     /*!
      * drawLine() is called after rendering each line.
@@ -85,6 +91,11 @@ namespace TVC64 {
     {
       return videoMode;
     }
+#ifdef ENABLE_A02_2DFX
+    const uint8_t *getA02ExternalColourGate() const {
+      return a02ExternalColourGate_;
+    }
+#endif
     void setColor(uint8_t penNum, uint8_t c);   // penNum >= 4 is border
     uint8_t getColor(uint8_t penNum) const;
     EP128EMU_REGPARM1 void runOneCycle();
@@ -103,6 +114,10 @@ namespace TVC64 {
     {
       videoMemory = videoMemory_;
     }
+    // Host-only transient state used by rewind. This deliberately does not
+    // change the portable snapshot file format.
+    void getRewindState(std::vector<unsigned char>& state) const;
+    bool restoreRewindState(const std::vector<unsigned char>& state);
     void reset();
   };
 

@@ -48,9 +48,23 @@ namespace Ep128Emu {
     uint8_t     nTracks;
     uint8_t     nSides;
     uint8_t     nSectorsPerTrack;
+    // Physical bytes per logical sector; defaults to 512.
+
+    uint16_t    bytesPerSector;
     uint8_t     currentTrack;
     uint8_t     currentSide;
     bool        writeProtectFlag;
+    bool        userWriteProtected;
+    bool        physicalDevice;
+    uint64_t    rotationPhase; // Q20 virtual microseconds within 200ms
+    // Explicit SpeccyDOS-only raw side-major media; always host read-only.
+    bool        sideMajorSDDReadOnly;
+    bool        nativeSDDWritable;
+    bool        nativeSDDWriteError;
+    // Isolated Beta Disk copy only: never active on original/legacy images.
+    bool        writableTRDCopy;
+    bool        writableTRDWriteError;
+    bool syncNativeSDDFile();
     bool        diskChangeFlag;
     uint8_t     bufferedTrack;          // track stored in buffer, 0xFF: none
     uint8_t     bufferedSide;           // side stored in buffer, 0xFF: none
@@ -65,16 +79,46 @@ namespace Ep128Emu {
     uint8_t     *tmpBuffer;
     long        bufPos;                 // position in track buffer, -1: none
     bool        trackDirtyFlag;
+    // Host-only monotonic barrier: never reset this on virtual FDC reset.
+    uint64_t    mediaWriteEpoch;
+    uint64_t    mediaMountEpoch;
+    bool        rewindWriteGuard;
+    // The VM owner may reuse one identity sample within a completed
+    // frame checkpoint. A fresh sample is required when the scope closes.
+    mutable bool rewindIdentityScopeActive;
+    mutable bool rewindIdentitySampleValid;
+    mutable uint64_t rewindIdentitySample;
+    uint64_t queryRewindImageIdentity() const;
     // ----------------
     void closeDiskImage();
     uint8_t getLEDState_();
    public:
+    // Host-only IDLE checkpoint. Not part of saved guest snapshot format.
+    // Never copy std::FILE* or cached dirty sector bytes into rewind state.
+    struct RewindIdleState {
+      std::string imageFileName;
+      uint64_t mediaWriteEpoch, mediaMountEpoch;
+      uint8_t currentTrack, currentSide;
+      uint8_t nTracks, nSides, nSectorsPerTrack;
+      uint16_t bytesPerSector;
+      bool mounted, writeProtected, diskChangeFlag;
+      uint64_t rotationPhase;
+      bool motorOnInput, isMotorOn;
+      uint32_t ledStateCounter;
+    };
+    bool getRewindIdleState(RewindIdleState& state) const;
+    bool canRestoreRewindIdleState(const RewindIdleState& state) const;
+    bool restoreRewindIdleState(const RewindIdleState& state);
     FloppyDrive();
     virtual ~FloppyDrive();
     virtual void setDiskImageFile(const std::string& fileName_,
                                   int nTracks_ = -1,
                                   int nSides_ = 2,
-                                  int nSectorsPerTrack_ = 9);
+                                  int nSectorsPerTrack_ = 9,
+                                  int bytesPerSector_ = 512,
+                                  bool sideMajorSDDReadOnly_ = false,
+                                  bool nativeSDDWritable_ = false,
+                                  bool writableTRDCopy_ = false);
     inline void setDiskChangeFlag(bool isChanged)
     {
       diskChangeFlag = isChanged;
@@ -87,14 +131,36 @@ namespace Ep128Emu {
     {
       currentSide = uint8_t(n & 1);
     }
+    inline bool isPhysicalDevice() const { return physicalDevice; }
+    static uint64_t rotationPeriod() { return UINT64_C(200000)<<20; }
+    inline uint64_t getRotationPhase() const { return rotationPhase; }
+    inline void advanceRotation(uint64_t delta) {
+      rotationPhase+=delta;
+      if(rotationPhase>=rotationPeriod())rotationPhase-=rotationPeriod();
+    }
+
     inline bool haveDisk() const
     {
       return (imageFile != (std::FILE *) 0);
     }
     inline bool getIsWriteProtected() const
     {
-      return writeProtectFlag;
+      return writeProtectFlag || userWriteProtected || nativeSDDWriteError || writableTRDWriteError;
     }
+    inline void setUserWriteProtected(bool v) { userWriteProtected=v; }
+    inline bool getUserWriteProtected() const { return userWriteProtected; }
+    inline bool isNativeSDDWritable() const { return nativeSDDWritable; }
+    inline bool isWritableTRDCopy() const { return writableTRDCopy; }
+    inline uint64_t getMediaWriteEpoch() const { return mediaWriteEpoch; }
+    uint64_t getRewindImageIdentity() const;
+    void beginRewindIdentityScope();
+    bool endRewindIdentityScope(bool verify);
+    bool isRewindRegularImageEligible() const;
+    inline void setRewindWriteGuard(bool enabled) { rewindWriteGuard = enabled; }
+    inline bool requiresDurableWrite() const
+    { return nativeSDDWritable || writableTRDCopy; }
+    bool syncWritableTRDCopy();
+    bool syncNativeSDD();
     inline void motorOn()
     {
       motorOnInput = true;
@@ -129,6 +195,17 @@ namespace Ep128Emu {
     {
       return nSectorsPerTrack;
     }
+    inline uint16_t getBytesPerSector() const
+    {
+      return bytesPerSector;
+    }
+    inline uint8_t getSectorLengthCode() const
+    {
+      // WD17xx sector length code: 0=128, 1=256, 2=512, 3=1024.
+      return uint8_t(bytesPerSector == 128 ? 0 :
+                     bytesPerSector == 256 ? 1 :
+                     bytesPerSector == 512 ? 2 : 3);
+    }
     inline uint8_t getCurrentTrack() const
     {
       return currentTrack;
@@ -160,22 +237,25 @@ namespace Ep128Emu {
     }
     inline long getSectorBufferPosition() const
     {
-      return (bufPos >= 0L ? (bufPos & 511L) : bufPos);
+      return (bufPos >= 0L ? (bufPos % long(bytesPerSector)) : bufPos);
     }
     // returns true at end of sector
     inline bool readByte(uint8_t& b)
     {
       b = trackBuffer[bufPos];
       bufPos++;
-      return (!(bufPos & 511L));
+      return ((bufPos % long(bytesPerSector)) == 0L);
     }
     inline bool writeByte(uint8_t b)
     {
+      if (rewindWriteGuard)
+        throw Ep128Emu::Exception("FDD: host write forbidden during frame render");
+      ++mediaWriteEpoch;
       trackDirtyFlag = true;
       trackBuffer[bufPos] = b;
-      flagsBuffer[bufPos >> 9] = 0x81;
+      flagsBuffer[bufPos / long(bytesPerSector)] = 0x81;
       bufPos++;
-      return (!(bufPos & 511L));
+      return ((bufPos % long(bytesPerSector)) == 0L);
     }
     // pad the rest of the current sector with zero bytes
     // called when a write command is aborted
@@ -197,7 +277,7 @@ namespace Ep128Emu {
     }
     inline bool getSectorData()
     {
-      if (!flagsBuffer[bufPos >> 9])
+      if (!flagsBuffer[bufPos / long(bytesPerSector)])
         return readTrack();
       return true;
     }

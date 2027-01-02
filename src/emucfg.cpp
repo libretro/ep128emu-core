@@ -112,9 +112,11 @@ namespace Ep128Emu {
                                 vmProcessPriorityChanged,
 #ifdef WIN32
                                 -2.0, 3.0
+#elif defined(__APPLE__)
+                                -2.0, 2.0
 #else
                                 // TODO: implement process priority setting
-                                // on non-Windows platforms
+                                // on other non-Windows platforms
                                 0.0, 0.0
 #endif
                                 );
@@ -158,6 +160,9 @@ namespace Ep128Emu {
     defineConfigurationVariable(*this, "display.quality",
                                 display.quality, int(2),
                                 displaySettingsChanged, 0.0, 4.0);
+    defineConfigurationVariable(*this, "display.pixelArtScale",
+                                display.pixelArtScale, int(0),
+                                displaySettingsChanged, 0.0, 8.0);
     defineConfigurationVariable(*this, "display.brightness",
                                 display.brightness, 0.0,
                                 displaySettingsChanged, -0.5, 0.5);
@@ -211,10 +216,10 @@ namespace Ep128Emu {
                                 displaySettingsChanged, 0.0, 0.95);
     defineConfigurationVariable(*this, "display.width",
                                 display.width, 768,
-                                displaySettingsChanged, 384.0, 1536.0);
+                                displaySettingsChanged, 384.0, 6144.0);
     defineConfigurationVariable(*this, "display.height",
                                 display.height, 576,
-                                displaySettingsChanged, 288.0, 1152.0);
+                                displaySettingsChanged, 288.0, 4608.0);
     defineConfigurationVariable(*this, "display.pixelAspectRatio",
                                 display.pixelAspectRatio, 1.0,
                                 displaySettingsChanged, 0.5, 2.0);
@@ -367,6 +372,11 @@ namespace Ep128Emu {
       defineConfigurationVariable(*this, std::string(s),
                                   floppy_->sectorsPerTrack, int(-1),
                                   *floppyChanged_, -1.0, 240.0);
+      // Missing old configuration keys keep the 512-byte default.
+      std::sprintf(s, "floppy.%c.bytesPerSector", int('a') + i);
+      defineConfigurationVariable(*this, std::string(s),
+                                  floppy_->bytesPerSector, int(512),
+                                  *floppyChanged_, 128.0, 1024.0);
     }
     // ----------------
     defineConfigurationVariable(*this, "ide.imageFile0",
@@ -436,6 +446,9 @@ namespace Ep128Emu {
     defineConfigurationVariable(*this, "videoCapture.yuvFormat",
                                 videoCapture.yuvFormat, false,
                                 videoCaptureSettingsChanged);
+    defineConfigurationVariable(*this, "videoCapture.format",
+                                videoCapture.format, int(0),
+                                videoCaptureSettingsChanged, 0.0, 3.0, 1.0);
     // ----------------
     // videoCaptureSettingsChanged is used only as a dummy variable here
     defineConfigurationVariable(*this, "compressFiles",
@@ -504,8 +517,79 @@ namespace Ep128Emu {
     keyboardMap.clear();
   }
 
-  void EmulatorConfiguration::applySettings()
+  // Interactive profile changes are not explicit eject requests.
+  // Keep the existing medium and geometry when the profile has no new
+  // image to mount. In particular, do not invalidate its live mount owner
+  // merely because an exported CFG contains empty paths or default geometry.
+  void EmulatorConfiguration::loadMachineProfile(const char *fileName,
+                                                 bool useHomeDirectory)
   {
+    if (typeid(vm_) == typeid(ZX128::ZX128VM)) {
+      loadState(fileName, useHomeDirectory);
+      return;
+    }
+    const FloppyConfiguration_ saved = floppy;
+    const FloppyDriveSettings* old[] = {
+      &saved.a, &saved.b, &saved.c, &saved.d
+    };
+    FloppyDriveSettings* current[] = {
+      &floppy.a, &floppy.b, &floppy.c, &floppy.d
+    };
+    bool* changed[] = {
+      &floppyAChanged, &floppyBChanged, &floppyCChanged, &floppyDChanged
+    };
+    const bool pending[] = {
+      floppyAChanged, floppyBChanged, floppyCChanged, floppyDChanged
+    };
+    try {
+      loadState(fileName, useHomeDirectory);
+    }
+    catch (...) {
+      for (unsigned i = 0; i < 4; ++i) {
+        *current[i] = *old[i];
+        *changed[i] = pending[i];
+      }
+      throw;
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+      if (!old[i]->imageFile.empty() &&
+          (current[i]->imageFile.empty() ||
+           current[i]->imageFile == old[i]->imageFile)) {
+        *current[i] = *old[i];
+        *changed[i] = pending[i];
+      }
+    }
+  }
+
+  // Quick profiles own only clocks, speed and memory timing. Load into
+  // separate values before changing the live configuration.
+  void EmulatorConfiguration::loadQuickTimingProfile(const char *fileName,
+                                                     bool useHomeDirectory)
+  {
+    unsigned int cpu = vm.cpuClockFrequency, video = vm.videoClockFrequency,
+                 sound = vm.soundClockFrequency, speed = vm.speedPercentage;
+    bool timing = vm.enableMemoryTimingEmulation;
+    ConfigurationDB timingConfig;
+    timingConfig.createKey("vm.cpuClockFrequency", cpu);
+    timingConfig.createKey("vm.videoClockFrequency", video);
+    timingConfig.createKey("vm.soundClockFrequency", sound);
+    timingConfig.createKey("vm.speedPercentage", speed);
+    timingConfig.createKey("vm.enableMemoryTimingEmulation", timing);
+    timingConfig.loadState(fileName, useHomeDirectory);
+    (*this)["vm.cpuClockFrequency"] = cpu;
+    (*this)["vm.videoClockFrequency"] = video;
+    (*this)["vm.soundClockFrequency"] = sound;
+    (*this)["vm.speedPercentage"] = speed;
+    (*this)["vm.enableMemoryTimingEmulation"] = timing;
+  }
+
+  void EmulatorConfiguration::applySettings(bool preserveRuntimeFileIO)
+  {
+    const bool floppyChanged[4] = {floppyAChanged, floppyBChanged,
+                                   floppyCChanged, floppyDChanged};
+    for (int n = 0; n < 4; ++n)
+      if (floppyChanged[n] && !vm_.syncFloppyDisk(n))
+        throw Exception("FDD: write/sync failed; configuration change pending; retry");
     if (vmConfigurationChanged) {
       if (typeid(vm_) != typeid(Ep128::Ep128VM)) {
         if (typeid(vm_) == typeid(ZX128::ZX128VM)) {            // Spectrum
@@ -531,7 +615,8 @@ namespace Ep128Emu {
       vm_.setVideoFrequency(vm.videoClockFrequency);
       vm_.setSoundClockFrequency(vm.soundClockFrequency);
       vm_.setEnableMemoryTimingEmulation(vm.enableMemoryTimingEmulation);
-      vm_.setEnableFileIO(vm.enableFileIO);
+      if (!preserveRuntimeFileIO)
+        vm_.setEnableFileIO(vm.enableFileIO);
       vmConfigurationChanged = false;
     }
     if (vmProcessPriorityChanged) {
@@ -633,6 +718,7 @@ namespace Ep128Emu {
       VideoDisplay::DisplayParameters dp(videoDisplay.getDisplayParameters());
       dp.displayQuality = display.quality;
       dp.bufferingMode = display.bufferingMode;
+      dp.pixelArtScale = display.pixelArtScale;
       dp.brightness = float(display.brightness);
       dp.contrast = float(display.contrast);
       dp.gamma = float(display.gamma);
@@ -728,12 +814,14 @@ namespace Ep128Emu {
       if (isChanged) {
         try {
           vm_.setDiskImageFile(i, cfg.imageFile,
-                               cfg.tracks, cfg.sides, cfg.sectorsPerTrack);
+                               cfg.tracks, cfg.sides, cfg.sectorsPerTrack,
+                               cfg.bytesPerSector);
         }
         catch (Exception& e) {
           cfg.imageFile.clear();
           vm_.setDiskImageFile(i, cfg.imageFile,
-                               cfg.tracks, cfg.sides, cfg.sectorsPerTrack);
+                               cfg.tracks, cfg.sides, cfg.sectorsPerTrack,
+                               cfg.bytesPerSector);
           errorCallback(errorCallbackUserData, e.what());
         }
         isChanged = false;

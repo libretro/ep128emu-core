@@ -21,18 +21,22 @@
 #define EP128EMU_VM_HPP
 
 #include "ep128emu.hpp"
+#include "rewind_memory_state.hpp"
+#include <memory>
 #include "fileio.hpp"
 #include "bplist.hpp"
 #include "display.hpp"
 #include "snd_conv.hpp"
 #include "soundio.hpp"
 #include "tape.hpp"
+#include <vector>
 
 namespace Ep128 {
   struct Z80_REGISTERS;
 }
 
 namespace Ep128Emu {
+
 
   class VirtualMachine {
    protected:
@@ -77,6 +81,21 @@ namespace Ep128Emu {
     void            (*fileNameCallback)(void *userData, std::string& fileName);
     void            *fileNameCallbackUserData;
    public:
+    struct RewindDeviceState {
+      virtual ~RewindDeviceState() {}
+    };
+    struct RewindRuntimeState {
+      std::shared_ptr<const RewindDeviceState> deviceState;
+      std::shared_ptr<const RewindMemoryState> memoryState;
+      uint32_t  cyclePhaseLow;
+      int32_t   cyclePhaseHigh;
+      std::vector<unsigned char> machineData;
+      bool      valid;
+      RewindRuntimeState()
+        : cyclePhaseLow(0U), cyclePhaseHigh(0), machineData(), valid(false)
+      {
+      }
+    };
     struct VMStatus {
       bool      isRecordingDemo;
       bool      isPlayingDemo;
@@ -105,6 +124,26 @@ namespace Ep128Emu {
       //   0x04000000: IDE drive 3 red LED is on (low priority)
       //   0x0C000000: IDE drive 3 red LED is on (high priority)
       uint32_t  floppyDriveLEDState;
+      // CBM IEC device 8, separate from EXDOS/IDE: bit 1 powered, bit 0 VIA2 activity.
+      uint8_t   cbmDriveLEDState = 0U;
+      // VM-owned cold-detach epoch, not a persisted GUI preference.
+      uint32_t  cbmColdResetEpoch = 0U;
+      // Generation-qualified status of the one-shot bundled driver action.
+      uint32_t  cbmQuickLoadGeneration = 0U;
+      uint8_t   cbmQuickLoadState = 0U;
+      // Capture-file timeline, not wall clock or host display FPS.
+      double    videoCaptureDurationSeconds = 0.0;
+      // C12: guest-selected floppy drive (Spectrum: 0..3; 0xFF=none).
+      // Read by GUI from the VM thread's published snapshot: never lock
+      // the emulation thread for a modeless status-line repaint.
+      uint8_t   selectedFloppyDrive = 0xFFU;
+      // independent Enterprise DAVE remote relay outputs (bit 0/1)
+      uint8_t   tapeRemoteState;
+      // Number of Enterprise mechanical relay engagements observed this VM
+      // session. Independent of GUI polling and raw REM1/REM2 LED edges.
+      uint32_t  tapeMechanicalEngagementCount = 0U;
+      // Host audio event only, separate from the historical mechanical counter.
+      uint32_t  tapeMotorClickCount = 0U;
     };
     // --------
     VirtualMachine(VideoDisplay& display_, AudioOutput& audioOutput_);
@@ -131,6 +170,7 @@ namespace Ep128Emu {
      * Reset emulated machine; if 'isColdReset' is true, RAM is cleared.
      */
     virtual void reset(bool isColdReset = false);
+    virtual void resetForUser(bool isColdReset = false);
     /*!
      * Delete all ROM segments, and resize RAM to 'memSize' kilobytes;
      * implies calling reset(true).
@@ -197,10 +237,18 @@ namespace Ep128Emu {
      * this also makes the emulation run faster than real time).
      */
     virtual void setEnableAudioOutput(bool isEnabled);
+    inline bool getEnableAudioOutput() const
+    {
+      return audioOutputEnabled;
+    }
     /*!
      * Set if video data is sent to the associated VideoDisplay object.
      */
     virtual void setEnableDisplay(bool isEnabled);
+    inline bool getEnableDisplay() const
+    {
+      return displayEnabled;
+    }
     /*!
      * Set CPU clock frequency (in Hz).
      */
@@ -221,6 +269,9 @@ namespace Ep128Emu {
      * Set state of key 'keyCode' (0 to 127).
      */
     virtual void setKeyboardState(int keyCode, bool isPressed);
+    // Cancel a host-owned native keyboard sequence before pause/rewind or
+    // input reset. Other machine types have no such sequence.
+    virtual void cancelHostKeyboardSequence() {}
     /*!
      * Send mouse event to the emulated machine. 'dX' and 'dY' are the
      * horizontal and vertical motion of the pointer relative to the position
@@ -246,6 +297,9 @@ namespace Ep128Emu {
      * individual status values).
      */
     virtual void getVMStatus(VMStatus& vmStatus_);
+    // Temporary guest loader requests host-only unlimited pacing. The
+    // worker must preserve the configured speed, pause and audio settings.
+    virtual bool getIsTemporaryFastLoadActive() const { return false; }
     /*!
      * Create video capture object with the specified frame rate (24 to 60)
      * and format (768x576 RLE8 or 384x288 YV12) if it does not exist yet,
@@ -259,7 +313,8 @@ namespace Ep128Emu {
             (void (*)(void *, const char *)) 0,
         void (*fileNameCallback_)(void *userData, std::string& fileName) =
             (void (*)(void *, std::string&)) 0,
-        void *userData_ = (void *) 0);
+        void *userData_ = (void *) 0,
+        bool preserveAllVideoFrames_ = false);
     /*!
      * Set output file name for video capture (an empty file name means no
      * file is written). openVideoCapture() should be called first.
@@ -294,7 +349,8 @@ namespace Ep128Emu {
      */
     virtual void setDiskImageFile(int n, const std::string& fileName_,
                                   int nTracks_ = -1, int nSides_ = 2,
-                                  int nSectorsPerTrack_ = 9);
+                                  int nSectorsPerTrack_ = 9,
+                                  int bytesPerSector_ = 512);
     /*!
      * Returns the current state of the disk drive LEDs, which is the sum
      * of any of the following values:
@@ -322,15 +378,33 @@ namespace Ep128Emu {
      *   0x30000000: SD card 2 cyan LED is on (high priority)
      */
     virtual uint32_t getFloppyDriveLEDState();
+    // Host-only preflight; caller owns the VM lock.
+    virtual bool syncFloppyDisk(int n) { (void)n; return true; }
     /*!
      * Set if the emulated machine should be allowed to access files in the
      * working directory.
      */
     virtual void setEnableFileIO(bool isEnabled);
+    bool getIsFileIOEnabled() const { return fileIOEnabled; }
+    /*!
+     * Set the default emulated file device where the machine supports one.
+     * The base implementation is a no-op; Enterprise overrides this for
+     * EPFileIO's FILE: default-device state.
+     */
+    virtual void setFileIODefaultDevice(bool isFILE);
     /*!
      * Set directory for files to be saved and loaded by the emulated machine.
      */
     virtual void setWorkingDirectory(const std::string& dirName_);
+    /*!
+     * Current runtime directory; independent of the saved GUI configuration.
+     * Read only while owning the VM thread or its lock.
+     */
+    const std::string& getWorkingDirectory() const
+    {
+      return fileIOWorkingDirectory;
+    }
+
     /*!
      * Set function to be called when the emulated machine tries to open a
      * file with unspecified name. 'fileName' should be set to the name of the
@@ -621,6 +695,11 @@ namespace Ep128Emu {
      * Implies calling saveMachineConfiguration() and saveState() first.
      */
     virtual void recordDemo(File& f);
+    virtual void recordDemoSeries(const std::string& path, bool replace = false,
+                                  bool append = false);
+    virtual void playDemoSeries(const std::string& path);
+    virtual bool getDemoPlaybackBoundary() const;
+    virtual void acknowledgeDemoPlaybackBoundary();
     /*!
      * Stop playing or recording demo.
      */
@@ -634,6 +713,8 @@ namespace Ep128Emu {
      * stopDemo().
      */
     virtual bool getIsRecordingDemo();
+    /*! Return true while an accepted demo request is waiting to start. */
+    virtual bool getIsDemoRecordingPending() const;
     /*!
      * Returns true if a demo is currently being played. The playback stops
      * when the end of the demo is reached, stopDemo() is called, any tape or
@@ -642,6 +723,37 @@ namespace Ep128Emu {
      * playing a demo.
      */
     virtual bool getIsPlayingDemo() const;
+    /*!
+     * True if this machine implementation has a rewind-safe state restore
+     * path that does not perform normal snapshot-load external-I/O resets.
+     */
+    virtual bool getIsRewindRestoreSupported() const;
+    virtual unsigned int getRewindUnavailableReason() const;
+    virtual bool getIsRewindDirectFrameRequired() const;
+    // Pair this payload with getRewindRuntimeState(); RAM may live in memoryState.
+    virtual void saveRewindState(File& f);
+    virtual size_t getRewindDeviceMemoryUsage() const;
+    // Stop write tracking; held recovery checkpoints remain restorable.
+    virtual void releaseRewindMemory();
+    // External host-I/O boundaries must not be crossed by rewind snapshots.
+    virtual uint64_t getRewindHostIOEpoch() const;
+    // Scope a completed frame checkpoint on the VM owner thread. No guest
+    // execution or historical restore is permitted within this scope.
+    virtual void beginRewindFrameMediaCheck();
+    virtual bool endRewindFrameMediaCheck(bool verify);
+    virtual void setRewindRenderMode(bool enabled);
+    /*!
+     * Save/restore runtime timing phase that is intentionally not part of
+     * normal snapshot files but is required for cycle-stable rewind.
+     */
+    virtual bool getRewindRuntimeState(RewindRuntimeState& state) const;
+    virtual bool canRestoreRewindRuntimeState(const RewindRuntimeState& state) const;
+    virtual bool restoreRewindRuntimeState(const RewindRuntimeState& state);
+    /*!
+     * Enable/disable rewind restore semantics around in-memory state loading.
+     * Unsupported machine types ignore this setting.
+     */
+    virtual void setRewindRestoreMode(bool enabled);
     // ----------------
     virtual void loadState(File::Buffer& buf);
     virtual void loadMachineConfiguration(File::Buffer& buf);
@@ -668,7 +780,8 @@ namespace Ep128Emu {
      * derived classes to use a different sample size than the default of
      * 1 bit.
      */
-    void setTapeFileName(const std::string& fileName, int bitsPerSample);
+    void setTapeFileName(const std::string& fileName, int bitsPerSample,
+                         bool enterpriseTiming = false);
    private:
     void setTapeMotorState_(bool newState);
    protected:

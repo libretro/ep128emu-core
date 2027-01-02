@@ -1,9 +1,10 @@
 
 #include <winver.h>
+#include "build_version.h"
 
 VS_VERSION_INFO VERSIONINFO
-  FILEVERSION     2, 0, 11, 2
-  PRODUCTVERSION  2, 0, 11, 2
+  FILEVERSION     EP128EMU_WIN_VERSION_NUM
+  PRODUCTVERSION  EP128EMU_WIN_VERSION_NUM
   FILEFLAGSMASK   0
   FILEFLAGS       0
   FILEOS          VOS__WINDOWS32
@@ -17,12 +18,12 @@ BEGIN
       VALUE "Comments", "Home page: https://github.com/istvan-v/ep128emu/"
       VALUE "CompanyName", "Istvan Varga"
       VALUE "FileDescription", "ep128emu - Enterprise 64/128, Spectrum 48/128, CPC 464/664/6128 and Videoton TVC emulator"
-      VALUE "FileVersion", "2.0.11.2"
+      VALUE "FileVersion", EP128EMU_WIN_VERSION_TEXT
       VALUE "InternalName", "ep128emu"
       VALUE "LegalCopyright", "Copyright (C) 2003-2017, GPL v2 or later"
       VALUE "OriginalFilename", "ep128emu"
       VALUE "ProductName", "Ep128Emu"
-      VALUE "ProductVersion", "2.0.11.2"
+      VALUE "ProductVersion", EP128EMU_WIN_VERSION_TEXT
     END
   END
   BLOCK "VarFileInfo"
@@ -31,8 +32,16 @@ BEGIN
   END
 END
 
-101 ICON ".\\resource\\ep128emu.ico"
-102 ICON ".\\resource\\zx128emu.ico"
-103 ICON ".\\resource\\cpc464emu.ico"
-104 ICON ".\\resource\\tvc64emu.ico"
+101 ICON "resource/ep128emu.ico"
+102 ICON "resource/zx128emu.ico"
+103 ICON "resource/cpc464emu.ico"
+104 ICON "resource/tvc64emu.ico"
+
+STRINGTABLE
+BEGIN
+    201 "Enterprise 128"
+    202 "ZX Spectrum"
+    203 "Amstrad CPC"
+    204 "Videoton TVC"
+END
 

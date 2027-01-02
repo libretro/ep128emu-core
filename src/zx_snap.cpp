@@ -29,6 +29,9 @@ namespace ZX128 {
 
   void ZX128VM::saveState(Ep128Emu::File& f)
   {
+    if (speccyDOS || betaDisk)
+      throw Ep128Emu::Exception(
+          "Snapshots are unavailable while a Spectrum disk expansion is enabled");
     memory.saveState(f);
     ula.saveState(f);
     ay3.saveState(f);
@@ -50,6 +53,9 @@ namespace ZX128 {
 
   void ZX128VM::saveMachineConfiguration(Ep128Emu::File& f)
   {
+    if (speccyDOS || betaDisk)
+      throw Ep128Emu::Exception(
+          "Snapshots are unavailable while a Spectrum disk expansion is enabled");
     Ep128Emu::File::Buffer  buf;
     buf.setPosition(0);
     buf.writeUInt32(0x01000000);        // version number
@@ -69,7 +75,7 @@ namespace ZX128 {
     saveMachineConfiguration(f);
     saveState(f);
     demoBuffer.clear();
-    demoBuffer.writeUInt32(0x0002000B); // version 2.0.11
+    demoBuffer.writeUInt32(0x0002000B); // demo format identifier
     demoFile = &f;
     isRecordingDemo = true;
     setCallback(&demoRecordCallback, this, true);
@@ -96,8 +102,69 @@ namespace ZX128 {
 
   // --------------------------------------------------------------------------
 
+  bool ZX128VM::getIsRewindRestoreSupported() const
+  {
+    return !speccyDOS && !betaDisk && !z80.hasOpenHostTapeFile()
+           && !(haveTape() && getTapeButtonState() != 0 && getIsTapeMotorOn());
+  }
+
+  uint64_t ZX128VM::getRewindHostIOEpoch() const
+  {
+    return rewindHostIOEpoch;
+  }
+
+  void ZX128VM::setRewindRenderMode(bool enabled)
+  {
+    rewindRenderMode = enabled;
+  }
+
+  void ZX128VM::setWorkingDirectory(const std::string& dirName_)
+  {
+    Ep128Emu::VirtualMachine::setWorkingDirectory(dirName_);
+    ++rewindHostIOEpoch;
+  }
+
+  void ZX128VM::setEnableFileIO(bool enabled)
+  {
+    Ep128Emu::VirtualMachine::setEnableFileIO(enabled);
+    ++rewindHostIOEpoch;
+  }
+
+  bool ZX128VM::getRewindRuntimeState(
+      Ep128Emu::VirtualMachine::RewindRuntimeState& state) const
+  {
+    if (speccyDOS || betaDisk)
+      return false;
+    state.cyclePhaseLow = ulaCyclesRemainingL;
+    state.cyclePhaseHigh = ulaCyclesRemainingH;
+    state.valid = true;
+    return true;
+  }
+
+  bool ZX128VM::restoreRewindRuntimeState(
+      const Ep128Emu::VirtualMachine::RewindRuntimeState& state)
+  {
+    if (speccyDOS || betaDisk)
+      return false;
+    if (!state.valid)
+      return false;
+    ulaCyclesRemainingL = state.cyclePhaseLow;
+    ulaCyclesRemainingH = state.cyclePhaseHigh;
+    return true;
+  }
+
+  void ZX128VM::setRewindRestoreMode(bool enabled)
+  {
+    rewindRestoreMode = enabled;
+    if (enabled)
+      snapshotLoadFlag = false;
+  }
+
   void ZX128VM::loadState(Ep128Emu::File::Buffer& buf)
   {
+    if (speccyDOS || betaDisk)
+      throw Ep128Emu::Exception(
+          "Disable the Spectrum disk expansion before loading a snapshot");
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();
@@ -105,9 +172,14 @@ namespace ZX128 {
       buf.setPosition(buf.getDataSize());
       throw Ep128Emu::Exception("incompatible zx128 snapshot version");
     }
-    stopDemo();
-    snapshotLoadFlag = true;
-    z80.closeTapeFile();
+    if (!rewindRestoreMode) {
+      stopDemo();
+      snapshotLoadFlag = true;
+      z80.closeTapeFile();
+    }
+    else {
+      snapshotLoadFlag = false;
+    }
     try {
       spectrum128PageRegister = buf.readByte();
       for (uint8_t i = 0x08; i < 0x80; i++)
@@ -135,6 +207,8 @@ namespace ZX128 {
 
   void ZX128VM::loadMachineConfiguration(Ep128Emu::File::Buffer& buf)
   {
+    if (speccyDOS || betaDisk)
+      throw Ep128Emu::Exception("Spectrum expansion: cannot load configuration while active");
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();

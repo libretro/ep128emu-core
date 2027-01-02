@@ -210,6 +210,11 @@ namespace Ep128Emu {
       stopDemo();
   }
 
+  void VirtualMachine::resetForUser(bool isColdReset)
+  {
+    reset(isColdReset);
+  }
+
   void VirtualMachine::reset(bool isColdReset)
   {
     (void) isColdReset;
@@ -393,12 +398,17 @@ namespace Ep128Emu {
 
   void VirtualMachine::getVMStatus(VMStatus& vmStatus_)
   {
+    vmStatus_.cbmDriveLEDState = 0U;
+    vmStatus_.cbmColdResetEpoch = 0U;
+    vmStatus_.cbmQuickLoadGeneration = 0U;
+    vmStatus_.cbmQuickLoadState = 0U;
     vmStatus_.tapeReadOnly = getIsTapeReadOnly();
     vmStatus_.tapePosition = getTapePosition();
     vmStatus_.tapeLength = getTapeLength();
     vmStatus_.tapeSampleRate = getTapeSampleRate();
     vmStatus_.tapeSampleSize = getTapeSampleSize();
     vmStatus_.floppyDriveLEDState = getFloppyDriveLEDState();
+    vmStatus_.tapeRemoteState = 0U;
     vmStatus_.isPlayingDemo = getIsPlayingDemo();
     vmStatus_.isRecordingDemo = getIsRecordingDemo();
   }
@@ -408,8 +418,10 @@ namespace Ep128Emu {
       bool yuvFormat_,
       void (*errorCallback_)(void *userData, const char *msg),
       void (*fileNameCallback_)(void *userData, std::string& fileName),
-      void *userData_)
+      void *userData_,
+      bool preserveAllVideoFrames_)
   {
+    (void) preserveAllVideoFrames_;
     (void) frameRate_;
     (void) yuvFormat_;
     (void) errorCallback_;
@@ -445,13 +457,14 @@ namespace Ep128Emu {
 
   void VirtualMachine::setDiskImageFile(int n, const std::string& fileName_,
                                         int nTracks_, int nSides_,
-                                        int nSectorsPerTrack_)
+                                        int nSectorsPerTrack_, int bytesPerSector_)
   {
     (void) n;
     (void) fileName_;
     (void) nTracks_;
     (void) nSides_;
     (void) nSectorsPerTrack_;
+    (void) bytesPerSector_;
   }
 
   uint32_t VirtualMachine::getFloppyDriveLEDState()
@@ -462,6 +475,11 @@ namespace Ep128Emu {
   void VirtualMachine::setEnableFileIO(bool isEnabled)
   {
     fileIOEnabled = isEnabled;
+  }
+
+  void VirtualMachine::setFileIODefaultDevice(bool isFILE)
+  {
+    (void) isFILE;
   }
 
   void VirtualMachine::setWorkingDirectory(const std::string& dirName_)
@@ -827,9 +845,92 @@ namespace Ep128Emu {
     return false;
   }
 
+  void VirtualMachine::recordDemoSeries(const std::string&, bool, bool) { throw Exception("Demo series requires Enterprise emulation"); }
+  void VirtualMachine::playDemoSeries(const std::string&) { throw Exception("Demo series requires Enterprise emulation"); }
+  bool VirtualMachine::getDemoPlaybackBoundary() const { return false; }
+  void VirtualMachine::acknowledgeDemoPlaybackBoundary() {}
+
+  bool VirtualMachine::getIsDemoRecordingPending() const
+  {
+    return false;
+  }
+
   bool VirtualMachine::getIsPlayingDemo() const
   {
     return false;
+  }
+
+  unsigned int VirtualMachine::getRewindUnavailableReason() const
+  {
+    return 0U;
+  }
+
+  bool VirtualMachine::getIsRewindRestoreSupported() const
+  {
+    return false;
+  }
+
+  bool VirtualMachine::getIsRewindDirectFrameRequired() const
+  {
+    return false;
+  }
+
+  void VirtualMachine::saveRewindState(File& f)
+  {
+    saveState(f);
+  }
+
+  size_t VirtualMachine::getRewindDeviceMemoryUsage() const
+  {
+    return 0;
+  }
+
+  void VirtualMachine::releaseRewindMemory()
+  {
+  }
+
+  uint64_t VirtualMachine::getRewindHostIOEpoch() const
+  {
+    return 0U;
+  }
+
+  void VirtualMachine::beginRewindFrameMediaCheck()
+  {
+  }
+
+  bool VirtualMachine::endRewindFrameMediaCheck(bool verify)
+  {
+    (void) verify;
+    return true;
+  }
+
+  void VirtualMachine::setRewindRenderMode(bool enabled)
+  {
+    (void) enabled;
+  }
+
+  bool VirtualMachine::getRewindRuntimeState(RewindRuntimeState& state) const
+  {
+    state = RewindRuntimeState();
+    return false;
+  }
+
+  bool VirtualMachine::canRestoreRewindRuntimeState(
+      const RewindRuntimeState& state) const
+  {
+    return state.valid;
+  }
+
+  bool VirtualMachine::restoreRewindRuntimeState(
+      const RewindRuntimeState& state)
+  {
+    (void) state;
+    return false;
+  }
+
+  void VirtualMachine::setRewindRestoreMode(bool enabled)
+  {
+    (void) enabled;
   }
 
   void VirtualMachine::loadState(File::Buffer& buf)
@@ -848,7 +949,7 @@ namespace Ep128Emu {
   }
 
   void VirtualMachine::setTapeFileName(const std::string& fileName,
-                                       int bitsPerSample)
+                                       int bitsPerSample, bool enterpriseTiming)
   {
     if (tape) {
       delete tape;
@@ -857,7 +958,7 @@ namespace Ep128Emu {
     if (fileName.length() == 0)
       return;
     tape = openTapeFile(fileName.c_str(), 0,
-                        defaultTapeSampleRate, bitsPerSample);
+                        defaultTapeSampleRate, bitsPerSample, enterpriseTiming);
 #ifndef EXCLUDE_SOUND_LIBS
     if (typeid(*tape) == typeid(Tape_SoundFile)) {
       Tape_SoundFile& tape_ = *(dynamic_cast<Tape_SoundFile *>(tape));

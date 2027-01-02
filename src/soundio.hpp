@@ -34,14 +34,25 @@
 #  include <porttime.h>
 #endif
 #include <vector>
+#include <atomic>
+#if defined(WIN32) && defined(EP128EMU_WINPACING) && !defined(USING_OLD_PORTAUDIO_API)
+#  include "audiofifo.hpp"
+#endif
+#if defined(WIN32) && defined(EP128EMU_WINPERF_PROFILE)
+#  include "winperf_metrics.hpp"
+#endif
 
 namespace Ep128Emu {
 
   class AudioOutput {
    private:
+    class MP3WriterThread;
     std::string outputFileName;
 #ifndef EXCLUDE_SOUND_LIBS
     SNDFILE *soundFile;
+    MP3WriterThread *mp3Writer;
+    void closeOutputFile_();
+    void openOutputFile_();
 #endif // EXCLUDE_SOUND_LIBS
    protected:
     int     deviceNumber;
@@ -77,6 +88,9 @@ namespace Ep128Emu {
 #ifdef EP128EMU_LIBRETRO_CORE
     virtual void forwardAudioData(int16_t *buf_out, size_t* nFrames, int expectedFrames)=0;
 #endif
+    // Called by the VM thread at emulation Pause/Resume boundaries. The
+    // default implementation does not affect recorded PCM output.
+    virtual void setEmulationPaused(bool paused);
     /*!
      * Close the audio device.
      */
@@ -109,6 +123,9 @@ namespace Ep128Emu {
     bool          paInitialized;
     bool          disableRingBuffer;
     bool          usingBlockingInterface;
+#ifdef WIN32
+    bool          emulationPaused;
+#endif
     unsigned int  paLockTimeout;
     std::vector< Buffer >   buffers;
     size_t        writeBufIndex;
@@ -118,6 +135,26 @@ namespace Ep128Emu {
     Timer         timer_;
     double        nextTime;
     ThreadLock    closeDeviceLock;
+#if defined(WIN32) && defined(EP128EMU_WINPACING) && !defined(USING_OLD_PORTAUDIO_API)
+    // Set before starting the stream, cleared only after callback termination.
+    bool          usingWinAudioFIFO;
+    AudioFIFO     winAudioFIFO;
+    uint32_t      winTargetFrames;
+    uint32_t      winPeriodFrames;
+    bool tryOpenWinAudioFIFO(int device);
+#endif
+#if defined(WIN32) && defined(EP128EMU_WINPERF_PROFILE)
+    WinPerfAudioMetrics winPerfMetrics;
+#endif
+#ifdef __APPLE__
+    bool          usingMacAudioRing;
+    std::vector< int16_t > macAudioRing;
+    size_t        macAudioRingCapacityFrames;
+    size_t        macAudioRingStartThresholdFrames;
+    std::atomic<unsigned long long> macAudioWriteFrame;
+    std::atomic<unsigned long long> macAudioReadFrame;
+    std::atomic<bool> macAudioRingStarted;
+#endif
 #ifndef USING_OLD_PORTAUDIO_API
     static int portAudioCallback(const void *input, void *output,
                                  unsigned long frameCount,
@@ -133,8 +170,13 @@ namespace Ep128Emu {
     AudioOutput_PortAudio();
     virtual ~AudioOutput_PortAudio();
     virtual void sendAudioData(const int16_t *buf, size_t nFrames);
+    virtual void setEmulationPaused(bool paused);
     virtual void closeDevice();
     virtual std::vector< std::string > getDeviceList();
+#if defined(WIN32) && defined(EP128EMU_WINPERF_PROFILE)
+    // GUI reads after VMThread joins, never from a PortAudio callback.
+    std::string getWinPerfSummary(unsigned kind) const;
+#endif
    protected:
     virtual void openDevice();
   };

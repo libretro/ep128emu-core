@@ -66,6 +66,9 @@ namespace TVC64 {
   {
     videoDelayBuf[0] = 0U;
     videoDelayBuf[1] = 0U;
+#ifdef ENABLE_A02_2DFX
+    memset(a02ExternalColourGate_, 0, sizeof(a02ExternalColourGate_));
+#endif
     for (size_t i = 0; i < 4; i++)
       palette[i] = 0x00;
     lineBuf = reinterpret_cast<uint8_t *>(new uint32_t[112]);
@@ -115,6 +118,9 @@ namespace TVC64 {
         if (hSyncCnt >= 96) {
           drawLine(lineBuf, size_t(lineBufPtr - lineBuf));
           lineBufPtr = lineBuf;
+#ifdef ENABLE_A02_2DFX
+          memset(a02ExternalColourGate_, 0, sizeof(a02ExternalColourGate_));
+#endif
           hSyncCnt = -2;
         }
       }
@@ -134,6 +140,17 @@ namespace TVC64 {
     if (EP128EMU_EXPECT((unsigned int) hSyncCnt < 96U)) {
       const unsigned char *delayPtr =
           reinterpret_cast< unsigned char * >(&(videoDelayBuf[0]));
+#ifdef ENABLE_A02_2DFX
+      // Sample the exact delayed CRTC enable used by the existing TVC
+      // renderer, in its own 8-pixel half-slot. Do not guess a fixed
+      // border rectangle from CRTC geometry.
+      const unsigned slot = (static_cast<unsigned>(hSyncCnt) >> 1);
+      const uint8_t bit = uint8_t(1u << (static_cast<unsigned>(hSyncCnt) & 1u));
+      if (delayPtr[1] > delayPtr[0])
+        a02ExternalColourGate_[slot] |= bit;
+      else
+        a02ExternalColourGate_[slot] &= uint8_t(~bit);
+#endif
       if (!(hSyncCnt & 1U)) {
         if (delayPtr[1] > delayPtr[0]) {
           uint8_t videoByte = delayPtr[3];
@@ -283,6 +300,9 @@ namespace TVC64 {
     else if (EP128EMU_UNLIKELY(hSyncCnt >= 101)) {
       drawLine(lineBuf, size_t(lineBufPtr - lineBuf));
       lineBufPtr = lineBuf;
+#ifdef ENABLE_A02_2DFX
+      memset(a02ExternalColourGate_, 0, sizeof(a02ExternalColourGate_));
+#endif
       hSyncCnt = -2;
     }
     videoDelayBuf[0] = videoDelayBuf[1];
@@ -303,10 +323,76 @@ namespace TVC64 {
     }
   }
 
+  void TVCVideo::getRewindState(std::vector<unsigned char>& state) const
+  {
+    state.clear();
+    state.reserve(480);
+    state.push_back(1);                 // host-only rewind state version
+    uint32_t hs = uint32_t(int32_t(hSyncCnt));
+    for (int i = 0; i < 4; i++)
+      state.push_back(uint8_t((hs >> (i * 8)) & 0xFFU));
+    state.push_back(crtcHSyncCnt);
+    state.push_back(crtcHSyncState);
+    state.push_back(vSyncCnt);
+    const unsigned char *delay =
+        reinterpret_cast<const unsigned char *>(&(videoDelayBuf[0]));
+    state.insert(state.end(), delay, delay + 8);
+    state.push_back(hSyncLen);
+    state.push_back(hSyncPos);
+    size_t offs = size_t(lineBufPtr - lineBuf);
+    if (offs > 448)
+      offs = 448;
+    state.push_back(uint8_t(offs & 0xFFU));
+    state.push_back(uint8_t((offs >> 8) & 0xFFU));
+    state.insert(state.end(), lineBuf, lineBuf + 448);
+    for (int i = 0; i < 4; i++)
+      state.push_back(palette[i]);
+    state.push_back(borderColor);
+    state.push_back(videoMode);
+  }
+
+  bool TVCVideo::restoreRewindState(const std::vector<unsigned char>& state)
+  {
+    // 1 version + 4 hSyncCnt + 3 sync + 8 delay + 2 hsync geometry
+    // + 2 line offset + 448 line buffer + 6 palette/mode = 474 bytes.
+    if (state.size() != 474 || state[0] != 1)
+      return false;
+    size_t p = 1;
+    uint32_t hs = uint32_t(state[p]) | (uint32_t(state[p + 1]) << 8)
+                  | (uint32_t(state[p + 2]) << 16)
+                  | (uint32_t(state[p + 3]) << 24);
+    p += 4;
+    hSyncCnt = int(int32_t(hs));
+    crtcHSyncCnt = state[p++];
+    crtcHSyncState = state[p++];
+    vSyncCnt = state[p++];
+    unsigned char *delay =
+        reinterpret_cast<unsigned char *>(&(videoDelayBuf[0]));
+    for (int i = 0; i < 8; i++)
+      delay[i] = state[p++];
+    hSyncLen = state[p++];
+    hSyncPos = state[p++];
+    size_t offs = size_t(state[p]) | (size_t(state[p + 1]) << 8);
+    p += 2;
+    if (offs > 448)
+      return false;
+    for (size_t i = 0; i < 448; i++)
+      lineBuf[i] = state[p++];
+    lineBufPtr = lineBuf + offs;
+    for (int i = 0; i < 4; i++)
+      palette[i] = state[p++];
+    borderColor = state[p++];
+    videoMode = state[p++] & 0x03;
+    return (p == state.size());
+  }
+
   void TVCVideo::reset()
   {
     videoDelayBuf[0] = 0U;
     videoDelayBuf[1] = 0U;
+#ifdef ENABLE_A02_2DFX
+    memset(a02ExternalColourGate_, 0, sizeof(a02ExternalColourGate_));
+#endif
     for (size_t i = 0; i < 4; i++)
       palette[i] = 0x00;
     borderColor = 0x00;

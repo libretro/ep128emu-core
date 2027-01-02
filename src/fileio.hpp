@@ -56,6 +56,10 @@ namespace Ep128Emu {
       void writeString(const std::string& n);
       void writeData(const unsigned char *buf_, size_t nBytes);
       void setPosition(size_t pos);
+      // Reusable snapshot scratch: preserve capacity, discard previous data.
+      void resetForReuse();
+      // Capacity reservation does not change the logical data length.
+      void reserve(size_t requiredCapacity);
       void clear();
       inline size_t getPosition() const
       {
@@ -65,6 +69,7 @@ namespace Ep128Emu {
       {
         return dataSize;
       }
+      inline size_t getAllocatedCapacity() const { return allocSize; }
       inline const unsigned char * getData() const
       {
         return buf;
@@ -94,7 +99,9 @@ namespace Ep128Emu {
       EP128EMU_CHUNKTYPE_PLUS4_PRG =      0x45508010,
       EP128EMU_CHUNKTYPE_SID_STATE =      0x45508011,
       EP128EMU_CHUNKTYPE_SDEXT_STATE =    0x45508018,
-      EP128EMU_CHUNKTYPE_SPRITEEXT_STATE= 0x45508019,
+      EP128EMU_CHUNKTYPE_MACHINE_TYPE =   0x45508019,
+      EP128EMU_CHUNKTYPE_2DFX_STATE =     0x4550801A,
+      EP128EMU_CHUNKTYPE_DEMO_PART =      0x4550801B,
       EP128EMU_CHUNKTYPE_ZXMEM_STATE =    0x45508020,
       EP128EMU_CHUNKTYPE_ZXIO_STATE =     0x45508021,
       EP128EMU_CHUNKTYPE_ZXAY3_STATE =    0x45508022,
@@ -135,6 +142,15 @@ namespace Ep128Emu {
     void loadCompressedFile(std::FILE *f);
    public:
     void addChunk(ChunkType type, const Buffer& buf_);
+    // Reuse the large snapshot output allocation on successive frames.
+    // Never call while retaining a pointer into this File's buffer.
+    void resetForReuse();
+    void addMachineTypeMetadata(int machineType);
+    int getMachineType() const;
+    static const char *getMachineTypeName(int machineType);
+    bool hasChunkType(ChunkType type) const;
+    // Read a unique chunk after validating the complete file, without applying it.
+    bool getChunkData(ChunkType chunkType, Buffer& output) const;
     void processAllChunks();
     void writeFile(const char *fileName, bool useHomeDirectory = false,
                    bool enableCompression = false);
@@ -145,11 +161,15 @@ namespace Ep128Emu {
     void registerChunkType(ChunkTypeHandler *);
     File();
     File(const char *fileName, bool useHomeDirectory = false);
-    File(unsigned char * data, size_t size);
+    File(const unsigned char *buf_, size_t nBytes);
     ~File();
     inline size_t getBufferDataSize() const
     {
       return buf.getDataSize();
+    }
+    inline size_t getBufferAllocatedCapacity() const
+    {
+      return buf.getAllocatedCapacity();
     }
     inline const unsigned char *getBufferData() const
     {

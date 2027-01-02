@@ -1,0 +1,2 @@
+# Preserve exact upstream README; Markdown heading underlines are not merge markers.
+README.md conflict-marker-size=32

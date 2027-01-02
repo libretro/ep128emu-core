@@ -78,7 +78,7 @@ namespace CPC464 {
     saveMachineConfiguration(f);
     saveState(f);
     demoBuffer.clear();
-    demoBuffer.writeUInt32(0x0002000B); // version 2.0.11
+    demoBuffer.writeUInt32(0x0002000B); // demo format identifier
     demoFile = &f;
     isRecordingDemo = true;
     setCallback(&demoRecordCallback, this, true);
@@ -105,6 +105,54 @@ namespace CPC464 {
 
   // --------------------------------------------------------------------------
 
+  bool CPC464VM::getIsRewindRestoreSupported() const
+  {
+    // CPC snapshots exclude the FDC and the host-backed disk/tape cursors.
+    // No rewind, even on read-only media, while a disk is mounted.
+    for (int i = 0; i < 4; ++i) {
+      if (floppyDrive->isDiskImageMounted(i))
+        return false;
+    }
+    return !(haveTape() && getTapeButtonState() != 0 && getIsTapeMotorOn());
+  }
+
+  uint64_t CPC464VM::getRewindHostIOEpoch() const
+  {
+    return rewindHostIOEpoch;
+  }
+
+  void CPC464VM::setRewindRenderMode(bool enabled)
+  {
+    rewindRenderMode = enabled;
+  }
+
+  bool CPC464VM::getRewindRuntimeState(
+      Ep128Emu::VirtualMachine::RewindRuntimeState& state) const
+  {
+    state.cyclePhaseLow = crtcCyclesRemainingL;
+    state.cyclePhaseHigh = crtcCyclesRemainingH;
+    videoRenderer.getRewindState(state.machineData);
+    state.valid = true;
+    return true;
+  }
+
+  bool CPC464VM::restoreRewindRuntimeState(
+      const Ep128Emu::VirtualMachine::RewindRuntimeState& state)
+  {
+    if (!state.valid)
+      return false;
+    crtcCyclesRemainingL = state.cyclePhaseLow;
+    crtcCyclesRemainingH = state.cyclePhaseHigh;
+    return videoRenderer.restoreRewindState(state.machineData);
+  }
+
+  void CPC464VM::setRewindRestoreMode(bool enabled)
+  {
+    rewindRestoreMode = enabled;
+    if (enabled)
+      snapshotLoadFlag = false;
+  }
+
   void CPC464VM::loadState(Ep128Emu::File::Buffer& buf)
   {
     buf.setPosition(0);
@@ -114,10 +162,16 @@ namespace CPC464 {
       buf.setPosition(buf.getDataSize());
       throw Ep128Emu::Exception("incompatible cpc464 snapshot version");
     }
-    stopDemo();
-    snapshotLoadFlag = true;
-    // reset floppy emulation, as its state is not saved
-    floppyDrive->reset();
+    if (!rewindRestoreMode) {
+      stopDemo();
+      snapshotLoadFlag = true;
+      // Normal snapshot files do not save floppy controller state.
+      floppyDrive->reset();
+    }
+    else {
+      // Rewind stays on the same live timeline: preserve external I/O state.
+      snapshotLoadFlag = false;
+    }
     try {
       for (uint8_t i = 0; i <= 16; i++)
         videoRenderer.setColor(i, buf.readByte());

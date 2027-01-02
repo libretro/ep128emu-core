@@ -36,7 +36,8 @@ namespace Ep128Emu {
         MsgType_None = 0,
         MsgType_LineData = 1,
         MsgType_FrameDone = 2,
-        MsgType_SetParameters = 3
+        MsgType_SetParameters = 3,
+        MsgType_RewindReset = 4
       };
       Message   *nxt;
       intptr_t  msgType;
@@ -61,12 +62,12 @@ namespace Ep128Emu {
       // line number
       int       lineNum;
      private:
-      // a line of 768 pixels needs a maximum space of 768 * (9 / 16) = 432
-      // ( = 108 * 4) bytes in compressed format
-      // update: due to spriteext, it needs to be enlarged
-#ifdef ENABLE_SPRITEEXT
-      uint32_t  buf_[800];
+#ifdef ENABLE_A02_2DFX
+      // 48 x (mode 10h + 16 independent pixels) = 816 bytes maximum.
+      // Keep 16 bytes of copy/word-rounding headroom inside the message.
+      uint32_t  buf_[208];
 #else
+      // The untouched stock path needs 768 * 9/16 = 432 bytes.
       uint32_t  buf_[108];
 #endif
      public:
@@ -100,6 +101,13 @@ namespace Ep128Emu {
      public:
       Message_FrameDone()
         : Message(MsgType_FrameDone)
+      {
+      }
+    };
+    class Message_RewindReset : public Message {
+     public:
+      Message_RewindReset()
+        : Message(MsgType_RewindReset)
       {
       }
     };
@@ -143,8 +151,12 @@ namespace Ep128Emu {
     void queueMessage(Message *m);
     static void decodeLine(unsigned char *outBuf,
                            const unsigned char *inBuf, size_t nBytes);
+    void serializeRewindProducerFrame_(std::vector<unsigned char>& out) const;
+    bool restoreRewindProducerFrame_(const std::vector<unsigned char>& in);
+    bool queueRewindFrame_(const std::vector<unsigned char>& in);
     void frameDone();
     void checkScreenshotCallback();
+    virtual void resetRewindOutputBuffers();
     // ----------------
     Message       *messageQueue;
     Message       *lastMessage;
@@ -152,6 +164,13 @@ namespace Ep128Emu {
     Mutex         messageQueueMutex;
     // for 578 lines (576 + 2 border)
     Message_LineData  **lineBuffers;
+    // Producer-side persistent frame mirror used by exact rewind. Each entry
+    // contains the already-compressed scanline payload for one physical line.
+    std::vector<unsigned char> rewindProducerLines[578];
+    std::vector<unsigned char> rewindLastCompleteFrame;
+    int           rewindProducerLastLineNum;
+    bool          rewindProducerPrvFrameWasOdd;
+    bool          rewindFrameCaptureEnabled;
     int           curLine;
     int           vsyncCnt;
     int           framesPending;
@@ -159,6 +178,7 @@ namespace Ep128Emu {
     bool          framesPendingFlag;
     bool          vsyncState;
     bool          oddFrame;
+    bool          rewindDiscardUntilFrameBoundary;
     volatile bool videoResampleEnabled;
     volatile bool exitFlag;
     volatile bool limitFrameRateFlag;
@@ -207,11 +227,19 @@ namespace Ep128Emu {
      * the current line (0 to 56).
      */
     virtual void vsyncStateChange(bool newState, unsigned int currentSlot_);
+    virtual void setRewindFrameCaptureEnabled(bool enabled);
+    virtual bool getRewindState(RewindState& state) const;
+    virtual bool restoreRewindState(const RewindState& state,
+                                    bool resetOutput);
     /*!
      * Read and process messages sent by the child thread. Returns true if
      * redraw() needs to be called to update the display.
      */
     virtual bool checkEvents() = 0;
+    // GUI-thread-only presentation fence. The software renderer has no
+    // asynchronous resampler; OpenGL overrides this to bypass its 4-slot
+    // interpolation ring while the guest is paused. No guest state changes.
+    virtual void setPresentationPaused(bool paused) { (void) paused; }
     /*!
      * Returns true if there are any video frames in the message queue,
      * so the next call to checkEvents() would return true.
@@ -269,7 +297,12 @@ namespace Ep128Emu {
       }
     };
     void displayFrame();
+    bool drawPixelArtFrame(int x, int y, int width, int height);
+    virtual void resetRewindOutputBuffers();
     // ----------------
+    std::vector<uint32_t> scale2xInput;
+    std::vector<uint32_t> scale2xOutput;
+    std::vector<uint32_t> pixelArtViewport; // only visible output pixels
     Colormap      colormap;
     /*!
      * linesChanged[n / 2] is true if line n has changed in the current frame

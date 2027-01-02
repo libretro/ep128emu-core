@@ -31,6 +31,7 @@ namespace Ep128 {
 
   void Ep128VM::resetMemoryConfiguration(size_t memSize)
   {
+    syncCbmMFTDisk(); // before any RAM/ROM owner mutation
     stopDemo();
     // calculate new number of RAM segments
     size_t  nSegments = (memSize + 15) >> 4;
@@ -53,6 +54,7 @@ namespace Ep128 {
 
   void Ep128VM::loadROMSegment(uint8_t n, const char *fileName, size_t offs)
   {
+    cancelHostKeyboardSequence();
     stopDemo();
     if (fileName == (char *) 0 || fileName[0] == '\0') {
       // empty file name: delete segment
@@ -341,6 +343,10 @@ namespace Ep128 {
   void Ep128VM::configureSDCard(bool isEnabled, const std::string& romFileName)
   {
     stopDemo();
+    // A guest-visible SD mapping transition invalidates historical rewind
+    // checkpoints, even when its image remains mounted in the host.
+    if (sdext.isSDExtSegment(0x07U) != isEnabled)
+      ++rewindHostIOEpoch;
     sdext.reset(2);
     sdext.setEnabled(isEnabled);
     sdext.openROMFile(romFileName.c_str());

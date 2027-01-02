@@ -341,12 +341,22 @@ namespace Ep128Emu {
     size_t    leaderSampleCnt;
     size_t    chunkBytesRemaining;
     size_t    chunkCnt;
-    uint32_t  chunkArray[128]; // for EPTE/TAPir chunk pointers stored in header
+    uint32_t  chunkArray[128];   // EPTE offsets or TAPir group starts
+    struct TAPirChunk {
+      uint32_t  size;
+      bool      header;
+    };
+    std::vector<TAPirChunk> tapirChunks;
+    enum TAPirPhase { Legacy, Gap, Leader, Sync, Data, Trailer };
+    TAPirPhase tapirPhase;
+    void indexTAPir(size_t fileSize);
+    void nextTAPirPulse();
    public:
     /*!
      * Open EPTE format tape file 'fileName' read-only.
      */
-    Tape_EPTE(const char *fileName, int bitsPerSample = 1);
+    Tape_EPTE(const char *fileName, int bitsPerSample = 1,
+              bool enterpriseTiming = false);
     virtual ~Tape_EPTE();
     /*!
      * Run tape emulation for a period of 1.0 / getSampleRate() seconds.
@@ -573,7 +583,8 @@ namespace Ep128Emu {
    *      exists, it is truncated and a new header is written
    */
   Tape *openTapeFile(const char *fileName, int mode = 0,
-                     long sampleRate_ = 24000L, int bitsPerSample = 1);
+                     long sampleRate_ = 24000L, int bitsPerSample = 1,
+                     bool enterpriseTiming = false);
 
 }       // namespace Ep128Emu
 

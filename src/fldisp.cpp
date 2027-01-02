@@ -23,8 +23,11 @@
 #include <FL/Fl.H>
 #include <FL/Fl_Window.H>
 #include <FL/fl_draw.H>
+#include <FL/Fl_Image.H>
 
 #include "fldisp.hpp"
+#include "scale2x.hpp"
+#include "pixelart_grid.hpp"
 
 static int defaultFLTKEventCallback(void *userData, int event)
 {
@@ -171,30 +174,17 @@ namespace Ep128Emu {
             break;
         } while (bufp[0] == 0x08);
         break;
-      case 0x09:                        // 1x16 pixels, 256 colors - only for sprite ext
+#ifdef ENABLE_A02_2DFX
+      case 0x10:                        // 16 independent 8-bit pixels
         do {
-          outBuf[ 0] = bufp[1];
-          outBuf[ 1] = bufp[2];
-          outBuf[ 2] = bufp[3];
-          outBuf[ 3] = bufp[4];
-          outBuf[ 4] = bufp[5];
-          outBuf[ 5] = bufp[6];
-          outBuf[ 6] = bufp[7];
-          outBuf[ 7] = bufp[8];
-          outBuf[ 8] = bufp[9];
-          outBuf[ 9] = bufp[10];
-          outBuf[10] = bufp[11];
-          outBuf[11] = bufp[12];
-          outBuf[12] = bufp[13];
-          outBuf[13] = bufp[14];
-          outBuf[14] = bufp[15];
-          outBuf[15] = bufp[16];
-          outBuf = outBuf + 16;
-          bufp = bufp + 17;
+          std::memcpy(outBuf, bufp + 1, 16);
+          outBuf += 16;
+          bufp += 17;
           if (outBuf >= endp)
             break;
-        } while (bufp[0] == 0x09);
+        } while (bufp[0] == 0x10);
         break;
+#endif
       default:                          // invalid flag byte
         do {
           *(outBuf++) = 0x00;
@@ -215,6 +205,10 @@ namespace Ep128Emu {
   void FLTKDisplay_::Message_LineData::copyLine(const uint8_t *buf,
                                                 size_t nBytes)
   {
+#ifdef ENABLE_A02_2DFX
+    if (nBytes > 816U)
+      throw Exception("2DFX line packet exceeds 816-byte owner capacity");
+#endif
     nBytes_ = (unsigned int) nBytes;
     if (nBytes_ & 3U)
       buf_[nBytes_ / 4U] = 0U;
@@ -229,6 +223,89 @@ namespace Ep128Emu {
                 size_t((const char *) &(r.buf_[((r.nBytes_ + 7U) & (~7U)) / 4U])
                        - (const char *) &(r.nBytes_)));
     return (*this);
+  }
+
+  void FLTKDisplay_::serializeRewindProducerFrame_(
+      std::vector<unsigned char>& out) const
+  {
+    out.clear();
+    size_t totalBytes = 0;
+    for (size_t n = 0; n < 578; n++) {
+      if (!rewindProducerLines[n].empty())
+        totalBytes += 4 + rewindProducerLines[n].size();
+    }
+    out.reserve(totalBytes);
+    for (size_t n = 0; n < 578; n++) {
+      const std::vector<unsigned char>& line = rewindProducerLines[n];
+      if (line.empty())
+        continue;
+      size_t len = line.size();
+      out.push_back((unsigned char) (n & 0xFFU));
+      out.push_back((unsigned char) ((n >> 8) & 0xFFU));
+      out.push_back((unsigned char) (len & 0xFFU));
+      out.push_back((unsigned char) ((len >> 8) & 0xFFU));
+      out.insert(out.end(), line.begin(), line.end());
+    }
+  }
+
+  bool FLTKDisplay_::restoreRewindProducerFrame_(
+      const std::vector<unsigned char>& in)
+  {
+    for (size_t n = 0; n < 578; n++)
+      rewindProducerLines[n].clear();
+    size_t p = 0;
+    while (p < in.size()) {
+      if ((in.size() - p) < 4)
+        return false;
+      size_t lineNum = size_t(in[p]) | (size_t(in[p + 1]) << 8);
+      size_t len = size_t(in[p + 2]) | (size_t(in[p + 3]) << 8);
+      p += 4;
+#ifdef ENABLE_A02_2DFX
+      if (lineNum >= 578 || len < 1 || len > 816 || len > (in.size() - p))
+#else
+      if (lineNum >= 578 || len < 1 || len > 432 || len > (in.size() - p))
+#endif
+        return false;
+      rewindProducerLines[lineNum].assign(in.begin() + p, in.begin() + p + len);
+      p += len;
+    }
+    return true;
+  }
+
+  bool FLTKDisplay_::queueRewindFrame_(
+      const std::vector<unsigned char>& in)
+  {
+    size_t p = 0;
+    while (p < in.size()) {
+      if ((in.size() - p) < 4)
+        return false;
+      size_t lineNum = size_t(in[p]) | (size_t(in[p + 1]) << 8);
+      size_t len = size_t(in[p + 2]) | (size_t(in[p + 3]) << 8);
+      p += 4;
+#ifdef ENABLE_A02_2DFX
+      if (lineNum >= 578 || len < 1 || len > 816 || len > (in.size() - p))
+#else
+      if (lineNum >= 578 || len < 1 || len > 432 || len > (in.size() - p))
+#endif
+        return false;
+      p += len;
+    }
+
+    p = 0;
+    while (p < in.size()) {
+      size_t lineNum = size_t(in[p]) | (size_t(in[p + 1]) << 8);
+      size_t len = size_t(in[p + 2]) | (size_t(in[p + 3]) << 8);
+      p += 4;
+      Message_LineData *m = allocateMessage<Message_LineData>();
+      m->lineNum = int(lineNum);
+      m->copyLine(&(in[p]), len);
+      queueMessage(m);
+      p += len;
+    }
+    Message_FrameDone *f = allocateMessage<Message_FrameDone>();
+    queueMessage(f);
+    notifyFrameDone();
+    return true;
   }
 
   void FLTKDisplay_::deleteMessage(Message *m)
@@ -272,6 +349,9 @@ namespace Ep128Emu {
       freeMessageStack((Message *) 0),
       messageQueueMutex(),
       lineBuffers((Message_LineData **) 0),
+      rewindProducerLastLineNum(-2),
+      rewindProducerPrvFrameWasOdd(false),
+      rewindFrameCaptureEnabled(false),
       curLine(0),
       vsyncCnt(0),
       framesPending(0),
@@ -279,6 +359,7 @@ namespace Ep128Emu {
       framesPendingFlag(false),
       vsyncState(false),
       oddFrame(false),
+      rewindDiscardUntilFrameBoundary(false),
       videoResampleEnabled(false),
       exitFlag(false),
       limitFrameRateFlag(false),
@@ -351,9 +432,108 @@ namespace Ep128Emu {
     return savedDisplayParameters;
   }
 
+  void FLTKDisplay_::setRewindFrameCaptureEnabled(bool enabled)
+  {
+    if (enabled == rewindFrameCaptureEnabled)
+      return;
+    rewindFrameCaptureEnabled = enabled;
+    rewindLastCompleteFrame.clear();
+    for (size_t i = 0; i < 578; ++i)
+      rewindProducerLines[i].clear();
+    rewindProducerLastLineNum = -2;
+    rewindProducerPrvFrameWasOdd = false;
+  }
+
+  bool FLTKDisplay_::getRewindState(RewindState& state) const
+  {
+    state.curLine = curLine;
+    state.vsyncCnt = vsyncCnt;
+    state.vsyncState = vsyncState;
+    state.oddFrame = oddFrame;
+    if (rewindFrameCaptureEnabled && !rewindLastCompleteFrame.empty()) {
+      state.frameData = rewindLastCompleteFrame;
+      serializeRewindProducerFrame_(state.producerFrameData);
+    }
+    state.producerLastLineNum = rewindProducerLastLineNum;
+    state.producerPrvFrameWasOdd = rewindProducerPrvFrameWasOdd;
+    state.valid = true;
+    return true;
+  }
+
+  bool FLTKDisplay_::restoreRewindState(const RewindState& state,
+                                        bool resetOutput)
+  {
+    if (!state.valid)
+      return false;
+
+    curLine = state.curLine;
+    vsyncCnt = state.vsyncCnt;
+    vsyncState = state.vsyncState;
+    oddFrame = state.oddFrame;
+    if (!state.frameData.empty()) {
+      rewindProducerLastLineNum = state.producerLastLineNum;
+      rewindProducerPrvFrameWasOdd = state.producerPrvFrameWasOdd;
+      if (!restoreRewindProducerFrame_(state.producerFrameData))
+        return false;
+      rewindLastCompleteFrame = state.frameData;
+    }
+    skippingFrame = false;
+    rewindDiscardUntilFrameBoundary =
+        (resetOutput && state.frameData.empty());
+
+    if (!resetOutput)
+      return true;
+
+    // Drop all producer->GUI messages from the future timeline. The GUI may
+    // already be processing one message; the explicit reset marker below is
+    // ordered before all newly generated rewind scanlines and clears any
+    // consumer-side residue left by that race.
+    messageQueueMutex.lock();
+    while (messageQueue) {
+      Message *m = messageQueue;
+      messageQueue = m->nxt;
+      m->nxt = freeMessageStack;
+      freeMessageStack = m;
+    }
+    lastMessage = (Message *) 0;
+    framesPending = 0;
+    framesPendingFlag = false;
+    skippingFrame = false;
+    messageQueueMutex.unlock();
+
+    Message_RewindReset *r = allocateMessage<Message_RewindReset>();
+    queueMessage(r);
+
+    // A pending SetParameters message may have been discarded above. Requeue
+    // the current requested display parameters before any new scanline data.
+    Message_SetParameters *p = allocateMessage<Message_SetParameters>();
+    p->dp = savedDisplayParameters;
+    queueMessage(p);
+    if (!state.frameData.empty() && !queueRewindFrame_(state.frameData))
+      return false;
+    return true;
+  }
+
+  void FLTKDisplay_::resetRewindOutputBuffers()
+  {
+    for (size_t n = 0; n < 578; n++) {
+      if (lineBuffers[n]) {
+        deleteMessage(lineBuffers[n]);
+        lineBuffers[n] = (Message_LineData *) 0;
+      }
+    }
+  }
+
   void FLTKDisplay_::drawLine(const uint8_t *buf, size_t nBytes)
   {
-    if (!skippingFrame) {
+    if (rewindFrameCaptureEnabled && curLine >= 0 && curLine < 578) {
+      const int lineNum = curLine;
+      rewindProducerLastLineNum = lineNum;
+      if ((lineNum & 1) == int(rewindProducerPrvFrameWasOdd))
+        rewindProducerLines[lineNum ^ 1].clear();
+      rewindProducerLines[lineNum].assign(buf, buf + nBytes);
+    }
+    if (!skippingFrame && !rewindDiscardUntilFrameBoundary) {
       if (curLine >= 0 && curLine < 578) {
         Message_LineData  *m = allocateMessage<Message_LineData>();
         m->lineNum = curLine;
@@ -390,6 +570,29 @@ namespace Ep128Emu {
 
   void FLTKDisplay_::frameDone()
   {
+    if (rewindFrameCaptureEnabled) {
+      int lastLine = rewindProducerLastLineNum;
+      rewindProducerPrvFrameWasOdd = bool(lastLine & 1);
+      rewindProducerLastLineNum = (lastLine & 1) - 2;
+      if (lastLine < 576) {
+        lastLine = lastLine | 1;
+        do {
+          ++lastLine;
+          if (lastLine >= 0 && lastLine < 578)
+            rewindProducerLines[lastLine].clear();
+        } while (lastLine < 577);
+      }
+      serializeRewindProducerFrame_(rewindLastCompleteFrame);
+    }
+    notifyFrameDone();
+    if (rewindDiscardUntilFrameBoundary) {
+      // The rewind render anchor may start in the middle of a video frame.
+      // Discard that incomplete tail and begin publishing only from the next
+      // true frame boundary, so the following frame is complete top-to-bottom.
+      rewindDiscardUntilFrameBoundary = false;
+      skippingFrame = false;
+      return;
+    }
     messageQueueMutex.lock();
     bool    skippedFrame = skippingFrame;
     if (!skippedFrame)
@@ -599,6 +802,61 @@ namespace Ep128Emu {
     delete[] linesChanged;
   }
 
+  bool FLTKDisplay::drawPixelArtFrame(int x, int y, int width, int height)
+  {
+    // Decode native row grids locally; recording and rewind retain the
+    // original compressed scanlines.
+    try {
+      scale2xInput.resize(768U * 576U);
+      const bool isScale4x = (displayParameters.pixelArtScale == 4);
+      const size_t viewWidth = size_t(width), viewHeight = size_t(height);
+      if (viewHeight == 0 ||
+          viewWidth > std::numeric_limits<size_t>::max() / viewHeight)
+        return false;
+      pixelArtViewport.resize(viewWidth * viewHeight);
+      if (isScale4x) scale2xOutput.resize(1536U * 1152U);
+      PixelArt::NativeGrid grid;
+      grid.frame(lineBuffers);
+      unsigned char indices[768];
+      for (unsigned sy = 0; sy < grid.height; sy++) {
+        const unsigned lineNum = grid.lineNumber(sy);
+        const unsigned char *data = 0; size_t bytes = 0;
+        if (lineBuffers[lineNum]) lineBuffers[lineNum]->getLineData(data, bytes);
+        if (data) decodeLine(indices, data, bytes);
+        else std::memset(indices, 0, sizeof(indices));
+        uint32_t *dstLine = &scale2xInput[size_t(sy) * 768];
+        const unsigned pitch = grid.pitch[sy];
+        for (unsigned sx = 0; sx < 768U / pitch; sx++) {
+          const uint32_t rgb = colormap(indices[sx * pitch]);
+          dstLine[sx] = 0xFF000000U | (rgb >> 16)
+                        | (rgb & 0x0000FF00U) | ((rgb & 255U) << 16);
+        }
+      }
+      const uint32_t zero = colormap(0);
+      const uint32_t blank = 0xFF000000U | (zero >> 16) |
+                             (zero & 0x0000FF00U) | ((zero & 255U) << 16);
+      if (!PixelArt::nativeViewport(scale2xInput.data(), grid,
+              isScale4x ? scale2xOutput.data() : (uint32_t *) 0,
+              pixelArtViewport.data(), viewWidth, viewHeight, isScale4x, blank))
+        return false;
+      // The virtual 2x/4x full raster has exactly the same pixels at
+      // these sampling coordinates, but was never allocated. Drawing the
+      // finished host-sized image directly avoids FLTK's costly 4x
+      // image-scale and reduces host memory and resampling overhead.
+      Fl_RGB_Image image(
+          reinterpret_cast<const unsigned char *>(pixelArtViewport.data()),
+          width, height, 4);
+      image.draw(x, y);
+      forceUpdateLineMask = 0;
+      for (size_t n = 0; n < 289; n++)
+        linesChanged[n] = false;
+      return true;
+    }
+    catch (...) {
+      return false;            // unsupported allocation => legacy path
+    }
+  }
+
   void FLTKDisplay::displayFrame()
   {
     int     windowWidth_ = this->w();
@@ -611,18 +869,34 @@ namespace Ep128Emu {
     int     y0 = 0;
     int     x1 = displayWidth_;
     int     y1 = displayHeight_;
-    double  aspectScale_ = (768.0 / 576.0)
-                           / ((double(windowWidth_) / double(windowHeight_))
-                              * double(displayParameters.pixelAspectRatio));
-    if (aspectScale_ > 1.0001) {
-      displayHeight_ = int((double(windowHeight_) / aspectScale_) + 0.5);
+    if (displayParameters.pixelPerfect) {
+      int scale_ = windowWidth_ / 768;
+      int sy_ = windowHeight_ / 576;
+      if (sy_ < scale_)
+        scale_ = sy_;
+      if (scale_ < 1)
+        scale_ = 1;
+      displayWidth_ = 768 * scale_;
+      displayHeight_ = 576 * scale_;
+      x0 = (windowWidth_ - displayWidth_) >> 1;
       y0 = (windowHeight_ - displayHeight_) >> 1;
+      x1 = x0 + displayWidth_;
       y1 = y0 + displayHeight_;
     }
-    else if (aspectScale_ < 0.9999) {
-      displayWidth_ = int((double(windowWidth_) * aspectScale_) + 0.5);
-      x0 = (windowWidth_ - displayWidth_) >> 1;
-      x1 = x0 + displayWidth_;
+    else {
+      double aspectScale_ = (768.0 / 576.0)
+                            / ((double(windowWidth_) / double(windowHeight_))
+                               * double(displayParameters.pixelAspectRatio));
+      if (aspectScale_ > 1.0001) {
+        displayHeight_ = int((double(windowHeight_) / aspectScale_) + 0.5);
+        y0 = (windowHeight_ - displayHeight_) >> 1;
+        y1 = y0 + displayHeight_;
+      }
+      else if (aspectScale_ < 0.9999) {
+        displayWidth_ = int((double(windowWidth_) * aspectScale_) + 0.5);
+        x0 = (windowWidth_ - displayWidth_) >> 1;
+        x1 = x0 + displayWidth_;
+      }
     }
     if (displayWidth_ < 576)
       halfResolutionX_ = true;
@@ -647,6 +921,11 @@ namespace Ep128Emu {
     }
 
     if (displayWidth_ <= 0 || displayHeight_ <= 0)
+      return;
+
+    if ((displayParameters.pixelArtScale == 2 ||
+         displayParameters.pixelArtScale == 4) &&
+        drawPixelArtFrame(x0, y0, displayWidth_, displayHeight_))
       return;
 
     if (forceUpdateLineMask) {
@@ -897,6 +1176,22 @@ namespace Ep128Emu {
     }
   }
 
+  void FLTKDisplay::resetRewindOutputBuffers()
+  {
+    FLTKDisplay_::resetRewindOutputBuffers();
+    for (size_t n = 0; n < 289; n++)
+      linesChanged[n] = true;
+    forceUpdateLineCnt = 0;
+    forceUpdateLineMask = 0xFF;
+    // Keep the already displayed complete frame visible while rewind
+    // rendering rebuilds lineBuffers. FrameDone will request the redraw only
+    // after the replacement frame is complete.
+    redrawFlag = false;
+    prvFrameWasOdd = false;
+    lastLineNum = -2;
+    noInputTimer.reset();
+  }
+
   bool FLTKDisplay::checkEvents()
   {
     threadLock.notify();
@@ -969,6 +1264,11 @@ namespace Ep128Emu {
         if (screenshotCallbackFlag)
           checkScreenshotCallback();
         break;
+      }
+      else if (m->msgType == Message::MsgType_RewindReset) {
+        deleteMessage(m);
+        resetRewindOutputBuffers();
+        continue;
       }
       else if (m->msgType == Message::MsgType_SetParameters) {
         Message_SetParameters *msg;

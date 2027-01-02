@@ -85,6 +85,7 @@ namespace Ep128Emu {
       bool        enabled;
       int         bufferingMode;
       int         quality;
+      int         pixelArtScale;
       double      brightness;
       double      contrast;
       double      gamma;
@@ -165,11 +166,13 @@ namespace Ep128Emu {
       int         tracks;
       int         sides;
       int         sectorsPerTrack;
+      int         bytesPerSector;
       FloppyDriveSettings()
         : imageFile(""),
           tracks(-1),
           sides(2),
-          sectorsPerTrack(9)
+          sectorsPerTrack(9),
+          bytesPerSector(512)
       {
       }
     };
@@ -233,7 +236,9 @@ namespace Ep128Emu {
     // --------
     struct {
       int         frameRate;
-      bool        yuvFormat;
+      bool        yuvFormat;     // legacy compatibility setting
+      int         format;        // 0=H.264 compatible, 1=H.264 pixel graphics,
+                                 // 2=RLE8 AVI legacy, 3=YV12 AVI legacy
     } videoCapture;
     bool          videoCaptureSettingsChanged;
     // ----------------
@@ -259,7 +264,9 @@ namespace Ep128Emu {
 #endif
                           );
     virtual ~EmulatorConfiguration();
-    void applySettings();
+    void loadMachineProfile(const char *fileName, bool useHomeDirectory = false);
+    void applySettings(bool preserveRuntimeFileIO = false);
+    void loadQuickTimingProfile(const char *fileName, bool useHomeDirectory);
     int convertKeyCode(int keyCode);
     void setErrorCallback(void (*func)(void *userData, const char *msg),
                           void *userData_);

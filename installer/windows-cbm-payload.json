@@ -1,0 +1,37 @@
+{
+  "files": {
+    "CBM-MFT/CBM-printer-reference-v2.pcm": {
+      "bytes": 34560,
+      "sha256": "510a5a7c4224ef13782cfb91b04885ef4f00568b78db8be9f0b35c9632df7c9d"
+    },
+    "CBM-MFT/CBM-printer-reference.pcm": {
+      "bytes": 7200,
+      "sha256": "9ebde9ae4fdb7555e9f307b01a53866996e79082213ab5d7d53318c06aa527c8"
+    },
+    "CBM-MFT/CBM.EXT": {
+      "bytes": 2912,
+      "sha256": "b112984ecac2d43bdf64a3aaa8364bc395c5ed2b60e9f2cb8361a1b2115b125c"
+    },
+    "CBM-MFT/CBM.EXT.tap": {
+      "bytes": 3478,
+      "sha256": "2b0b2dfd0318655b090ddbc9345d15c72fa35284fb95a6d64fd52a9b8d93f4aa"
+    },
+    "CBM-MFT/dos1541.rom": {
+      "bytes": 16384,
+      "sha256": "d1d45afb46fd4e2b48d93ca367b889d75654a3b7acf73044e51f6d880c09369e"
+    },
+    "CBM-MFT/dos15412.rom": {
+      "bytes": 16384,
+      "sha256": "326c289c38753323d7e8167897447cf61ef35189d82eb8d75210ece949adda7c"
+    },
+    "licenses/plus4emu/COPYING": {
+      "bytes": 17992,
+      "sha256": "32b1062f7da84967e7019d01ab805935caa7ab7321a7ced0e30ebe75e5df1670"
+    },
+    "licenses/plus4emu/ORIGIN.json": {
+      "bytes": 2398,
+      "sha256": "0014c33b0706a4e8a1620be32ec56fad10118d86e38ff8034e2c73adc0ea0611"
+    }
+  },
+  "schema": 1
+}

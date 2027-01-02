@@ -40,6 +40,9 @@ namespace Ep128Emu {
                       : 0);
     bufferingMode = (src.bufferingMode > 0 ?
                      (src.bufferingMode < 2 ? src.bufferingMode : 2) : 0);
+    pixelArtScale = ((src.pixelArtScale == 2 || src.pixelArtScale == 4 ||
+                      src.pixelArtScale == 8)
+                     ? src.pixelArtScale : 0);
     if (src.indexToRGBFunc)
       indexToRGBFunc = src.indexToRGBFunc;
     else
@@ -95,11 +98,12 @@ namespace Ep128Emu {
     pixelAspectRatio = (src.pixelAspectRatio > 0.5f ?
                         (src.pixelAspectRatio < 2.0f ?
                          src.pixelAspectRatio : 2.0f) : 0.5f);
+    pixelPerfect = src.pixelPerfect;
   }
 
   VideoDisplay::DisplayParameters::DisplayParameters()
     : displayQuality(2),
-      bufferingMode(0),
+      bufferingMode(0), pixelArtScale(0),
       indexToRGBFunc(&defaultIndexToRGBFunc),
       brightness(0.0f), contrast(1.0f), gamma(1.0f),
       hueShift(0.0f), saturation(1.0f),
@@ -109,7 +113,8 @@ namespace Ep128Emu {
       lineShade(0.75f),
       blendScale(1.0f),
       motionBlur(0.25f),
-      pixelAspectRatio(1.0f)
+      pixelAspectRatio(1.0f),
+      pixelPerfect(false)
   {
   }
 
@@ -172,6 +177,20 @@ namespace Ep128Emu {
 
   VideoDisplay::~VideoDisplay()
   {
+  }
+
+  bool VideoDisplay::getRewindState(RewindState& state) const
+  {
+    state = RewindState();
+    return false;
+  }
+
+  bool VideoDisplay::restoreRewindState(const RewindState& state,
+                                        bool resetOutput)
+  {
+    (void) state;
+    (void) resetOutput;
+    return false;
   }
 
   void VideoDisplay::limitFrameRate(bool isEnabled)

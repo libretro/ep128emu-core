@@ -1,0 +1,32 @@
+{
+  "repository": "https://github.com/istvan-v/plus4emu",
+  "commit": "939e65233b227a47e5523eca149de8247176e28f",
+  "license": "GPL-2.0-or-later per source headers; COPYING retained",
+  "sha256": {
+    "src/vc1541.cpp": "bb7d2505526cd9243c0d39d31e167a9e3bab6507d2e1271d7912ead131d9f154",
+    "src/vc1541.hpp": "d8bb5ba1f639018dd1095895ed6a286269d3351f691e1f6df539aee54286a227",
+    "src/cpu.cpp": "73aa5ccfeb00faa5cf3bac83cddedadc364fba3e4b49494b1c522bba4f621ea5",
+    "src/cpu.hpp": "42187550fb51405421a42e86f61b757100a83c468fcc1a9c45a75feb22096ce1",
+    "src/cpuoptbl.cpp": "be1cac2f0e204a25d2adb5f9f428dcf9c8163950226a582e566d4abc912a5d04",
+    "src/via6522.cpp": "91f63c64f3a28c8e7219d8abc7879137be45a7aa3c03f027ca242c627e59124f",
+    "src/via6522.hpp": "4afa13ec4f730ef73b7fd1850fa83206cdc6adb9f6ea787e116ddde770af0cfa",
+    "src/d64image.cpp": "335f1c32180a91532ee76f391fde9bc622fd0a819ed530b38e6c62bf6940636f",
+    "src/d64image.hpp": "fd87ec8a719e1a8681192fa6609ca874003b097d4cd91e30df899ce91151785b",
+    "src/serial.hpp": "1dcdd650de92316ddf9fed3533f94540b42467d7609ada79fe659aad56be6a6b",
+    "src/p4floppy.hpp": "2fba885a56667b246645bed8681b0e3e38c09db164427478386b8eba434ec2fe",
+    "src/plus4emu.hpp": "1cb666bb2f27ef72360ec1655f312bcbc4d29033728ab8d670600ec88b3e0c2b",
+    "src/fileio.hpp": "70b5f7d43835c6c2b8f3e8ff60f98b9e1358b520f7b93a3cec8d45ef6b2c81eb",
+    "src/fileio.cpp": "8c310eaa7d8b42423270eedd40bd552aea6c664b1459b906c20cfcc602d56c22",
+    "src/system.hpp": "77a1034d0aee9e1074b92ba7e3e2c703d9309e55fc7023d4eb395bf4deaa860b",
+    "src/system.cpp": "4bbcf4283b3f8430fc5b5582c0b4134b1052eea2a1e767162e5e81b495d02a2e",
+    "src/bplist.hpp": "583f51767285bbb0c60fec0e0a30e037653e80d297b88177606ca996472fb821",
+    "src/decompm2.hpp": "05366030a17c202f8d056bea9bdc99e94cb099b36361c94fc0f0c35202ac5bf6",
+    "COPYING": "32b1062f7da84967e7019d01ab805935caa7ab7321a7ced0e30ebe75e5df1670",
+    "src/bplist.cpp": "5a782b6d8710594dec430075811ef11fe6b9ab241bf72db06bac7d2a08a8ea8a",
+    "src/decompm2.cpp": "46ae636a63946975f6e99b40978cbf739d8de4cb844a52ef1afef041ab679fcd",
+    "src/compress.cpp": "7ee09e6fa8a05e3b417c10fbd6842940e2d9787150da7928c464e1dd2cab4713",
+    "src/comprlib.cpp": "c3883c7f58d6d1075b6a92aca5b023addcb7028feb8e1db202becff656333ffb",
+    "src/comprlib.hpp": "514ce0dc89b13f5f30c49736f2230406345dadecd8a63cb63b726a7b376cbb96"
+  },
+  "roms_included": false
+}

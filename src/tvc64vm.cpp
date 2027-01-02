@@ -151,7 +151,7 @@ namespace TVC64 {
     while (n--) {
       toneGenCnt1 = toneGenCnt1 + 2U;
       while (EP128EMU_UNLIKELY(toneGenCnt1 >= 4096U)) {
-        toneGenCnt1 = toneGenFreq;
+        toneGenCnt1 = toneGenFreq + (toneGenCnt1 - 4096U);
         toneGenCnt2 = (toneGenCnt2 + 1) & 0x0F;
         if (EP128EMU_UNLIKELY(!(toneGenCnt2 & 7))) {
           if ((irqEnableMask & 0x10) != 0 && (n + b) > 0)
@@ -187,7 +187,7 @@ namespace TVC64 {
     if (b) {
       toneGenCnt1++;
       if (EP128EMU_UNLIKELY(toneGenCnt1 >= 4096U)) {
-        toneGenCnt1 = toneGenFreq;
+        toneGenCnt1 = toneGenFreq + (toneGenCnt1 - 4096U);
         toneGenCnt2 = (toneGenCnt2 + 1) & 0x0F;
       }
     }
@@ -355,11 +355,16 @@ namespace TVC64 {
       return;
     }
     n = n & 0x0F;
+    if (vm.rewindRenderMode && vm.fileIOEnabled &&
+        !vm.isRecordingDemo && !vm.isPlayingDemo)
+      throw Ep128Emu::Exception("Rewind TVC host FILE: replay blocked");
     if ((!vm.fileIOEnabled) | vm.isRecordingDemo | vm.isPlayingDemo) {
       // file I/O is disabled while recording or playing demo
       R.AF.B.h = (n > 0 ? 0xFF : 0x00);
       return;
     }
+    // Every active TVC FILE: operation is a non-reversible host boundary.
+    vm.rewindHostIOEpoch++;
     if (n >= 3 && n <= 9 && !fileIOFile) {
       R.AF.B.h = 0xE9;          // file not open
       if (n == 5) {
@@ -650,24 +655,29 @@ namespace TVC64 {
 
   void TVC64VM::TVCVideo_::drawLine(const uint8_t *buf, size_t nBytes)
   {
-#ifdef ENABLE_SPRITEEXT
-    size_t newnBytes = nBytes;
-    const uint8_t* newBuf = vm.spriteext.combineLine(buf, &newnBytes, vm.videoRenderer.vSyncCnt, reinterpret_cast<Ep128::Memory*>(&vm.memory), &vm.irqState);
-    if (vm.getIsDisplayEnabled())
-      vm.display.drawLine(newBuf, newnBytes);
-    if (vm.videoCapture)
-      vm.videoCapture->horizontalSync(newBuf, newnBytes);
-#else
+#ifdef ENABLE_A02_2DFX
+    buf = vm.a02Device.composeLine(buf, &nBytes, (const uint8_t *) 0,
+                                   getA02ExternalColourGate());
+#endif
     if (vm.getIsDisplayEnabled())
       vm.display.drawLine(buf, nBytes);
     if (vm.videoCapture)
       vm.videoCapture->horizontalSync(buf, nBytes);
-#endif // ENABLE_SPRITEEXT
+#ifdef ENABLE_A02_2DFX
+    vm.a02Device.hsync();
+    vm.a02UpdateIRQ();
+#endif
   }
 
   void TVC64VM::TVCVideo_::vsyncStateChange(bool newState,
                                             unsigned int currentSlot_)
   {
+#ifdef ENABLE_A02_2DFX
+    if (newState) {
+      vm.a02Device.hardwareVsync();
+      vm.a02UpdateIRQ();
+    }
+#endif
     if (vm.getIsDisplayEnabled())
       vm.display.vsyncStateChange(newState, currentSlot_);
     if (vm.videoCapture)
@@ -713,6 +723,77 @@ namespace TVC64 {
       demoBuffer.clear();
     }
   }
+
+#ifdef ENABLE_A02_2DFX
+  void TVC64VM::setA02Model122(bool newer)
+  {
+    if (isRecordingDemo || isPlayingDemo)
+      throw Ep128Emu::Exception("cannot switch 2DFX model while recording or playing a demo");
+    if (a02Device.newer() == newer) return;
+    a02Device.setNewer(newer);
+    ++rewindHostIOEpoch;
+    irqState &= uint8_t(~0x08u);
+    a02IRQLineHigh = false;
+    a02UpdateIRQ();
+  }
+
+  void TVC64VM::setA02Enabled(bool enabled)
+  {
+    if (a02Device.enabled() == enabled)
+      return;
+
+
+    a02Device.setEnabled(enabled);
+    ++rewindHostIOEpoch;
+    ioPorts.setReadCallback(0xF8, 0xF9,
+                            enabled ? &a02PortReadCallback : 0, this, 0x00);
+    ioPorts.setDebugReadCallback(0xF8, 0xF9,
+                                 enabled ? &a02PortDebugReadCallback : 0,
+                                 this, 0x00);
+    ioPorts.setWriteCallback(0xF8, 0xF9,
+                             enabled ? &a02PortWriteCallback : 0, this, 0x00);
+    irqState &= uint8_t(~0x08u);
+    a02IRQLineHigh = false;
+    a02UpdateIRQ();
+  }
+
+  void TVC64VM::a02UpdateIRQ()
+  {
+    // Extension 3 is an edge-latched TVC IRQ, not a level retrigger.
+    // The controller may ACK at 5Bh while 2DFX pending remains high.
+    const bool irqHigh = a02Device.irq();
+    if (irqHigh && !a02IRQLineHigh && (irqEnableMask & 0x08))
+      irqState |= 0x08;
+    a02IRQLineHigh = irqHigh;
+  }
+
+  uint8_t TVC64VM::a02PortReadCallback(void *userData, uint16_t addr)
+  {
+    TVC64VM& vm = *reinterpret_cast<TVC64VM *>(userData);
+    if (vm.isPlayingDemo || vm.isRecordingDemo)
+      return 0xFF;
+    uint8_t value = vm.a02Device.read(addr);
+    vm.a02UpdateIRQ();
+    return value;
+  }
+
+  uint8_t TVC64VM::a02PortDebugReadCallback(void *userData, uint16_t addr)
+  {
+    TVC64VM& vm = *reinterpret_cast<TVC64VM *>(userData);
+    return vm.a02Device.debugRead(addr);
+  }
+
+  void TVC64VM::a02PortWriteCallback(void *userData, uint16_t addr,
+                                     uint8_t value)
+  {
+    TVC64VM& vm = *reinterpret_cast<TVC64VM *>(userData);
+    if (vm.isPlayingDemo || vm.isRecordingDemo)
+      return;
+    vm.a02Device.write(addr, value);
+    ++vm.rewindHostIOEpoch;  // No 8 MiB state in VM rewind snapshots yet.
+    vm.a02UpdateIRQ();
+  }
+#endif
 
   uint8_t TVC64VM::ioPortReadCallback(void *userData, uint16_t addr)
   {
@@ -1486,6 +1567,9 @@ namespace TVC64 {
       isRecordingDemo(false),
       isPlayingDemo(false),
       snapshotLoadFlag(false),
+      rewindRestoreMode(false),
+      rewindRenderMode(false),
+      rewindHostIOEpoch(0U),
       demoTimeCnt(0UL),
       vtdosROMPage(0),
       breakPointPriorityThreshold(0),
@@ -1494,14 +1578,9 @@ namespace TVC64 {
       tapeSamplesPerCRTCCycle(0L),
       tapeSamplesRemaining(-1L),
       crtcFrequency(1562500)
-#ifdef ENABLE_RESID
-      , sid((Ep128::SID *) 0),
-      sidEnabled(false),
-      sidModel(0),
-      sidAddressRegister(0x00),
-      sidOutputAccumulator(0),
-      sidVolumeL(1039),
-      sidVolumeR(1039)
+#ifdef ENABLE_A02_2DFX
+      , a02Device(TWODFX_EMU_TVC),
+      a02IRQLineHigh(false)
 #endif
   {
     for (size_t i = 0;
@@ -1512,6 +1591,12 @@ namespace TVC64 {
       callbacks[i].nxt = (TVC64VMCallback *) 0;
     }
     // register I/O callbacks
+#ifdef ENABLE_A02_2DFX
+    ioPorts.setReadCallback(0xF8, 0xF9, &a02PortReadCallback, this, 0x00);
+    ioPorts.setDebugReadCallback(0xF8, 0xF9,
+                                 &a02PortDebugReadCallback, this, 0x00);
+    ioPorts.setWriteCallback(0xF8, 0xF9, &a02PortWriteCallback, this, 0x00);
+#endif
     ioPorts.setReadCallback(
         0x0000, 0x007F, &ioPortReadCallback, (void *) this, 0x0000);
     ioPorts.setDebugReadCallback(
@@ -1586,8 +1671,15 @@ namespace TVC64 {
 
   void TVC64VM::reset(bool isColdReset)
   {
+    for (int n = 0; n < 4; ++n)
+      if (!syncFloppyDisk(n))
+        throw Ep128Emu::Exception("FDD: write/sync failed; reset cancelled; retry");
     stopDemoPlayback();         // TODO: should be recorded as an event ?
     stopDemoRecording(false);
+#ifdef ENABLE_A02_2DFX
+    a02Device.reset();
+    a02IRQLineHigh = false;
+#endif
     z80.reset();
 #ifdef ENABLE_SDEXT
     memory.setEnableSDExt();
@@ -1787,6 +1879,10 @@ namespace TVC64 {
 
   void TVC64VM::getVMStatus(VMStatus& vmStatus_)
   {
+    vmStatus_.cbmDriveLEDState = 0U;
+    vmStatus_.cbmColdResetEpoch = 0U;
+    vmStatus_.cbmQuickLoadGeneration = 0U;
+    vmStatus_.cbmQuickLoadState = 0U;
     vmStatus_.tapeReadOnly = getIsTapeReadOnly();
     vmStatus_.tapePosition = getTapePosition();
     vmStatus_.tapeLength = getTapeLength();
@@ -1801,6 +1897,8 @@ namespace TVC64 {
     n = n | sdext.getLEDState();
 #endif
     vmStatus_.floppyDriveLEDState = n;
+    vmStatus_.videoCaptureDurationSeconds =
+        (videoCapture ? videoCapture->getRecordedDurationSeconds() : 0.0);
     vmStatus_.isPlayingDemo = isPlayingDemo;
     if (demoFile != (Ep128Emu::File *) 0 && !isRecordingDemo)
       stopDemoRecording(true);
@@ -1812,7 +1910,8 @@ namespace TVC64 {
       bool yuvFormat_,
       void (*errorCallback_)(void *userData, const char *msg),
       void (*fileNameCallback_)(void *userData, std::string& fileName),
-      void *userData_)
+      void *userData_,
+      bool preserveAllVideoFrames_)
   {
     if (!videoCapture) {
       if (yuvFormat_) {
@@ -1821,7 +1920,7 @@ namespace TVC64 {
       }
       else {
         videoCapture = new Ep128Emu::VideoCapture_RLE8(
-                               &TVCVideo::convertPixelToRGB, frameRate_);
+                               &TVCVideo::convertPixelToRGB, frameRate_, preserveAllVideoFrames_);
       }
       videoCapture->setClockFrequency(crtcFrequency);
       setCallback(&videoCaptureCallback, this, true);
@@ -1850,7 +1949,7 @@ namespace TVC64 {
 
   void TVC64VM::setDiskImageFile(int n, const std::string& fileName_,
                                  int nTracks_, int nSides_,
-                                 int nSectorsPerTrack_)
+                                 int nSectorsPerTrack_, int bytesPerSector_)
   {
 #ifndef ENABLE_SDEXT
     if (n < 0 || n > 7)
@@ -1858,13 +1957,15 @@ namespace TVC64 {
     if (n < 0 || n > 8)
 #endif
       throw Ep128Emu::Exception("invalid disk drive number");
+    ++rewindHostIOEpoch;  // host medium changed; invalidate past/future
     if (n < 4) {
       if (&(wd177x.getFloppyDrive()) == &(floppyDrives[n])) {
         wd177x.setFloppyDrive((Ep128Emu::FloppyDrive *) 0);
         wd177x.setFloppyDrive(&(floppyDrives[n]));
       }
       floppyDrives[n].setDiskImageFile(fileName_,
-                                       nTracks_, nSides_, nSectorsPerTrack_);
+                                       nTracks_, nSides_, nSectorsPerTrack_,
+                                       bytesPerSector_);
     }
 #ifdef ENABLE_SDEXT
     else if (n >= 8) {
@@ -1873,6 +1974,11 @@ namespace TVC64 {
       return;
     }
 #endif
+  }
+
+  bool TVC64VM::syncFloppyDisk(int n)
+  {
+    return n < 0 || n >= 4 || floppyDrives[n].flushTrack();
   }
 
   uint32_t TVC64VM::getFloppyDriveLEDState()
@@ -1890,6 +1996,7 @@ namespace TVC64 {
 
   void TVC64VM::setTapeFileName(const std::string& fileName)
   {
+    ++rewindHostIOEpoch;  // new host tape/cursor invalidates past and future
     Ep128Emu::VirtualMachine::setTapeFileName(fileName);
     if (haveTape()) {
       tapeSamplesPerCRTCCycle =
@@ -1900,6 +2007,7 @@ namespace TVC64 {
 
   void TVC64VM::tapePlay()
   {
+    ++rewindHostIOEpoch;
     Ep128Emu::VirtualMachine::tapePlay();
     if (haveTape() && getIsTapeMotorOn() && getTapeButtonState() != 0)
       stopDemo();
@@ -1907,6 +2015,7 @@ namespace TVC64 {
 
   void TVC64VM::tapeRecord()
   {
+    ++rewindHostIOEpoch;
     Ep128Emu::VirtualMachine::tapeRecord();
     if (haveTape() && getIsTapeMotorOn() && getTapeButtonState() != 0)
       stopDemo();
@@ -1914,11 +2023,13 @@ namespace TVC64 {
 
   void TVC64VM::tapeStop()
   {
+    ++rewindHostIOEpoch;
     Ep128Emu::VirtualMachine::tapeStop();
   }
 
   void TVC64VM::tapeSeek(double t)
   {
+    ++rewindHostIOEpoch;
     Ep128Emu::VirtualMachine::tapeSeek(t);
   }
 

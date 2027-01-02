@@ -26,13 +26,25 @@
 #include <FL/gl.h>
 #include <FL/Fl_Window.H>
 #include <FL/Fl_Gl_Window.H>
-#include <GL/glext.h>
+#ifdef __APPLE__
+#  include <OpenGL/glext.h>
+#else
+#  include <GL/glext.h>
+#endif
 
 #include "fldisp.hpp"
 #include "gldisp.hpp"
+#include "scale2x.hpp"
+#include "pixelart_grid.hpp"
+#ifdef ENABLE_GL_SHADERS
+#include "omniscale_shader.hpp"
+#endif
+
+#include "scanline_filter.hpp"
 
 #ifdef WIN32
 #  include <wingdi.h>
+#  include "gui/gl_compatibility_gate.hpp"
 #  if defined(_MSC_VER) && !defined(__GNUC__)
 typedef void (APIENTRY *PFNGLBLENDCOLORPROC)(GLclampf, GLclampf, GLclampf,
                                              GLclampf);
@@ -61,7 +73,7 @@ typedef void (APIENTRY *PFNGLBLENDCOLORPROC)(GLclampf, GLclampf, GLclampf,
 static PFNGLBLENDCOLORPROC      glBlendColor__ = (PFNGLBLENDCOLORPROC) 0;
 static inline void glBlendColor_(GLclampf r, GLclampf g, GLclampf b, GLclampf a)
 {
-  if (glBlendColor__)
+  if (Ep128EmuGLCompat::validProc(glBlendColor__))
     glBlendColor__(r, g, b, a);
   else
     glDisable(GL_BLEND);
@@ -83,64 +95,73 @@ static PFNGLSHADERSOURCEPROC    glShaderSource_ = (PFNGLSHADERSOURCEPROC) 0;
 static PFNGLUNIFORM1FPROC       glUniform1f_ = (PFNGLUNIFORM1FPROC) 0;
 static PFNGLUNIFORM1IPROC       glUniform1i_ = (PFNGLUNIFORM1IPROC) 0;
 static PFNGLUSEPROGRAMPROC      glUseProgram_ = (PFNGLUSEPROGRAMPROC) 0;
+static HGLRC lastShaderContext = NULL;
 static bool queryGLShaderFunctions()
 {
+  // WGL function pointers belong to the current context and driver.
+  // Do not reuse cached shader entrypoints after FLTK recreates a context.
+  HGLRC currentContext = wglGetCurrentContext();
+  if (!currentContext) return false;
+  if (currentContext != lastShaderContext) {
+    lastShaderContext=currentContext;
+    haveGLShaderFuncs=false;
+  }
   if (!haveGLShaderFuncs) {
     glAttachShader_ =
         (PFNGLATTACHSHADERPROC) wglGetProcAddress("glAttachShader");
-    if (!glAttachShader_)
+    if (!Ep128EmuGLCompat::validProc(glAttachShader_))
       return false;
     glCompileShader_ =
         (PFNGLCOMPILESHADERPROC) wglGetProcAddress("glCompileShader");
-    if (!glCompileShader_)
+    if (!Ep128EmuGLCompat::validProc(glCompileShader_))
       return false;
     glCreateProgram_ =
         (PFNGLCREATEPROGRAMPROC) wglGetProcAddress("glCreateProgram");
-    if (!glCreateProgram_)
+    if (!Ep128EmuGLCompat::validProc(glCreateProgram_))
       return false;
     glCreateShader_ =
         (PFNGLCREATESHADERPROC) wglGetProcAddress("glCreateShader");
-    if (!glCreateShader_)
+    if (!Ep128EmuGLCompat::validProc(glCreateShader_))
       return false;
     glDeleteProgram_ =
         (PFNGLDELETEPROGRAMPROC) wglGetProcAddress("glDeleteProgram");
-    if (!glDeleteProgram_)
+    if (!Ep128EmuGLCompat::validProc(glDeleteProgram_))
       return false;
     glDeleteShader_ =
         (PFNGLDELETESHADERPROC) wglGetProcAddress("glDeleteShader");
-    if (!glDeleteShader_)
+    if (!Ep128EmuGLCompat::validProc(glDeleteShader_))
       return false;
     glDetachShader_ =
         (PFNGLDETACHSHADERPROC) wglGetProcAddress("glDetachShader");
-    if (!glDetachShader_)
+    if (!Ep128EmuGLCompat::validProc(glDetachShader_))
       return false;
     glGetShaderiv_ =
         (PFNGLGETSHADERIVPROC) wglGetProcAddress("glGetShaderiv");
-    if (!glGetShaderiv_)
+    if (!Ep128EmuGLCompat::validProc(glGetShaderiv_))
       return false;
     glGetUniformLocation_ =
         (PFNGLGETUNIFORMLOCATIONPROC) wglGetProcAddress("glGetUniformLocation");
-    if (!glGetUniformLocation_)
+    if (!Ep128EmuGLCompat::validProc(glGetUniformLocation_))
       return false;
     glLinkProgram_ =
         (PFNGLLINKPROGRAMPROC) wglGetProcAddress("glLinkProgram");
-    if (!glLinkProgram_)
+    if (!Ep128EmuGLCompat::validProc(glLinkProgram_))
       return false;
     glShaderSource_ =
         (PFNGLSHADERSOURCEPROC) wglGetProcAddress("glShaderSource");
-    if (!glShaderSource_)
+    if (!Ep128EmuGLCompat::validProc(glShaderSource_))
       return false;
     glUniform1f_ =
         (PFNGLUNIFORM1FPROC) wglGetProcAddress("glUniform1f");
-    if (!glUniform1f_)
+    if (!Ep128EmuGLCompat::validProc(glUniform1f_))
       return false;
     glUniform1i_ =
         (PFNGLUNIFORM1IPROC) wglGetProcAddress("glUniform1i");
-    if (!glUniform1i_)
+    if (!Ep128EmuGLCompat::validProc(glUniform1i_))
       return false;
     glUseProgram_ =
         (PFNGLUSEPROGRAMPROC) wglGetProcAddress("glUseProgram");
-    if (!glUseProgram_)
+    if (!Ep128EmuGLCompat::validProc(glUseProgram_))
       return false;
     haveGLShaderFuncs = true;
   }
@@ -152,6 +173,7 @@ static bool queryGLShaderFunctions()
 #ifdef ENABLE_GL_SHADERS
 
 static const char *shaderSourceQ3[1] = {
+  EP128EMU_SCANLINE_GLSL
   "uniform sampler2D textureHandle;\n"
   "uniform float lineShade;\n"
   "void main()\n"
@@ -159,12 +181,13 @@ static const char *shaderSourceQ3[1] = {
   "  float txc = gl_TexCoord[0][0];\n"
   "  float tyc = gl_TexCoord[0][1] + 0.015625;\n"
   "  vec4 p0  = texture2D(textureHandle, vec2(txc, tyc));\n"
-  "  p0 = p0 * mix(cos(tyc * 100.531) * -0.5 + 0.5, 1.0, lineShade);\n"
+  "  p0 = p0 * mix(epScanline(tyc * 100.531), 1.0, lineShade);\n"
   "  gl_FragColor = vec4(p0.r, p0.g, p0.b, 1.0);\n"
   "}\n"
 };
 
 static const char *shaderSourcePAL[1] = {
+  EP128EMU_SCANLINE_GLSL
   "uniform sampler2D textureHandle;\n"
   "uniform float lineShade;\n"
   "const mat4 yuv2rgbMatrix = mat4( 1.21433,  0.00000,  0.38046, -1.95146,\n"
@@ -192,7 +215,7 @@ static const char *shaderSourcePAL[1] = {
   "              + (pp1.br * 0.92) + p0.br + (pm1.br * 1.04)\n"
   "              + (pm2.br * 0.96) + (pm3.br * 0.80) + (pm4.br * 0.57)\n"
   "              + (pm5.br * 0.37);\n"
-  "  float f = mix(cos(tyc * 100.531) * -0.5 + 0.5, 1.0, lineShade);\n"
+  "  float f = mix(epScanline(tyc * 100.531), 1.0, lineShade);\n"
   "  gl_FragColor = (vec4(ytmp, ctmp[0], ctmp[1], 1.0) * yuv2rgbMatrix) * f;\n"
   "}\n"
 };
@@ -273,14 +296,26 @@ namespace Ep128Emu {
       return false;
     }
     glShaderSource_(GLuint(shaderHandle), GLsizei(1),
-                    (shaderMode_ == 2 ?
-                     &(shaderSourcePAL[0]) : &(shaderSourceQ3[0])),
+                    (shaderMode_ == 3 ? &(shaderSourceOmniScale[0]) :
+                     (shaderMode_ == 2 ?
+                      &(shaderSourcePAL[0]) : &(shaderSourceQ3[0]))),
                     (GLint *) 0);
     glAttachShader_(GLuint(programHandle), GLuint(shaderHandle));
     shaderMode = shaderMode_;
     glCompileShader_(GLuint(shaderHandle));
     GLint   compileStatus = GL_FALSE;
     glGetShaderiv_(GLuint(shaderHandle), GL_COMPILE_STATUS, &compileStatus);
+    if (compileStatus == GL_FALSE && shaderMode_ != 3) {
+      // Some old drivers accept the original shader but reject derivatives.
+      const char *src = shaderMode_ == 2 ? shaderSourcePAL[0] : shaderSourceQ3[0];
+      const char *legacy[2] = {
+        "float epScanline(float phase) { return cos(phase) * -0.5 + 0.5; }\n",
+        src + std::strlen(EP128EMU_SCANLINE_GLSL)
+      };
+      glShaderSource_(GLuint(shaderHandle), GLsizei(2), legacy, (GLint *) 0);
+      glCompileShader_(GLuint(shaderHandle));
+      glGetShaderiv_(GLuint(shaderHandle), GL_COMPILE_STATUS, &compileStatus);
+    }
     if (compileStatus == GL_FALSE) {
       deleteShader();
       return false;
@@ -466,17 +501,32 @@ namespace Ep128Emu {
                                const char *lbl, bool isDoubleBuffered)
     : Fl_Gl_Window(xx, yy, ww, hh, lbl),
       FLTKDisplay_(),
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+      nextPresentationTime(0.0),
+      presentationInterval(1.0 / 60.0),
+      presentationVSync(false),
+      swapControlContext((void *) 0),
+      swapControlWindow((void *) 0),
+      swapControlMonitor((void *) 0),
+      swapControlMode(-1),
+      savedSwapInterval(1),
+      swapIntervalChanged(false),
+#endif
       colormap(),
       linesChanged((bool *) 0),
       textureBuffer16((uint16_t *) 0),
+      scale2xTextureID(0UL),
       textureID(0UL),
       forceUpdateLineCnt(0),
       forceUpdateLineMask(0),
       redrawFlag(false),
+      hostPresentationPaused(false),
       prvFrameWasOdd(false),
       lastLineNum(-2),
       displayFrameRate(60.0),
       inputFrameRate(50.0),
+      rewindRingResetPending(false),
+      rewindGLClearPending(false),
       ringBufferReadPos(0.0),
       ringBufferWritePos(2),
       shaderMode(0),
@@ -522,6 +572,11 @@ namespace Ep128Emu {
   {
     Fl::remove_idle(&fltkIdleCallback, (void *) this);
     deleteShader();
+    if (scale2xTextureID) {
+      GLuint id = GLuint(scale2xTextureID);
+      scale2xTextureID = 0UL;
+      glDeleteTextures(1, &id);
+    }
     if (textureID) {
       GLuint  tmp = GLuint(textureID);
       textureID = 0UL;
@@ -877,64 +932,401 @@ namespace Ep128Emu {
     disableShader();
   }
 
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+  void OpenGLDisplay::updatePresentationSync()
+  {
+    // Swap control is window state; resolve entry points in the current context.
+    HDC dc = wglGetCurrentDC();
+    HGLRC rc = wglGetCurrentContext();
+    HWND window = dc ? WindowFromDC(dc) : (HWND) 0;
+    HMONITOR monitor = window ? MonitorFromWindow(window,
+                                        MONITOR_DEFAULTTONEAREST) : (HMONITOR) 0;
+    int requestedMode = videoResampleEnabled ? 1 : 0;
+    if (valid() && swapControlContext == (void *) rc &&
+        swapControlWindow == (void *) window &&
+        swapControlMonitor == (void *) monitor &&
+        swapControlMode == requestedMode &&
+        GetTickCount() - lastDisplayQuery < 2000UL)
+      return;
+    lastDisplayQuery = GetTickCount();
+    if (!dc || !rc || !window) {
+      presentationVSync = false;
+      return;
+    }
+    const bool identityChanged = swapControlContext != (void *) rc ||
+        swapControlWindow != (void *) window || swapControlMonitor != (void *) monitor ||
+        swapControlMode != requestedMode;
+    const bool oldVSync = presentationVSync;
+    const double oldInterval = presentationInterval;
+    if (swapControlWindow != (void *) window) {
+      // A recreated window has its own original swap interval.
+      swapIntervalChanged = false;
+      savedSwapInterval = 1;
+    }
+    swapControlContext = (void *) rc;
+    swapControlWindow = (void *) window;
+    swapControlMonitor = (void *) monitor;
+    swapControlMode = requestedMode;
+    presentationVSync = false;
+    if (identityChanged) nextPresentationTime = 0.0;
+    presentationInterval = 1.0 / 60.0;
+    MONITORINFOEXA info;
+    std::memset(&info, 0, sizeof(info));
+    info.cbSize = sizeof(info);
+    DEVMODEA mode;
+    std::memset(&mode, 0, sizeof(mode));
+    mode.dmSize = sizeof(mode);
+    if (monitor && GetMonitorInfoA(monitor, (MONITORINFO *) &info) &&
+        EnumDisplaySettingsExA(info.szDevice, ENUM_CURRENT_SETTINGS, &mode, 0) &&
+        mode.dmDisplayFrequency >= 20 && mode.dmDisplayFrequency <= 500)
+      presentationInterval = 1.0 / double(mode.dmDisplayFrequency);
+    if (oldInterval != presentationInterval) nextPresentationTime = 0.0;
+    typedef const char *(WINAPI *GetExtensionsARB)(HDC);
+    typedef const char *(WINAPI *GetExtensionsEXT)();
+    typedef BOOL (WINAPI *SetInterval)(int);
+    typedef int (WINAPI *GetInterval)();
+    // Some WGL implementations use 1, 2, 3 or -1 as failure sentinels.
+    const auto lookup = [](const char *name) -> PROC {
+      PROC p = wglGetProcAddress(name);
+      return Ep128EmuGLCompat::validProc(p) ? p : (PROC) 0;
+    };
+    GetExtensionsARB getARB = (GetExtensionsARB)
+        lookup("wglGetExtensionsStringARB");
+    GetExtensionsEXT getEXT = (GetExtensionsEXT)
+        lookup("wglGetExtensionsStringEXT");
+    const char *extensions = getARB ? getARB(dc) : (const char *) 0;
+    if (!extensions && getEXT)
+      extensions = getEXT();
+    if (!Ep128EmuGLCompat::hasExtension(extensions, "WGL_EXT_swap_control"))
+      return;
+    SetInterval setInterval = (SetInterval) lookup("wglSwapIntervalEXT");
+    GetInterval getInterval = (GetInterval) lookup("wglGetSwapIntervalEXT");
+    if (!setInterval || !getInterval)
+      return;
+    if (videoResampleEnabled) {
+      if (!swapIntervalChanged)
+        savedSwapInterval = getInterval();
+      if (getInterval() == 1 || setInterval(1)) {
+        swapIntervalChanged = (savedSwapInterval != 1);
+        presentationVSync = (getInterval() == 1);
+      }
+    }
+    else if (swapIntervalChanged) {
+      if (getInterval() == savedSwapInterval ||
+          (setInterval(savedSwapInterval) && getInterval() == savedSwapInterval))
+        swapIntervalChanged = false;
+    }
+    if (oldVSync != presentationVSync) nextPresentationTime = 0.0;
+  }
+
+#endif
+
   void OpenGLDisplay::fltkIdleCallback(void *userData_)
   {
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+    if (winPacingEnabled()) {
+      OpenGLDisplay *d = static_cast<OpenGLDisplay *>(userData_);
+      double wait = d->presentationVSync ? 0.001 :
+          d->nextPresentationTime - d->presentationTimer.getRealTime();
+      // Never block the FLTK event loop for a full refresh period.
+      if (d->hostPresentationPaused || wait <= 0.0) wait = 0.001;
+      if (wait > 0.002) wait = 0.002;
+      Fl::unlock();
+      Timer::wait(wait);
+      Fl::lock();
+      return;
+    }
+#endif
     (void) userData_;
     Fl::unlock();
     Timer::wait(0.000001);
     Fl::lock();
   }
 
+  void OpenGLDisplay::setPresentationPaused(bool paused)
+  {
+    // Only the FLTK GUI thread calls this method. CPU pause is handled by
+    // VMThread separately; keep existing ring buffers for live resampling
+    // and let paused Next/Previous render straight from lineBuffers.
+    if (hostPresentationPaused == paused)
+      return;
+    if (!paused && videoResampleEnabled) {
+      // Seed the next interpolated frame from the *current*, possibly
+      // frame-stepped paused image rather than the stale pre-pause ring.
+      copyFrameToRingBuffer();
+      ringBufferReadPos = double((ringBufferWritePos + 3) & 3);
+    }
+    hostPresentationPaused = paused;
+    // A resampling idle callback forces Fl::wait() to poll even when the
+    // guest is stopped. Keep normal check/awake/timeout handlers alive.
+    if (paused)
+      Fl::remove_idle(&fltkIdleCallback, (void *) this);
+    else if (videoResampleEnabled &&
+             !Fl::has_idle(&fltkIdleCallback, (void *) this))
+      Fl::add_idle(&fltkIdleCallback, (void *) this);
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+    presentationTimer.reset();
+    nextPresentationTime = 0.0;
+#endif
+    displayFrameRateTimer.reset();
+    inputFrameRateTimer.reset();
+    redrawFlag = true;
+  }
+
+  bool OpenGLDisplay::drawFrame_pixelArt(
+      Message_LineData **frame, double x0, double y0, double x1, double y1)
+  {
+    // A separate persistent host-side texture; never touch the NICK/TVC
+    // scanline buffers, guest VRAM, recording or rewind frame ownership.
+    GLint maxTexture = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture);
+    if (!frame || maxTexture < 2048)
+      return false;
+    // Evaluate only visible Scale2x/4x samples on each native row grid.
+    GLint vp[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_VIEWPORT, vp);
+    int viewWidth = int(double(vp[2]) * (x1 - x0) + 0.5);
+    int viewHeight = int(double(vp[3]) * (y1 - y0) + 0.5);
+    if (viewWidth < 1 || viewHeight < 1)
+      return false;
+    // A 2048 texture is enough on the original GL hardware contract.
+    // On ultra-high-resolution viewports, nearest-neighbor upscaling
+    // from the 2048-wide sampled raster preserves edge colors.
+    const bool isOmniScale = (displayParameters.pixelArtScale == 8);
+    if (!isOmniScale) {
+      if (viewWidth > 2048) viewWidth = 2048;
+      if (viewHeight > 2048) viewHeight = 2048;
+    }
+    const bool isScale4x = (displayParameters.pixelArtScale == 4);
+    PixelArt::NativeGrid grid;
+    grid.frame(frame);
+    try {
+      scale2xInput.resize(768U * 576U);
+      if (isScale4x) scale2xOutput.resize(1536U * 1152U);
+      if (!isOmniScale)
+        pixelArtViewport.resize(size_t(viewWidth) * size_t(viewHeight));
+      unsigned char indices[768];
+      for (unsigned sy = 0; sy < grid.height; sy++) {
+        const unsigned lineNum = grid.lineNumber(sy);
+        const unsigned char *data = 0; size_t bytes = 0;
+        if (frame[lineNum]) frame[lineNum]->getLineData(data, bytes);
+        if (data) decodeLine(indices, data, bytes);
+        else std::memset(indices, 0, sizeof(indices));
+        uint16_t *lineOut = &scale2xInput[size_t(sy) * 768];
+        const unsigned pitch = grid.pitch[sy];
+        for (unsigned sx = 0; sx < 768U / pitch; sx++)
+          lineOut[sx] = colormap(indices[sx * pitch]);
+      }
+      if (!isOmniScale && !PixelArt::nativeViewport(
+              scale2xInput.data(), grid,
+              isScale4x ? scale2xOutput.data() : (uint16_t *) 0,
+              pixelArtViewport.data(), size_t(viewWidth), size_t(viewHeight), isScale4x, colormap(uint8_t(0))))
+        return false;
+    }
+    catch (...) { return false; }
+
+#ifdef ENABLE_GL_SHADERS
+    if (isOmniScale && !compileShader(3)) return false;
+#else
+    if (isOmniScale) return false;
+#endif
+    const GLint uploadWidth = (isOmniScale ? 768 : viewWidth);
+    const GLint uploadHeight = (isOmniScale ? int(grid.height) : viewHeight);
+    const void *uploadPixels = (isOmniScale
+                                  ? static_cast<const void *>(scale2xInput.data())
+                                  : static_cast<const void *>(pixelArtViewport.data()));
+    GLint savedBinding = 0;
+    GLint oldUnpack = 4;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &savedBinding);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &oldUnpack);
+    glEnable(GL_TEXTURE_2D);
+    if (!scale2xTextureID) {
+      GLuint id = 0;
+      glGenTextures(1, &id);
+      scale2xTextureID = (unsigned long) id;
+      if (!id) return false;
+      glBindTexture(GL_TEXTURE_2D, id);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 2048, 2048, 0,
+                   GL_RGB, GL_UNSIGNED_SHORT_5_6_5, (const GLvoid *) 0);
+    }
+    glBindTexture(GL_TEXTURE_2D, GLuint(scale2xTextureID));
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, uploadWidth, uploadHeight,
+                    GL_RGB, GL_UNSIGNED_SHORT_5_6_5, uploadPixels);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, oldUnpack);
+    glDisable(GL_BLEND);
+    glColor4f(GLfloat(1), GLfloat(1), GLfloat(1), GLfloat(1));
+#ifdef ENABLE_GL_SHADERS
+    if (isOmniScale) {
+      if (!enableShader()) {
+        glBindTexture(GL_TEXTURE_2D, GLuint(savedBinding));
+        return false;
+      }
+      glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "outputWidth"),
+                   GLfloat(viewWidth));
+      glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "outputHeight"),
+                   GLfloat(viewHeight));
+      const uint16_t blank = colormap(uint8_t(0));
+      glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "blankRed"), GLfloat((blank >> 11) & 31) / 31.0f);
+      glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "blankGreen"), GLfloat((blank >> 5) & 63) / 63.0f);
+      glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "blankBlue"), GLfloat(blank & 31) / 31.0f);
+    }
+#endif
+    for (unsigned top = 0; top < (isOmniScale ? grid.height : 1U);) {
+      const unsigned end = isOmniScale ? grid.last[top] : 1U;
+      const unsigned nativeWidth = isOmniScale ? 768U / grid.pitch[top] : unsigned(uploadWidth);
+      const double sourceHeight = isOmniScale ? double(grid.height) : 1.0;
+#ifdef ENABLE_GL_SHADERS
+      if (isOmniScale) {
+        glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "inputWidth"), GLfloat(nativeWidth));
+        glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "inputHeight"), GLfloat(grid.height));
+        glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "firstRow"), GLfloat(top));
+        glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "lastRow"), GLfloat(end - 1));
+        glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "sourcePixelPitch"), 1.0f);
+        glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "textureWidth"), 2048.0f);
+        glUniform1f_(glGetUniformLocation_(GLuint(programHandle), "textureHeight"), 2048.0f);
+      }
+#endif
+      const GLfloat u = GLfloat(double(nativeWidth) / 2048.0);
+      // A single odd field starts half a native row below the even field.
+      const double offset = isOmniScale && grid.height == 288 ? grid.field * 0.5 : 0.0;
+      const double sourceTop = top == 0 ? -offset : double(top);
+      const double sourceEnd = std::min(double(end), sourceHeight - offset);
+      const GLfloat v0 = isOmniScale ? GLfloat(sourceTop / 2048.0) : 0.0f;
+      const GLfloat v1 = isOmniScale ? GLfloat(sourceEnd / 2048.0) : GLfloat(double(uploadHeight) / 2048.0);
+      const GLfloat by0 = GLfloat(y0 + (y1 - y0) * (sourceTop + offset) / sourceHeight);
+      const GLfloat by1 = GLfloat(y0 + (y1 - y0) * (sourceEnd + offset) / sourceHeight);
+      glBegin(GL_QUADS);
+      glTexCoord2f(0.0f, v0); glVertex2f(GLfloat(x0), by0);
+      glTexCoord2f(u, v0); glVertex2f(GLfloat(x1), by0);
+      glTexCoord2f(u, v1); glVertex2f(GLfloat(x1), by1);
+      glTexCoord2f(0.0f, v1); glVertex2f(GLfloat(x0), by1);
+      glEnd();
+      top = end;
+    }
+#ifdef ENABLE_GL_SHADERS
+    if (isOmniScale) disableShader();
+#endif
+    glBindTexture(GL_TEXTURE_2D, GLuint(savedBinding));
+    return true;
+  }
+
   void OpenGLDisplay::displayFrame()
   {
-    glViewport(0, 0, GLsizei(this->w()), GLsizei(this->h()));
+#if defined(WIN32) || defined(__linux__)
+    // GL viewport units are framebuffer pixels, including HiDPI/Wayland/X11.
+    // Using FLTK's logical w()/h() left part of a scaled X11 backing surface
+    // uncovered (desktop ghosting and bottom-left image on Arch Linux).
+    int viewportW = this->pixel_w();
+    int viewportH = this->pixel_h();
+#else
+    // Preserve the accepted Cocoa backing behavior independently.
+    int viewportW = (displayParameters.pixelPerfect ? this->pixel_w() : this->w());
+    int viewportH = (displayParameters.pixelPerfect ? this->pixel_h() : this->h());
+#endif
+    glViewport(0, 0, GLsizei(viewportW), GLsizei(viewportH));
     glPushMatrix();
     glOrtho(0.0, 1.0, 1.0, 0.0, 0.0, 1.0);
 
-    double  x0, y0, x1, y1;
-    double  aspectScale = (768.0 / 576.0)
-                          / ((double(this->w()) / double(this->h()))
-                             * double(displayParameters.pixelAspectRatio));
-    x0 = 0.0;
-    y0 = 0.0;
-    x1 = 1.0;
-    y1 = 1.0;
-    if (aspectScale > 1.0001) {
-      y0 = 0.5 - (0.5 / aspectScale);
+    double  x0 = 0.0;
+    double  y0 = 0.0;
+    double  x1 = 1.0;
+    double  y1 = 1.0;
+    if (displayParameters.pixelPerfect) {
+      int scale = viewportW / 768;
+      int sy = viewportH / 576;
+      if (sy < scale)
+        scale = sy;
+      if (scale < 1)
+        scale = 1;
+      int displayW = 768 * scale;
+      int displayH = 576 * scale;
+      x0 = double(viewportW - displayW) / (2.0 * double(viewportW));
+      y0 = double(viewportH - displayH) / (2.0 * double(viewportH));
+      x1 = 1.0 - x0;
       y1 = 1.0 - y0;
+
+      // Pixel-perfect content may not fill the viewport (fullscreen and
+      // non-4:3 host surfaces). Clear the complete backing surface first so
+      // the unused area is always a stable black border.
       glDisable(GL_TEXTURE_2D);
       glDisable(GL_BLEND);
       glColor4f(GLfloat(0), GLfloat(0), GLfloat(0), GLfloat(1));
       glBegin(GL_QUADS);
       glVertex2f(GLfloat(0.0), GLfloat(0.0));
       glVertex2f(GLfloat(1.0), GLfloat(0.0));
-      glVertex2f(GLfloat(1.0), GLfloat(y0));
-      glVertex2f(GLfloat(0.0), GLfloat(y0));
-      glVertex2f(GLfloat(0.0), GLfloat(y1));
-      glVertex2f(GLfloat(1.0), GLfloat(y1));
       glVertex2f(GLfloat(1.0), GLfloat(1.0));
       glVertex2f(GLfloat(0.0), GLfloat(1.0));
       glEnd();
     }
-    else if (aspectScale < 0.9999) {
-      x0 = 0.5 - (0.5 * aspectScale);
-      x1 = 1.0 - x0;
-      glDisable(GL_TEXTURE_2D);
-      glDisable(GL_BLEND);
-      glColor4f(GLfloat(0), GLfloat(0), GLfloat(0), GLfloat(1));
-      glBegin(GL_QUADS);
-      glVertex2f(GLfloat(0.0), GLfloat(0.0));
-      glVertex2f(GLfloat(x0), GLfloat(0.0));
-      glVertex2f(GLfloat(x0), GLfloat(1.0));
-      glVertex2f(GLfloat(0.0), GLfloat(1.0));
-      glVertex2f(GLfloat(x1), GLfloat(0.0));
-      glVertex2f(GLfloat(1.0), GLfloat(0.0));
-      glVertex2f(GLfloat(1.0), GLfloat(1.0));
-      glVertex2f(GLfloat(x1), GLfloat(1.0));
-      glEnd();
+    else {
+      double aspectScale = (768.0 / 576.0)
+                           / ((double(this->w()) / double(this->h()))
+                              * double(displayParameters.pixelAspectRatio));
+      if (aspectScale > 1.0001) {
+        y0 = 0.5 - (0.5 / aspectScale);
+        y1 = 1.0 - y0;
+        glDisable(GL_TEXTURE_2D);
+        glDisable(GL_BLEND);
+        glColor4f(GLfloat(0), GLfloat(0), GLfloat(0), GLfloat(1));
+        glBegin(GL_QUADS);
+        glVertex2f(GLfloat(0.0), GLfloat(0.0));
+        glVertex2f(GLfloat(1.0), GLfloat(0.0));
+        glVertex2f(GLfloat(1.0), GLfloat(y0));
+        glVertex2f(GLfloat(0.0), GLfloat(y0));
+        glVertex2f(GLfloat(0.0), GLfloat(y1));
+        glVertex2f(GLfloat(1.0), GLfloat(y1));
+        glVertex2f(GLfloat(1.0), GLfloat(1.0));
+        glVertex2f(GLfloat(0.0), GLfloat(1.0));
+        glEnd();
+      }
+      else if (aspectScale < 0.9999) {
+        x0 = 0.5 - (0.5 * aspectScale);
+        x1 = 1.0 - x0;
+        glDisable(GL_TEXTURE_2D);
+        glDisable(GL_BLEND);
+        glColor4f(GLfloat(0), GLfloat(0), GLfloat(0), GLfloat(1));
+        glBegin(GL_QUADS);
+        glVertex2f(GLfloat(0.0), GLfloat(0.0));
+        glVertex2f(GLfloat(x0), GLfloat(0.0));
+        glVertex2f(GLfloat(x0), GLfloat(1.0));
+        glVertex2f(GLfloat(0.0), GLfloat(1.0));
+        glVertex2f(GLfloat(x1), GLfloat(0.0));
+        glVertex2f(GLfloat(1.0), GLfloat(0.0));
+        glVertex2f(GLfloat(1.0), GLfloat(1.0));
+        glVertex2f(GLfloat(x1), GLfloat(1.0));
+        glEnd();
+      }
     }
     if (x0 >= x1 || y0 >= y1)
       return;
+
+    if (displayParameters.pixelArtScale == 2 ||
+        displayParameters.pixelArtScale == 4 ||
+        displayParameters.pixelArtScale == 8) {
+      Message_LineData **frame = lineBuffers;
+      if (videoResampleEnabled && !hostPresentationPaused) {
+        // Scale2x is intentionally a no-blending pixel-art filter. Keep
+        // the 4-slot resampler consumption advancing, but choose one
+        // completed input frame instead of mixing two pixel colors.
+        const int readPos = int(ringBufferReadPos);
+        double d = inputFrameRate / displayFrameRate;
+        d = (d > 0.01 ? (d < 1.75 ? d : 1.75) : 0.01);
+        ringBufferReadPos += d;
+        while (ringBufferReadPos >= 4.0) ringBufferReadPos -= 4.0;
+        frame = frameRingBuffer[readPos & 3];
+      }
+      if (drawFrame_pixelArt(frame, x0, y0, x1, y1)) {
+        glPopMatrix();
+        glFlush();
+        return;
+      }
+    }
 
     GLuint  textureID_ = GLuint(textureID);
     GLint   savedTextureID = 0;
@@ -942,9 +1334,25 @@ namespace Ep128Emu {
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &savedTextureID);
     glBindTexture(GL_TEXTURE_2D, textureID_);
     setTextureParameters(displayParameters.displayQuality);
+    if (displayParameters.pixelPerfect) {
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
 #ifdef WIN32
-    if (!glBlendColor__)
-      glBlendColor__ = (PFNGLBLENDCOLORPROC) wglGetProcAddress("glBlendColor");
+    // FLTK can replace the WGL context during fullscreen/resize/mode switch.
+    // Refresh context-local blending pointers and reject WGL sentinel values.
+    static HGLRC lastBlendContext = NULL;
+    if (lastBlendContext != wglGetCurrentContext()) {
+      lastBlendContext=wglGetCurrentContext();
+      glBlendColor__=(PFNGLBLENDCOLORPROC) 0;
+    }
+    if (!Ep128EmuGLCompat::validProc(glBlendColor__)) {
+      glBlendColor__=(PFNGLBLENDCOLORPROC) wglGetProcAddress("glBlendColor");
+      if (!Ep128EmuGLCompat::validProc(glBlendColor__))
+        glBlendColor__=(PFNGLBLENDCOLORPROC) wglGetProcAddress("glBlendColorEXT");
+      if (!Ep128EmuGLCompat::validProc(glBlendColor__))
+        glBlendColor__=(PFNGLBLENDCOLORPROC) 0;
+    }
 #endif
 
     if (displayParameters.displayQuality == 0 &&
@@ -1016,9 +1424,17 @@ namespace Ep128Emu {
       glPopMatrix();
       glFlush();
     }
-    else if (displayParameters.bufferingMode != 2) {
-      float   blendScale3 = displayParameters.motionBlur;
-      float   blendScale2 = (1.0f - blendScale3) * displayParameters.blendScale;
+    else if (displayParameters.bufferingMode != 2 ||
+             hostPresentationPaused) {
+      // Paused mode always renders the actual last completed lineBuffers,
+      // never an older resampling-ring frame or an interpolated future.
+      // A paused frame must be stable even with motion blur enabled:
+      // drawing the same paused source must never keep blending old pixels.
+      float   blendScale3 = (hostPresentationPaused ? 0.0f :
+                             displayParameters.motionBlur);
+      float   blendScale2 = (hostPresentationPaused ? 1.0f :
+                             (1.0f - blendScale3) *
+                              displayParameters.blendScale);
       if (!(displayParameters.bufferingMode != 0 ||
             (blendScale2 > 0.99f && blendScale2 < 1.01f &&
              blendScale3 < 0.01f))) {
@@ -1158,7 +1574,14 @@ namespace Ep128Emu {
 
   void OpenGLDisplay::initializeGLDisplay()
   {
-    glViewport(0, 0, GLsizei(this->w()), GLsizei(this->h()));
+#if defined(WIN32) || defined(__linux__)
+    // OpenGL always addresses physical framebuffer pixels on Linux and Win32.
+    glViewport(0, 0, GLsizei(this->pixel_w()), GLsizei(this->pixel_h()));
+#else
+    glViewport(0, 0,
+               GLsizei(displayParameters.pixelPerfect ? this->pixel_w() : this->w()),
+               GLsizei(displayParameters.pixelPerfect ? this->pixel_h() : this->h()));
+#endif
     glPushMatrix();
     glOrtho(0.0, 1.0, 1.0, 0.0, 0.0, 1.0);
     // on first call: initialize texture
@@ -1170,6 +1593,10 @@ namespace Ep128Emu {
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &savedTextureID);
     glBindTexture(GL_TEXTURE_2D, tmp);
     setTextureParameters(displayParameters.displayQuality);
+    if (displayParameters.pixelPerfect) {
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
     initializeTexture(displayParameters, textureSpace);
     glBindTexture(GL_TEXTURE_2D, GLuint(savedTextureID));
     // clear display
@@ -1217,24 +1644,101 @@ namespace Ep128Emu {
 
   void OpenGLDisplay::draw()
   {
+    // FLTK may recreate the native OpenGL context when a GL child window is
+    // hidden/shown (used by the macOS Retina backing switch) or when its GL
+    // mode changes. Object names from the old context are then invalid even
+    // though our cached numeric IDs are non-zero. Rebuild all context-owned
+    // resources whenever FLTK reports a new context.
+    if (!this->context_valid()) {
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+      swapControlContext = (void *) 0;
+      swapControlMode = -1;
+      presentationVSync = false;
+      nextPresentationTime = 0.0;
+#endif
+      textureID = 0UL;
+      scale2xTextureID = 0UL;
+      shaderMode = 0;
+      shaderHandle = 0UL;
+      programHandle = 0UL;
+      forceUpdateLineMask = 0xFF;
+      forceUpdateLineCnt = 0;
+      forceUpdateTimer.reset();
+      redrawFlag = true;
+    }
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+    if (winPacingEnabled())
+      updatePresentationSync();
+#endif
     if (!textureID)
       initializeGLDisplay();
+    if (rewindGLClearPending) {
+      // draw() owns a current GL context. Reset the whole texture, including
+      // texels outside the actively uploaded 768-pixel source width, and the
+      // current framebuffer so no future-timeline residue can survive rewind.
+      GLint savedTextureID = 0;
+      glEnable(GL_TEXTURE_2D);
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &savedTextureID);
+      glBindTexture(GL_TEXTURE_2D, GLuint(textureID));
+      if (displayParameters.displayQuality < 4) {
+        std::memset(textureSpace, 0, sizeof(uint16_t) * 1024 * 16);
+      }
+      else {
+        for (size_t n = 0; n < (1024 * 16); n++)
+          textureBuffer32[n] = 0x20000200U;
+      }
+      initializeTexture(displayParameters, textureSpace);
+      glBindTexture(GL_TEXTURE_2D, GLuint(savedTextureID));
+      glDisable(GL_TEXTURE_2D);
+      glDisable(GL_BLEND);
+      glClearColor(GLfloat(0), GLfloat(0), GLfloat(0), GLfloat(1));
+      glClear(GL_COLOR_BUFFER_BIT);
+      rewindGLClearPending = false;
+    }
     if (this->damage() & FL_DAMAGE_EXPOSE) {
       forceUpdateLineMask = 0xFF;
       forceUpdateLineCnt = 0;
       forceUpdateTimer.reset();
       redrawFlag = true;
     }
-    if (redrawFlag || videoResampleEnabled) {
+    if (redrawFlag || (videoResampleEnabled && !hostPresentationPaused)) {
       redrawFlag = false;
       displayFrame();
-      if (videoResampleEnabled) {
+      if (videoResampleEnabled && !hostPresentationPaused) {
         double  t = displayFrameRateTimer.getRealTime();
         displayFrameRateTimer.reset();
         t = (t > 0.002 ? (t < 0.25 ? t : 0.25) : 0.002);
         displayFrameRate = 1.0 / ((0.97 / displayFrameRate) + (0.03 * t));
       }
     }
+  }
+
+  void OpenGLDisplay::resetRewindOutputBuffers()
+  {
+    FLTKDisplay_::resetRewindOutputBuffers();
+
+    // Keep the last complete ring-buffered frame visible while the rewind
+    // renderer constructs its replacement. Clearing the ring here makes
+    // resampled output display empty frames between every rewind step.
+    rewindRingResetPending = true;
+    // The previous timeline may still exist in the OpenGL texture/front or
+    // back buffer even after all queued line messages are discarded. Clear
+    // those GL-owned surfaces on the next real draw, immediately before the
+    // complete replacement rewind frame is rendered. Doing this lazily keeps
+    // the GL context ownership correct and avoids a visible intermediate
+    // black frame.
+    rewindGLClearPending = true;
+
+    for (size_t n = 0; n < 289; n++)
+      linesChanged[n] = true;
+    forceUpdateLineCnt = 0;
+    forceUpdateLineMask = 0xFF;
+    redrawFlag = false;
+    prvFrameWasOdd = false;
+    lastLineNum = -2;
+    noInputTimer.reset();
+    displayFrameRateTimer.reset();
+    inputFrameRateTimer.reset();
   }
 
   bool OpenGLDisplay::checkEvents()
@@ -1315,7 +1819,28 @@ namespace Ep128Emu {
         noInputTimer.reset();
         if (screenshotCallbackFlag)
           checkScreenshotCallback();
-        if (videoResampleEnabled) {
+        if (rewindRingResetPending) {
+          if (videoResampleEnabled) {
+            // The replacement rewind frame is now complete. Replace the
+            // preserved future-timeline ring atomically on the GUI thread and
+            // seed every slot with the same frame, so resampling cannot blend
+            // old/future frames into the newly restored image.
+            for (size_t n = 0; n < 4; n++) {
+              for (size_t y = 0; y < 578; y++) {
+                if (frameRingBuffer[n][y]) {
+                  deleteMessage(frameRingBuffer[n][y]);
+                  frameRingBuffer[n][y] = (Message_LineData *) 0;
+                }
+              }
+            }
+            ringBufferReadPos = 0.0;
+            ringBufferWritePos = 0;
+            for (size_t n = 0; n < 4; n++)
+              copyFrameToRingBuffer();
+          }
+          rewindRingResetPending = false;
+        }
+        if (videoResampleEnabled && !hostPresentationPaused) {
           double  t = inputFrameRateTimer.getRealTime();
           inputFrameRateTimer.reset();
           t = (t > 0.002 ? (t < 0.25 ? t : 0.25) : 0.002);
@@ -1328,9 +1853,19 @@ namespace Ep128Emu {
         }
         break;
       }
+      else if (m->msgType == Message::MsgType_RewindReset) {
+        deleteMessage(m);
+        resetRewindOutputBuffers();
+        continue;
+      }
       else if (m->msgType == Message::MsgType_SetParameters) {
         Message_SetParameters *msg;
         msg = static_cast<Message_SetParameters *>(m);
+        // checkEvents() is called outside Fl_Gl_Window::draw(), so FLTK does
+        // not guarantee that this window's OpenGL context is current here.
+        // Native macOS dialogs can change the current context; make it
+        // explicit before touching any GL object/state.
+        this->make_current();
         if (displayParameters.displayQuality != msg->dp.displayQuality ||
             displayParameters.bufferingMode != msg->dp.bufferingMode) {
           Fl::remove_idle(&fltkIdleCallback, (void *) this);
@@ -1346,12 +1881,29 @@ namespace Ep128Emu {
             haveGLShaderFuncs = false;
 #  endif
 #endif
+            if (scale2xTextureID) {
+              GLuint id = GLuint(scale2xTextureID);
+              scale2xTextureID = 0UL;
+              glDeleteTextures(1, &id);
+            }
             GLuint  oldTextureID = GLuint(textureID);
             textureID = 0UL;
             if (oldTextureID)
               glDeleteTextures(1, &oldTextureID);
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+            // Return the previous interval before FLTK replaces the drawable.
+            if (winPacingEnabled() && swapIntervalChanged) {
+              const bool wasResampling = videoResampleEnabled;
+              videoResampleEnabled = false;
+              swapControlMode = -1;
+              updatePresentationSync();
+              videoResampleEnabled = wasResampling;
+            }
+#endif
             this->mode(FL_RGB
                        | (msg->dp.bufferingMode != 0 ? FL_DOUBLE : FL_SINGLE));
+            // mode() may recreate/invalidate the native GL context.
+            this->make_current();
             if (oldTextureID) {
               oldTextureID = 0U;
               glGenTextures(1, &oldTextureID);
@@ -1361,12 +1913,26 @@ namespace Ep128Emu {
           }
           if (msg->dp.bufferingMode == 2) {
             videoResampleEnabled = true;
-            Fl::add_idle(&fltkIdleCallback, (void *) this);
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+            presentationTimer.reset();
+            nextPresentationTime = 0.0;
+            swapControlContext = (void *) 0;
+            swapControlMode = -1;
+            presentationVSync = false;
+#endif
+            if (!hostPresentationPaused)
+              Fl::add_idle(&fltkIdleCallback, (void *) this);
             displayFrameRateTimer.reset();
             inputFrameRateTimer.reset();
           }
           else {
             videoResampleEnabled = false;
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+            if (winPacingEnabled() && swapIntervalChanged) {
+              swapControlMode = -1;
+              updatePresentationSync();
+            }
+#endif
             for (size_t n = 0; n < 4; n++) {
               for (size_t yc = 0; yc < 578; yc++) {
                 Message *m_ = frameRingBuffer[n][yc];
@@ -1411,7 +1977,7 @@ namespace Ep128Emu {
     }
     if (noInputTimer.getRealTime() > 0.5) {
       noInputTimer.reset(0.25);
-      if (videoResampleEnabled)
+      if (videoResampleEnabled && !hostPresentationPaused)
         copyFrameToRingBuffer();
       redrawFlag = true;
       if (screenshotCallbackFlag)
@@ -1423,7 +1989,26 @@ namespace Ep128Emu {
       forceUpdateLineCnt &= uint8_t(7);
       forceUpdateTimer.reset();
     }
-    return (redrawFlag | videoResampleEnabled);
+#if defined(WIN32) && defined(EP128EMU_WINPACING)
+    if (winPacingEnabled() && videoResampleEnabled && !hostPresentationPaused) {
+      const double now = presentationTimer.getRealTime();
+      if (presentationVSync) {
+        // A driver can report swap interval 1 without actually blocking.
+        // Leave a small margin below one refresh for genuine VSync, but
+        // bound the rate if the driver returns immediately.
+        if (now < nextPresentationTime) return false;
+        nextPresentationTime = now + presentationInterval * 0.9;
+        return true;
+      }
+      if (now < nextPresentationTime)
+        return false;
+      nextPresentationTime += presentationInterval;
+      if (nextPresentationTime <= now)
+        nextPresentationTime = now + presentationInterval;
+      return true;
+    }
+#endif
+    return (redrawFlag | (videoResampleEnabled && !hostPresentationPaused));
   }
 
   int OpenGLDisplay::handle(int event)

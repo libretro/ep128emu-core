@@ -21,6 +21,8 @@
 #define EP128EMU_DISPLAY_HPP
 
 #include "ep128emu.hpp"
+#include <atomic>
+#include <vector>
 
 #define EP128EMU_VSYNC_MIN_LINES        290
 #define EP128EMU_VSYNC_MAX_LINES        351
@@ -29,6 +31,13 @@
 namespace Ep128Emu {
 
   class VideoDisplay {
+   private:
+    std::atomic<uint64_t> frameSequenceNumber;
+   protected:
+    inline void notifyFrameDone()
+    {
+      frameSequenceNumber.fetch_add(1ULL, std::memory_order_relaxed);
+    }
    public:
     class DisplayParameters {
      public:
@@ -47,6 +56,8 @@ namespace Ep128Emu {
        * 2: double buffered display with resampling to monitor refresh rate
        */
       int     bufferingMode;
+      // 0: original; 2: Scale2x; 4: Scale4x; 8: OmniScale OpenGL.
+      int     pixelArtScale;
       /*!
        * Function to convert 8-bit color indices to red, green, and blue
        * levels (in the range 0.0 to 1.0); if NULL, greyscale is assumed.
@@ -92,6 +103,8 @@ namespace Ep128Emu {
        * (calculated as (screen_width / screen_height) / (X_res / Y_res))
        */
       float   pixelAspectRatio;
+      /*! Use exact integer scaling of the raw 768x576 display raster. */
+      bool    pixelPerfect;
      private:
       static void defaultIndexToRGBFunc(uint8_t color,
                                         float& red, float& green, float& blue);
@@ -102,11 +115,45 @@ namespace Ep128Emu {
       DisplayParameters& operator=(const DisplayParameters& dp);
       void applyColorCorrection(float& red, float& green, float& blue) const;
     };
+    class RewindState {
+     public:
+      int   curLine;
+      int   vsyncCnt;
+      bool  vsyncState;
+      bool  oddFrame;
+      // Host-side completed-frame payload used by exact paused rewind.
+      // The format is display-implementation-specific and never becomes
+      // emulated target state.
+      std::vector<unsigned char> frameData;
+      // Producer-side video state at the snapshot point. This can already
+      // contain scanlines from the next frame after the last completed one.
+      std::vector<unsigned char> producerFrameData;
+      int   producerLastLineNum;
+      bool  producerPrvFrameWasOdd;
+      bool  valid;
+      RewindState()
+        : curLine(0), vsyncCnt(0), vsyncState(false), oddFrame(false),
+          producerLastLineNum(-2), producerPrvFrameWasOdd(false),
+          valid(false)
+      {
+      }
+    };
+    // ----------------
     // ----------------
     VideoDisplay()
+      : frameSequenceNumber(0ULL)
     {
     }
     virtual ~VideoDisplay();
+    /*!
+     * Monotonic count of completed emulated video frames. This is used by
+     * the host-side paused frame-advance control; it does not affect target
+     * timing or emulated memory.
+     */
+    inline uint64_t getFrameSequenceNumber() const
+    {
+      return frameSequenceNumber.load(std::memory_order_relaxed);
+    }
     /*!
      * Set color correction and other display parameters
      * (see 'struct DisplayParameters' above for more information).
@@ -139,6 +186,18 @@ namespace Ep128Emu {
      * the current line (0 to 56).
      */
     virtual void vsyncStateChange(bool newState, unsigned int currentSlot_) = 0;
+    /*!
+     * Save/restore host-side video synchronization state used by paused
+     * rewind. Displays that do not need or support this can return false.
+     *
+     * If resetOutput is true, restoreRewindState() must also discard any
+     * queued/previously buffered host frames before new line data is accepted.
+     */
+    // Enable complete-frame mirrors for Enterprise mounted disk image rewind.
+    virtual void setRewindFrameCaptureEnabled(bool enabled) { (void) enabled; }
+    virtual bool getRewindState(RewindState& state) const;
+    virtual bool restoreRewindState(const RewindState& state,
+                                    bool resetOutput);
     /*!
      * If enabled, limit the number of frames displayed per second to a
      * maximum of 50.
