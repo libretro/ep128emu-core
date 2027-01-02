@@ -4,7 +4,7 @@
 #include "../third_party/plus4emu-iec/src/disasm1541.hpp"
 #include <algorithm>
 #include <cstdlib>
-#include "../gui/c15_sha256.hpp"
+#include "../gui/sha256.hpp"
 #include <array>
 #include <cstdio>
 #include <stdexcept>

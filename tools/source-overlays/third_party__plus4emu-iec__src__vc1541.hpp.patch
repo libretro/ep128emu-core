@@ -1,0 +1,66 @@
+--- a/third_party/plus4emu-iec/src/vc1541.hpp
++++ b/third_party/plus4emu-iec/src/vc1541.hpp
+@@ -41,6 +41,7 @@
+       virtual void breakPointCallback(int type, uint16_t addr, uint8_t value);
+     };
+     class VIA6522_ : public VIA6522 {
++      friend class VC1541;
+      private:
+       VC1541& vc1541;
+       bool    interruptFlag;
+@@ -78,6 +79,22 @@
+                                       int debugContext_, int type,
+                                       uint16_t addr, uint8_t value);
+     void        *breakPointCallbackUserData;
++    // Bounded host-only recurrence state; no guest RAM or snapshot format change.
++    struct IdleState {
++      int32_t invariant[160];
++      uint8_t ram[2048];
++      int32_t v1t1, v1t2, v2t1, v2t2, frac, bit, motor;
++    };
++    IdleState idlePrevious;
++    bool idleAllowed, idleEscaped, idleArmed, idleSeen;
++    unsigned idlePending, idleCycles, idlePrevPC, idleRead, idleWrite, idleOther;
++    void captureIdleState(IdleState&) const;
++    bool idleGuard() const;
++    static void advanceIdleState(IdleState&, int speed);
++    void applyIdleLoop();
++    void forgetIdle();
++    void observeIdle();
++    void processElapsed(int64_t delta);
+     // ----------------
+     static PLUS4EMU_REGPARM2 uint8_t readMemory_RAM_0000_07FF(
+         void *userData, uint16_t addr);
+@@ -137,6 +154,14 @@
+      * Returns true if there is a disk image file opened.
+      */
+     virtual bool haveDisk() const;
++    bool syncDiskImage() { flushIdle(); return flushTrack(); }
++    // Caller authorizes only verified immutable stock ROM images.
++    void enableIdleOptimization(bool allowed);
++    void processIdleHalf();
++    void flushIdle();
++    uint16_t observedPC();
++    bool diskWritebackFailed() const { return writebackFailed; }
++    bool diskReadOnly() const { return !imageFile || writeProtectFlag; }
+     /*!
+      * Returns the process function to be called at the time interval
+      * determined by serialBus.timesliceLength.
+@@ -161,6 +186,17 @@
+      */
+     virtual M7501 * getCPU();
+     virtual const M7501 * getCPU() const;
++    // Debug operations do not export a CPU pointer. Caller must hold the
++    // emulation clock stopped, or be inside this drive's breakpoint callback.
++    void debugGetRegisters(M7501Registers& r) const {
++      if (idlePending) const_cast<VC1541*>(this)->flushIdle();
++      cpu.getRegisters(r);
++    }
++    void debugSetSingleStep(int mode) { flushIdle(); cpu.setSingleStepMode(mode); }
++    void debugSetBreakPoint(int type, uint16_t addr, int priority) {
++      flushIdle(); cpu.setBreakPoint(type, addr, priority);
++    }
++    void debugClearBreakPoints() { flushIdle(); cpu.clearBreakPoints(); }
+     /*!
+      * Set function to be called when a breakpoint is triggered.
+      * 'type' can be one of the following values:

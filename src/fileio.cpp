@@ -437,7 +437,7 @@ namespace Ep128Emu {
           fileSize = size_t(tmp);
       }
     }
-    if (fileSize >= 0x00010100) {
+    if (fileSize >= 0x00000100) {
       // file may be CPC snapshot, check header
       fileType = 2;
       for (int i = 0; i < 8; i++) {
@@ -463,6 +463,10 @@ namespace Ep128Emu {
     }
     if (fileSize < 1)
       throw Exception("empty file or error seeking file");
+    // Classic CPC RAM is at most 576 KiB; leave generous room for
+    // optional peripheral chunks without allocating unbounded input.
+    if (fileType == 2 && fileSize > 16U * 1024U * 1024U)
+      throw Exception("CPC snapshot file is too large");
     if (fileType < 0 && nameLen >= 5) {
       if (fileName[nameLen - 4] == '.' &&
           (fileName[nameLen - 3] | char(0x20)) == 's' &&
@@ -715,6 +719,7 @@ namespace Ep128Emu {
         case EP128EMU_CHUNKTYPE_TVCVM_CONFIG:
         case EP128EMU_CHUNKTYPE_TVCVM_STATE:
         case EP128EMU_CHUNKTYPE_TVC_DEMO:
+        case EP128EMU_CHUNKTYPE_TVC_2DFX_STATE:
           t = 3;
           break;
         case EP128EMU_CHUNKTYPE_M7501_STATE:

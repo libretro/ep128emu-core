@@ -69,6 +69,13 @@ class Ep128EmuGUI {open
   decl {bool oldPauseFlag;} {}
   decl {bool runtimeHUDEnabled;} {}
   decl {bool tapeREMDisplayEnabled;} {}
+  decl {bool basicHostCommandsEnabled;} {}
+  decl {bool issue7ClockEnabled;} {}
+  decl {bool issue7ClockProfileEnabled;} {}
+  decl {bool turboExdosEnabled;} {}
+  decl {bool turboExdosProfileEnabled;} {}
+  decl {bool basicHostSpeedActive;} {}
+  decl {bool cancelBasicHostSpeedForManualAction();} {}
   decl {bool a02Enabled;} {}
   decl {bool a02ProfileEnabled;} {}
   decl {bool a02Profile122;} {}
@@ -143,6 +150,10 @@ class Ep128EmuGUI {open
   decl {int printerOutputFormat;} {}
   decl {std::string printerOutputDirectory;} {}
   decl {std::FILE *printerOutputFile;} {}
+  decl {bool printerAutoName;} {}
+  decl {unsigned printerAutoPolls;} {}
+  decl {std::string printerAutoDirectory, printerAutoPending;} {}
+  decl {bool openAutoNamedPrinterFile();} {}
   decl {uint64_t printerOverflowReported;} {}
   decl {CbmPrinterSpool escpPrinterSpool;} {}
   decl {CbmPrinterPreviewWindow* escpPrinterPreview;} {}
@@ -492,6 +503,7 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_Machine_PrinterFormatText(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_PrinterFormatRaw(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_PrinterNewFile(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Machine_PrinterAutoListing(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_TapePlay(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_TapeForce(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Machine_TapeSpin0(Fl_Widget *o, void *v);} {}
@@ -568,8 +580,12 @@ class Ep128EmuGUI {open
   decl {static void menuCallback_Options_PPriority(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_KbdConfig(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Options_AppShortcuts(Fl_Widget *o, void *v);} {}
+  decl {void setDefaultFileIODevice(bool isFILE);} {}
+  decl {static void menuCallback_Options_DefaultFILE(Fl_Widget *, void *);} {}
+  decl {static void menuCallback_Options_DefaultDISK(Fl_Widget *, void *);} {}
   decl {static void menuCallback_Options_FileIODir(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Debug_OpenDebugger(Fl_Widget *o, void *v);} {}
+  decl {static void menuCallback_Debug_EnterPoke(Fl_Widget *o, void *v);} {}
   decl {static void menuCallback_Help_About(Fl_Widget *o, void *v);} {}
   Function {Ep128EmuGUI(Ep128Emu::VideoDisplay& display_, Ep128Emu::AudioOutput& audioOutput_, Ep128Emu::VirtualMachine& vm_, Ep128Emu::VMThread& vmThread_, Ep128Emu::EmulatorConfiguration& config_) : display(display_), audioOutput(audioOutput_), vm(vm_), vmThread(vmThread_), config(config_), joystickInput(true), escpPrinterSpool(true,true)} {open
   } {
@@ -721,11 +737,14 @@ class Ep128EmuGUI {open
   ep128emuShutdownBetaPost(*this);
   destroyCbm1541Debugger();
   // VM has stopped: flush any last acknowledged output before closing.
-  if (printerOutputFile && typeid(vm) == typeid(Ep128::Ep128VM)) {
+  if ((printerOutputFile || printerAutoName) &&
+      typeid(vm) == typeid(Ep128::Ep128VM)) {
     std::string remaining;
     static_cast<Ep128::Ep128VM&>(vm).drainPrinterOutput(remaining);
-    if (!remaining.empty())
+    if (printerOutputFile && !remaining.empty())
       std::fwrite(remaining.data(), 1, remaining.size(), printerOutputFile);
+    else if (printerAutoName)
+      printerAutoPending += remaining;
   }
   closePrinterOutputFile();
   closeCbmMftPrinterPreview();

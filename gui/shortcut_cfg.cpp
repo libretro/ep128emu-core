@@ -45,7 +45,9 @@ static const char *names[EP_SC_COUNT] = {
   "Tape motor — Force on/off",
   "Enter TR-DOS (48 BASIC K prompt)",
   "Spectrum NMI",
-  "2DFX — Show sprites"
+  "2DFX — Show sprites",
+  "Default device — FILE:",
+  "Default device — DISK:"
 };
 
 static const char *defaults[EP_SC_COUNT] = {
@@ -79,7 +81,7 @@ static const char *defaults[EP_SC_COUNT] = {
 #else
   "Ctrl+Shift+D"
 #endif
-  , "Ctrl+Shift+N", "Ctrl+Shift+X"
+  , "Ctrl+Shift+N", "Ctrl+Shift+X", "None", "None"
 };
 
 static const char *configKeys[EP_SC_COUNT] = {
@@ -105,7 +107,9 @@ static const char *configKeys[EP_SC_COUNT] = {
   "gui.shortcut.tapeForceToggle",
   "gui.shortcut.enterTRDOS",
   "gui.shortcut.zxNMI",
-  "gui.shortcut.a02Sprites"
+  "gui.shortcut.a02Sprites",
+  "gui.shortcut.fileDefault",
+  "gui.shortcut.diskDefault"
 };
 
 static const char *menuPaths[EP_SC_COUNT] = {
@@ -131,7 +135,9 @@ static const char *menuPaths[EP_SC_COUNT] = {
   "Machine/Tape/Force motor on",
   "Machine/Beta Disk/Enter TR-DOS",
   "Machine/NMI",
-  "Debug/2DFX/Show Sprites"
+  "Debug/2DFX/Show Sprites",
+  "Options/Default device/FILE:",
+  "Options/Default device/DISK:"
 };
 
 static std::string trim(const std::string& s)
@@ -312,6 +318,19 @@ bool ep128emuParseAppShortcut(const std::string& src, int& key, int& modifiers,
   return ep128emuFormatAppShortcut(key, modifiers, canonical, error);
 }
 
+bool ep128emuParseAppShortcutForAction(int n, const std::string& s,
+                                     int& key, int& modifiers,
+                                     std::string& canonical, std::string& error)
+{
+  if (ep128emuAppShortcutOptional(n) && upper(trim(s)) == "NONE") {
+    key = modifiers = 0;
+    canonical = "None";
+    error.clear();
+    return true;
+  }
+  return ep128emuParseAppShortcut(s, key, modifiers, canonical, error);
+}
+
 bool ep128emuFormatAppShortcut(int key, int modifiers,
                                std::string& canonical, std::string& error)
 {
@@ -352,11 +371,13 @@ Fl_Shortcut ep128emuMakeFLTKShortcut(int key, int modifiers)
 }
 
 Ep128EmuGUI_ShortcutInput::Ep128EmuGUI_ShortcutInput(int x, int y,
-                                                       int w, int h)
-  : Fl_Input(x, y, w, h)
+                                                       int w, int h, bool optional_)
+  : Fl_Input(x, y, w, h), optional(optional_)
 {
   textsize(12);
-  tooltip("Click this field, then press the desired key or key combination.");
+  tooltip(optional
+          ? "Use at an empty BASIC prompt. Click, then press a key combination; Backspace clears it."
+          : "Click this field, then press the desired key or key combination.");
 }
 
 int Ep128EmuGUI_ShortcutInput::handle(int event)
@@ -374,6 +395,12 @@ int Ep128EmuGUI_ShortcutInput::handle(int event)
 
     int modifiers = Fl::event_state() &
                     (FL_SHIFT | FL_CTRL | FL_ALT | FL_META);
+    if (optional && key == FL_BackSpace && modifiers == 0) {
+      value("None");
+      position(4, 4);
+      redraw();
+      return 1;
+    }
     std::string canonical, error;
     if (ep128emuFormatAppShortcut(key, modifiers, canonical, error)) {
       value(canonical.c_str());
@@ -422,7 +449,7 @@ Ep128EmuGUI_ShortcutConfigWindow::Ep128EmuGUI_ShortcutConfigWindow(Ep128EmuGUI& 
     Fl_Box *label = new Fl_Box(20, y, 235, 23, ep128emuAppShortcutName(i));
     label->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE);
     label->labelsize(12);
-    inputs[i] = new Ep128EmuGUI_ShortcutInput(265, y, 330, 23);
+    inputs[i] = new Ep128EmuGUI_ShortcutInput(265, y, 330, 23, ep128emuAppShortcutOptional(i));
   }
   scroll->end();
 

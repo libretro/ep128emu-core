@@ -1,0 +1,3136 @@
+{
+  "archives": {
+    "OmniScale.fsh": "https://raw.githubusercontent.com/LIJI32/SameBoy/85eabb9db6f13ad51e9b9cc2fa3e2153128fc291/Shaders/OmniScale.fsh",
+    "ep128emu-beta2.tar.gz": "https://codeload.github.com/istvan-v/ep128emu/tar.gz/080cccdf30730447b95388802f86783e521e564a",
+    "ep128emu-public-core.tar.gz": "https://codeload.github.com/HU-tango/ep128emu/tar.gz/ea4c01686b5c8cea2ac926266739e034edb1d78b",
+    "ep128emu.tar.gz": "https://codeload.github.com/istvan-v/ep128emu/tar.gz/606e801b5eedf223489c5b05134c669ada1e3d76",
+    "plus4emu.tar.gz": "https://codeload.github.com/istvan-v/plus4emu/tar.gz/939e65233b227a47e5523eca149de8247176e28f",
+    "sjasmep.tar.gz": "https://codeload.github.com/istvan-v/sjasmep/tar.gz/b3317a81a40506d19441d5724a97b357c8afbda9"
+  },
+  "files": {
+    "CBM-MFT/CBM-printer-reference-v2.pcm": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "CBM-MFT/CBM-printer-reference-v2.pcm",
+      "sha256": "510a5a7c4224ef13782cfb91b04885ef4f00568b78db8be9f0b35c9632df7c9d"
+    },
+    "CBM-MFT/CBM-printer-reference.pcm": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "CBM-MFT/CBM-printer-reference.pcm",
+      "sha256": "9ebde9ae4fdb7555e9f307b01a53866996e79082213ab5d7d53318c06aa527c8"
+    },
+    "CBM-MFT/CBM.EXT": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "CBM-MFT/CBM.EXT",
+      "sha256": "b112984ecac2d43bdf64a3aaa8364bc395c5ed2b60e9f2cb8361a1b2115b125c"
+    },
+    "CBM-MFT/CBM.EXT.tap": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "CBM-MFT/CBM.EXT.tap",
+      "sha256": "2b0b2dfd0318655b090ddbc9345d15c72fa35284fb95a6d64fd52a9b8d93f4aa"
+    },
+    "Fl_Native_File_Chooser/FL/Fl_Native_File_Chooser.H": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Fl_Native_File_Chooser/FL/Fl_Native_File_Chooser.H",
+      "sha256": "70a85cdf43ee93ce5199c89393bf363751ce916f5132120a3b434bdf9494856b"
+    },
+    "Fl_Native_File_Chooser/FL/Fl_Native_File_Chooser_FLTK.H": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Fl_Native_File_Chooser/FL/Fl_Native_File_Chooser_FLTK.H",
+      "sha256": "1ba4c71b3a6ce9cd0f765aa5f4e4a97d6cf768b67709e32d69dd33cc007a9b32"
+    },
+    "Fl_Native_File_Chooser/FL/Fl_Native_File_Chooser_MAC.H": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Fl_Native_File_Chooser/FL/Fl_Native_File_Chooser_MAC.H",
+      "sha256": "d8d5b8bfd26a258a36a602b4b9644335ff21a12ba005acfd13ca366caf02936f"
+    },
+    "Fl_Native_File_Chooser/FL/Fl_Native_File_Chooser_WIN32.H": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Fl_Native_File_Chooser/FL/Fl_Native_File_Chooser_WIN32.H",
+      "sha256": "ea9e9eafa69ae98762d4428d08e249048207d6e94a74ff20c9798f646aa78b09"
+    },
+    "Fl_Native_File_Chooser/Fl_Native_File_Chooser.cxx": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Fl_Native_File_Chooser/Fl_Native_File_Chooser.cxx",
+      "sha256": "3c261ac97e26ae57711da34c480cdf0c9aa6492ec7d63a8c16f4edf143c50099"
+    },
+    "Fl_Native_File_Chooser/Fl_Native_File_Chooser_FLTK.cxx": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Fl_Native_File_Chooser/Fl_Native_File_Chooser_FLTK.cxx",
+      "sha256": "f6adb4cea7bcb500125981720375159914cecfe968102fbd9930999c06532283"
+    },
+    "Fl_Native_File_Chooser/Fl_Native_File_Chooser_MAC.cxx": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Fl_Native_File_Chooser/Fl_Native_File_Chooser_MAC.cxx",
+      "sha256": "40023371f955c3e95865210bb34761b2508a1039c95f8fcf0608c2c987f28ae9"
+    },
+    "Fl_Native_File_Chooser/Fl_Native_File_Chooser_WIN32.cxx": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Fl_Native_File_Chooser/Fl_Native_File_Chooser_WIN32.cxx",
+      "sha256": "b95afecafcae156d1a9db8d1740a103950dbeac217f67aefc4b93d08b343733b"
+    },
+    "Fl_Native_File_Chooser/README.txt": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Fl_Native_File_Chooser/README.txt",
+      "sha256": "c1583dd0f03c6d16ffa8fe95ddada838c3641e62a577ee52aa786bd92175dc76"
+    },
+    "Fl_Native_File_Chooser/common.cxx": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Fl_Native_File_Chooser/common.cxx",
+      "sha256": "71eb5fcdcefdb0f8367a7e21b3b5989285a88f903638a735cd426d6eb2795eb2"
+    },
+    "config/clearkbd.cfg": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "config/clearkbd.cfg",
+      "sha256": "dc879f6dc556abcc82f0e09eaff7a9e9769b91c6f2ab22c6f427c2d5616073d7"
+    },
+    "config/ep_keys.cfg": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "config/ep_keys.cfg",
+      "sha256": "a1e6d4e53b344850cd61b773d2ac5bd771c10b690180a8cad73b8190957f777e"
+    },
+    "disk/disk.zip": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "disk/disk.zip",
+      "sha256": "7ee028e35a4f890f72e93c73c2b373816faf96ea160f2881e69acf55a393ad9f"
+    },
+    "disk/ide126m.vhd.bz2": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "disk/ide126m.vhd.bz2",
+      "sha256": "01299ceed36ddb178ada8fd663b14e90b52b0d5993f42c47537a7014e564bc91"
+    },
+    "disk/ide189m.vhd.bz2": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "disk/ide189m.vhd.bz2",
+      "sha256": "a94591dc48fb35a0b07d28a766782c47fb15bb63e70a56801348c6333f64d58a"
+    },
+    "ep128emu.app/Contents/PkgInfo": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "ep128emu.app/Contents/PkgInfo",
+      "sha256": "d9c048c9d1bc8268bc18c0ac73afac5f67c71d8aaa6a35366346619fe428ed8f"
+    },
+    "ep128emu.app/Contents/Resources/ep128emu.icns": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "ep128emu.app/Contents/Resources/ep128emu.icns",
+      "sha256": "89948fe1ef535a128228edf8f45d81e490cfc278a35b08b19a3fe9a587489c8f"
+    },
+    "gui/debugger.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "gui/debugger.hpp",
+      "sha256": "9df85de7551ebb47ada11caa08d56655752bfbb97397f2f407581f737b3d3e37"
+    },
+    "gui/monitor.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "gui/monitor.cpp",
+      "sha256": "1900e083636fb9b14a17532dd932625379f161db0c44789fdde66a2c682d7151"
+    },
+    "gui/monitor.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "gui/monitor.hpp",
+      "sha256": "5d1785ab82edf4132bf071497a72f3ef868c2a4a0dc26ea13afefcee75e9a365"
+    },
+    "install-osx.sh": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "install-osx.sh",
+      "sha256": "9cf058dbef5f57b3dffeb3a83de64d182bc71aaf8a464f09a3580ead4b8c8b20"
+    },
+    "portmidi/CHANGELOG.txt": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/CHANGELOG.txt",
+      "sha256": "7a61d4038f9d284f0d0d916c6ea6c21228ad1968077578d8532a97c9804b2f3a"
+    },
+    "portmidi/Doxyfile": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/Doxyfile",
+      "sha256": "66badf97223b547d6140e865f75ce1ed6baea42da28340987398f8b8e8871df6"
+    },
+    "portmidi/README.txt": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/README.txt",
+      "sha256": "5a6a40c14fe121f5186380c1d161e9ff29cf986e851ce1b87399b816db990564"
+    },
+    "portmidi/pm_common/pminternal.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_common/pminternal.h",
+      "sha256": "59c98dde38db26f4affac85b41b3a0f653088ad6b6f72feb8fe8d5a0d60f9738"
+    },
+    "portmidi/pm_common/pmutil.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_common/pmutil.c",
+      "sha256": "2751f1b2e9ed67cf22b3d30a3567ff75c3035521f534c44c7a2067d1b96788a3"
+    },
+    "portmidi/pm_common/pmutil.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_common/pmutil.h",
+      "sha256": "8f1659bf5870b7daa75ea0511d8a0f3e169b6ef0172fd0c8e8ced32f6dae33fe"
+    },
+    "portmidi/pm_common/portmidi.c": {
+      "archive": "ep128emu.tar.gz",
+      "base_sha256": "3c2211fb1cb72413c0a3c2e6cd4dd28e260c8efa5667d1dc4b2da68586cbb425",
+      "kind": "patch",
+      "mode": 420,
+      "patch": "tools/source-overlays/portmidi__pm_common__portmidi.c.patch",
+      "path": "portmidi/pm_common/portmidi.c",
+      "sha256": "fcf3066806f673fe921fb452eb27056dcdac7bb1e5c55d0ed4167b3c177fa5c1"
+    },
+    "portmidi/pm_common/portmidi.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_common/portmidi.h",
+      "sha256": "7c512b541798cf9fd8462948a54b8f82a44019559280719ed818729a339a69a5"
+    },
+    "portmidi/pm_dylib/README.txt": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_dylib/README.txt",
+      "sha256": "88d939ace29a9685d98df172aaf8c7cea776a79a0b0ab5bb599da62ef28ac17b"
+    },
+    "portmidi/pm_linux/README_LINUX.txt": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_linux/README_LINUX.txt",
+      "sha256": "47e5e0c0a993d55a52a3765b6e7d4462d4479253706886749a388a5d6eae6ae8"
+    },
+    "portmidi/pm_linux/finddefault.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_linux/finddefault.c",
+      "sha256": "5b31f9aa44636b00f88cfa0980cf5849771b921e2f0774ab7bc28f075c97dc7d"
+    },
+    "portmidi/pm_linux/pmlinux.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_linux/pmlinux.c",
+      "sha256": "c5a1462c505941ecb38795cdbd5bca0c86d65d91fefd077b23c1d837d88bba2b"
+    },
+    "portmidi/pm_linux/pmlinux.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_linux/pmlinux.h",
+      "sha256": "117004381f614fa488bb12124293ab6d3431f9c35df63134b9c46224ccb8e5bb"
+    },
+    "portmidi/pm_linux/pmlinuxalsa.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_linux/pmlinuxalsa.c",
+      "sha256": "e636f3b89c9a9453fdd8b6ef492922000775d861b43ce3606bacf182371a9655"
+    },
+    "portmidi/pm_linux/pmlinuxalsa.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_linux/pmlinuxalsa.h",
+      "sha256": "3ac6cdbde06005a40ab03398ed4eed9d0a4e9a892ddd882108386deeca14beca"
+    },
+    "portmidi/pm_mac/Makefile.osx": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/Makefile.osx",
+      "sha256": "193818a5976e5629e9e9bcebd79da3c88880be20c9577644160c9286d7f6134b"
+    },
+    "portmidi/pm_mac/README_MAC.txt": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/README_MAC.txt",
+      "sha256": "669394d933548980fc0ff6fa45583aa2a01547c2b1cf9403516be686cc80b1db"
+    },
+    "portmidi/pm_mac/finddefault.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/finddefault.c",
+      "sha256": "79ce03c53ced0c9db3219bf54d8e18cbf9410caafb1e93fc0db3b231de5e1a9d"
+    },
+    "portmidi/pm_mac/pm_mac.xcodeproj/project.pbxproj": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/pm_mac.xcodeproj/project.pbxproj",
+      "sha256": "c7dffa6f090dd4397fc7b2f060e54ea0a906e9b44c022a538884fdb0b21e0743"
+    },
+    "portmidi/pm_mac/pmdefaults/make/build.xml": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/pmdefaults/make/build.xml",
+      "sha256": "f5bc8720254ac71dc91aef07f9a41d505d1e9a811f98de91d687d34b3782f270"
+    },
+    "portmidi/pm_mac/pmdefaults/make/find-classrefs.sh": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/pmdefaults/make/find-classrefs.sh",
+      "sha256": "eb20aa117e93585c79f219d3112da870bc14bc28e3b5e487c83074d87ebcc63f"
+    },
+    "portmidi/pm_mac/pmdefaults/resources/English.lproj/InfoPlist.strings": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/pmdefaults/resources/English.lproj/InfoPlist.strings",
+      "sha256": "bd1369d6726dcace4599475ccff92a17bceda95e0a3d90bcfb6367c1fc4f5240"
+    },
+    "portmidi/pm_mac/pmdefaults/resources/Info.plist": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/pmdefaults/resources/Info.plist",
+      "sha256": "fa67924129393e8b19bff2c12854ea3caab88ce61fe724c6e094dcfc898d878f"
+    },
+    "portmidi/pm_mac/pmdefaults/resources/Manifest": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/pmdefaults/resources/Manifest",
+      "sha256": "578cbd79115acd5d54378bc79dce330227094ad6bb94cb54f1e1978e00f64ad7"
+    },
+    "portmidi/pm_mac/pmmac.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/pmmac.c",
+      "sha256": "fb5c5568a5c351a56bb15e51ee3752c115aeb893442cd40d5dddac81f147f617"
+    },
+    "portmidi/pm_mac/pmmac.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/pmmac.h",
+      "sha256": "ed97d9205414b6bb20c8b73db3f62c71d51a4448590877018f148e262df67a63"
+    },
+    "portmidi/pm_mac/pmmacosxcm.c": {
+      "archive": "ep128emu.tar.gz",
+      "base_sha256": "a9e70b9c9520c0c5ee7be1ad0202df4824e0a0b4165d1da1cd8f07d045f49982",
+      "kind": "patch",
+      "mode": 420,
+      "patch": "tools/source-overlays/portmidi__pm_mac__pmmacosxcm.c.patch",
+      "path": "portmidi/pm_mac/pmmacosxcm.c",
+      "sha256": "96ef670f8474750daca19813b0c7eec0025470b9568655de46394f8b8e9b1901"
+    },
+    "portmidi/pm_mac/pmmacosxcm.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/pmmacosxcm.h",
+      "sha256": "f665644e5e8b394f936158f548a24b981349e9816fd0c72152e1503d4a0adc63"
+    },
+    "portmidi/pm_mac/readbinaryplist.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/readbinaryplist.c",
+      "sha256": "a3d4af48d238094834c21fb953c18a1ba18ddfaa56f9bc3605ed2b3e12e45d3e"
+    },
+    "portmidi/pm_mac/readbinaryplist.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mac/readbinaryplist.h",
+      "sha256": "e11b6d84e7fc667ae012ed53126ef0060b53beced457d6c45c782ab3181e8933"
+    },
+    "portmidi/pm_mingw/README-MINGW.txt": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mingw/README-MINGW.txt",
+      "sha256": "3ae813d88aba20a3cc6dc92d76ee4d4146d5f9f7c3751a55522b595038c3b07c"
+    },
+    "portmidi/pm_mingw/msys/README-MSYS.txt": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_mingw/msys/README-MSYS.txt",
+      "sha256": "205d2c50723b915a7b47085f0c0da1b4afa3e83bfd14c131aaa5b54271cdaaa0"
+    },
+    "portmidi/pm_win/README_WIN.txt": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_win/README_WIN.txt",
+      "sha256": "8c8e7e4b6b2f7e77d3b4ca306fc7c50156b96f0117773720c37ca1bb4155ab00"
+    },
+    "portmidi/pm_win/debugging_dlls.txt": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_win/debugging_dlls.txt",
+      "sha256": "94ef51306d69c25ff406374c60fcdc540ea7fc51e5dfe2d6431258893892cb19"
+    },
+    "portmidi/pm_win/pmwin.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_win/pmwin.c",
+      "sha256": "ba006bbc686eb751194a740bd4458d094518717068de060f94513b91d323d25a"
+    },
+    "portmidi/pm_win/pmwinmm.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_win/pmwinmm.c",
+      "sha256": "33a40a8bafc121592de1928934e07d4b7f9a5cfa4930b0ca3da016526afd2680"
+    },
+    "portmidi/pm_win/pmwinmm.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/pm_win/pmwinmm.h",
+      "sha256": "9c1271238c224be455518ac4a2fb15aae46cacf43dc51bf32e7413d1f6277568"
+    },
+    "portmidi/portmusic_logo.png": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/portmusic_logo.png",
+      "sha256": "f7364c86a5e74231b6858cd6d4d9ae6853f1aab7e13b3ded202f37a39336e748"
+    },
+    "portmidi/porttime/porttime.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/porttime/porttime.c",
+      "sha256": "00419dc52c3a92c75d8d9620ee334bf9aec39a9e4723b5400d031a14a200dcb6"
+    },
+    "portmidi/porttime/porttime.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/porttime/porttime.h",
+      "sha256": "5ff1dda0830a013fa21542dbee26d31c64ba2f0d5c0f142fe8525d076b9db537"
+    },
+    "portmidi/porttime/ptlinux.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/porttime/ptlinux.c",
+      "sha256": "3bba238c4d2f002f6b4ca2e9a7652d2f0a95a811aa7e530be9e2716ed469ba9e"
+    },
+    "portmidi/porttime/ptmacosx_cf.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/porttime/ptmacosx_cf.c",
+      "sha256": "b00b6716ec480b1f541cb7a7e1676fb56f7d1d5a751a4561d277be88125aac44"
+    },
+    "portmidi/porttime/ptmacosx_mach.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 420,
+      "path": "portmidi/porttime/ptmacosx_mach.c",
+      "sha256": "626b4e6573b9c61b3617517c0de44dbb0c851fbac02308dbf6713bbd56c09f2a"
+    },
+    "portmidi/porttime/ptwinmm.c": {
+      "archive": "ep128emu.tar.gz",
+      "base_sha256": "333bcbbefb71f5e876367d1ee28ec94521a79943597d806c93eee178623c0832",
+      "kind": "patch",
+      "mode": 420,
+      "patch": "tools/source-overlays/portmidi__porttime__ptwinmm.c.patch",
+      "path": "portmidi/porttime/ptwinmm.c",
+      "sha256": "fd3f494d6c3c8ca7dc9119b05458748add1e6efdcf590e2d30a0da8f7f43ac42"
+    },
+    "resid/ChangeLog": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/ChangeLog",
+      "sha256": "294797f9d1a79a84e7b18ba66f388d1f19895647816cfb83d26818d22e77f5a6"
+    },
+    "resid/NEWS": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/NEWS",
+      "sha256": "3efadf8c8704b36d47510df322556f1cb0def37b90516a3af98a86ae350c0883"
+    },
+    "resid/README": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/README",
+      "sha256": "889481249d7736bcc7e30cce59b1750dc77bec31b538b7b7d280f13f74d8e19f"
+    },
+    "resid/TODO": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/TODO",
+      "sha256": "4749e912814a922f84b2d9ecb053b377607a0c495f20a4aaa5e8e422b033f39e"
+    },
+    "resid/dac.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/dac.cpp",
+      "sha256": "539d1d036bf81e1377510a63295f6c31fbe751100e582d07d66ab2e2515f5061"
+    },
+    "resid/dac.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/dac.hpp",
+      "sha256": "ee7c852b2294f57e543caf4ff64ecbaf89b04ebc1fdd885c023f5fe28ad021aa"
+    },
+    "resid/envelope.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/envelope.cpp",
+      "sha256": "be566e8440adeb9340512a5ed5c6e19cc2cc13eab0bd852f2cbe35e9e23d8ed1"
+    },
+    "resid/envelope.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/envelope.hpp",
+      "sha256": "630f917a84df87e0b1b695d1bd3bcd456d9053a8ba95f14e382f9e1ed280727a"
+    },
+    "resid/extfilt.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/extfilt.cpp",
+      "sha256": "4c63d5df68a5cedf6ea12466c5bfb5595dc5cc9620863761630e0e358a5a934f"
+    },
+    "resid/extfilt.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/extfilt.hpp",
+      "sha256": "55e54933055e521fe667059c5342e6ffdab4a01c301ef4279839a73e6129b87f"
+    },
+    "resid/filter.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "base_sha256": "6912b6fbe9c2a99c2a1736bfce824c1d0ab96ed6a2aab1ad64a96a6b02c54bfa",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/resid__filter.cpp.patch",
+      "path": "resid/filter.cpp",
+      "sha256": "ba3c9bf01e3125ac3292316ec12935b6ad7688ad8adc1ec3fd319cc6d3d14286"
+    },
+    "resid/filter.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/filter.hpp",
+      "sha256": "2fd3a9fd545daf256774580c561cdf747fc2790983a50ae0f200304ef003de2b"
+    },
+    "resid/pot.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/pot.cpp",
+      "sha256": "3701fddac6880da41a379d695865710fddcf69170afe06a643884c9c79872e79"
+    },
+    "resid/pot.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/pot.hpp",
+      "sha256": "712580f0466edcb8f605d322f9cf5ba798a2e4e8733701d49eb0c15d68864d53"
+    },
+    "resid/sid.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "base_sha256": "a553920853e6bfac745fd41a04f4eec5f8c590984f8574990888b1f739879d41",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/resid__sid.cpp.patch",
+      "path": "resid/sid.cpp",
+      "sha256": "b0d9b8cfcc1c0996756cb7b2880f89b12cb1a3208e1475e417d8b0231394ef77"
+    },
+    "resid/sid.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "base_sha256": "81583d049b0b3ade35626cd7cb074966a9c8cfb7e882b7defaf47331e829ad5f",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/resid__sid.hpp.patch",
+      "path": "resid/sid.hpp",
+      "sha256": "80e1017d5b3fc26cd7ef230bf2c4b0c95fafc7ae5be9d597f36c48181f7a326a"
+    },
+    "resid/siddefs.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/siddefs.hpp",
+      "sha256": "635022e78b2385d3797197368451d34fec5dfbb2e8916a4c2543fac2a5ae894d"
+    },
+    "resid/spline.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/spline.hpp",
+      "sha256": "bb0f81ebb15451607318068fb1615915280b2a42170b212d1ddf6b44635dc837"
+    },
+    "resid/version.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/version.cpp",
+      "sha256": "3d8257f6cbb34fe7e2e3f45b5d8c6b8d67f9d2c34592dcdb38a5c5a6cdcc95a3"
+    },
+    "resid/voice.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/voice.cpp",
+      "sha256": "0ecf92a7d969e65030a48d45f4639a340b179664c6b28428d3d2f88702612452"
+    },
+    "resid/voice.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/voice.hpp",
+      "sha256": "32b4f28692e0e78d99b437076ca70f8fd3c19e2801a8422b3474fd20bba47a30"
+    },
+    "resid/wave.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/wave.cpp",
+      "sha256": "decb85707f7552ad1e97cd868adcd9eb43ea6b8be49797a7810536766aee4565"
+    },
+    "resid/wave.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/wave.hpp",
+      "sha256": "e969f9d3418ffad206f1d4b99678bc7d7980a4750a439678df961dcc99961f47"
+    },
+    "resid/wave6581_PST.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/wave6581_PST.hpp",
+      "sha256": "5593ba67f9dd7d47c164cba85b431887934db802e3b51cf82305ff2631efe01a"
+    },
+    "resid/wave6581_PS_.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/wave6581_PS_.hpp",
+      "sha256": "8fb241d77fc6ff22fac8f92a325d49f78ba359e326de3aff67b4acb2a14ed08d"
+    },
+    "resid/wave6581_P_T.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/wave6581_P_T.hpp",
+      "sha256": "5363c6bd6c2ecc5b2351b5552e51ee7a0c9d8a52d77b2d7971ee9f8560932500"
+    },
+    "resid/wave6581__ST.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/wave6581__ST.hpp",
+      "sha256": "44211b6a1b1d900ac67b2700407b1d3b6ca15abdbd1a4acba4e10d632f7a08f0"
+    },
+    "resid/wave8580_PST.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/wave8580_PST.hpp",
+      "sha256": "4c3e6b4edc3ba34ec972baab501f68b812509b24c56383be782b9f1bc33e7c52"
+    },
+    "resid/wave8580_PS_.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/wave8580_PS_.hpp",
+      "sha256": "676476fbfe85efe2c5e0d1ce8335d278cf39ada8df131a7198cb8499cbb8e51c"
+    },
+    "resid/wave8580_P_T.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/wave8580_P_T.hpp",
+      "sha256": "3a5d607aafc9646f6118de5a3d1b9a4bafccf700651da4acb1b1134832df883a"
+    },
+    "resid/wave8580__ST.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resid/wave8580__ST.hpp",
+      "sha256": "5ea0a62754b5b3ef98d5870ef33de54edde64964d31ef9549bca0e3cb0b32169"
+    },
+    "resource/EP_rele.wav": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/EP_rele.wav",
+      "sha256": "d5f91dadecbcfeac70a3eb8467eaf9ca66465f697e35a24ff98190d801cddc79"
+    },
+    "resource/Makefile": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/Makefile",
+      "sha256": "d15205bef88babb723c7ec0decae0192e32943008fe42bea04f629060db3450c"
+    },
+    "resource/cpc464emu.ico": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/cpc464emu.ico",
+      "sha256": "8e626b298035457c30e253c10163e582435600c0e73a720d0dfea29c4ea2b008"
+    },
+    "resource/cpc464emu.png": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/cpc464emu.png",
+      "sha256": "0f819745332b93babb12b2a6a85b1229009ed645f4d235694f5c402b0993e61d"
+    },
+    "resource/ep128emu.ico": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/ep128emu.ico",
+      "sha256": "0e05e50de925878aafce43cfafd9040f29ca0d41318ad16bb312c032edb4e37d"
+    },
+    "resource/ep128emu.png": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/ep128emu.png",
+      "sha256": "5b257e07555bc2b74f25b46c57dd0f4694d4e22afaf2a314c295fb46b449d1cf"
+    },
+    "resource/epimgconv.icns": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/epimgconv.icns",
+      "sha256": "bf8198149e7bccc02d8040a5b0108d9ac4c99f87ed5acabe50bdc273d0102cd0"
+    },
+    "resource/epimgconv.ico": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/epimgconv.ico",
+      "sha256": "1f5ff31f338413be5c1fe8733b879f6584abc56fe794e38cf9e0f681e7cf3e8a"
+    },
+    "resource/epimgconv.png": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/epimgconv.png",
+      "sha256": "f3a40294f9f42d8e98a17bcbabf547bc38428338398997647e11c08b4aeb9f70"
+    },
+    "resource/eptapeedit.desktop": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/eptapeedit.desktop",
+      "sha256": "daa672e49993d4b59516561c978dc67c75b639978553e18576f18f609f63d2c5"
+    },
+    "resource/shot.wav": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/shot.wav",
+      "sha256": "2e3ce9af72b4e8f397bb6578b5efa61dbd63c76fad2e8b46b0ab73da1d617891"
+    },
+    "resource/tapeedit.ico": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/tapeedit.ico",
+      "sha256": "82389aac755db7e5612ff47e7d59fc2ba37e5a041e0694695fe04dc432db31d5"
+    },
+    "resource/tapeedit.png": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/tapeedit.png",
+      "sha256": "de55dfdf00fabfc285252ef27e06e6a63e3a483c0b86fb925b0f8865cfa205d4"
+    },
+    "resource/tvc64emu.ico": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/tvc64emu.ico",
+      "sha256": "b3fda5e1126bfa4bb4a188e1ed598326ad66ed1688d98f1e4a2e34bdcc68506f"
+    },
+    "resource/tvc64emu.png": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/tvc64emu.png",
+      "sha256": "5d2d4c228d98fbbd3f3a60d5178bd020d56f415026dc85bf74a64391675f7e0a"
+    },
+    "resource/zx128emu.ico": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/zx128emu.ico",
+      "sha256": "d338db998a441df27baf6b6816239cd8550aa4badfd3a57b040dad2c9d49d975"
+    },
+    "resource/zx128emu.png": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "resource/zx128emu.png",
+      "sha256": "b3ec4d8a5e022cfa5c75aa184b3a092f2759000946a3f0c978af5779e8bd47a0"
+    },
+    "roms/epfileio.rom": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "roms/epfileio.rom",
+      "sha256": "752ca9938e9d7748f6a4d2a05803d5d98641fe7b9c482271903baed2f8633af2"
+    },
+    "roms/epfileio.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "roms/epfileio.s",
+      "sha256": "ee11fb2e864f9e3ffe700db4fde63c7281dd2ac9932f8d32c4ceefe5becf5ccf"
+    },
+    "roms/tvcfileio.rom": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "roms/tvcfileio.rom",
+      "sha256": "822d76ccacf7e228477acdb7165f474512408c2fdf3edb93dfabdafdf0a69bd1"
+    },
+    "roms/tvcfileio.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "roms/tvcfileio.s",
+      "sha256": "dac3a3c1c8853943930c6f8551e14a37a68866eea6fe64cdb5255bc39b0f930e"
+    },
+    "src/ay3_8912.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/ay3_8912.cpp",
+      "sha256": "69a47c319438c941969c320ac80ef4e89f5b66c801e0ca1fc1ef77ed7cf9bebb"
+    },
+    "src/ay3_8912.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/ay3_8912.hpp",
+      "sha256": "1968f52f5b4679202c383d57fab2f46846a4e58239b896b7da1c15819bc576ac"
+    },
+    "src/bplist.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/bplist.cpp",
+      "sha256": "619fa875730099233818856d6c5989427f9d073384fc8c3f9f06f1e3492e84a6"
+    },
+    "src/bplist.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/bplist.hpp",
+      "sha256": "b8b4fdbf7bb5b7b0f1e90e0d171e1ec91d83ebcc862168e4251ca41f53642418"
+    },
+    "src/compress.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/compress.cpp",
+      "sha256": "95626d3766b5107eb356d748843ef699f64055aac625e4511ba2f6464153a9cc"
+    },
+    "src/comprlib.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/comprlib.cpp",
+      "sha256": "5afe16f15cfe328c446158b1ebb22035d0fd5fdbe38e91c860076250f917daa5"
+    },
+    "src/comprlib.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/comprlib.hpp",
+      "sha256": "b0d9e9ad6b86b1926e198795fc6a0e18a63c93de936325b78ff0df6bb3cea3a7"
+    },
+    "src/cpcio.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/cpcio.cpp",
+      "sha256": "48c5d1e45eea9e0f0a6c21621d4e3db2dae6d4198322e833813b0aed7b1d3e65"
+    },
+    "src/cpcio.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/cpcio.hpp",
+      "sha256": "c38b1c0d9ad16ef04bf6b2efd266e1d1c42f78210b93b6d9a130e99066d69a65"
+    },
+    "src/cpcmem.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/cpcmem.cpp",
+      "sha256": "88daa836951217032d9953a90ccfcb13d29412a3ba82b2e05140d8f2c1eab09e"
+    },
+    "src/cpcmem.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/cpcmem.hpp",
+      "sha256": "eaf59c22dc4c53b181a6356665e8637e2e8618ba57868e8173fa5e7d0baa96d5"
+    },
+    "src/crtc6845.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/crtc6845.hpp",
+      "sha256": "b8c5bcc00a6c35defc967cb054a17035b38e0f1f59f06ec1560a05394555b39e"
+    },
+    "src/debuglib.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/debuglib.cpp",
+      "sha256": "d2daee4438651587407bfd0e7430fa816cec49be807d15340c3f9ccc1e5f757b"
+    },
+    "src/debuglib.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/debuglib.hpp",
+      "sha256": "0b3fe5f25723ca806d3cd95e73fab3c480a321ec814e1ca4c7411b99382b25e1"
+    },
+    "src/decompm2.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/decompm2.cpp",
+      "sha256": "28f636c34c9750405b4461bec25bca6305c5d2d1f7959d7e010dcd78132eaae5"
+    },
+    "src/decompm2.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/decompm2.hpp",
+      "sha256": "352e848a5ccdd4e30175da610ea31afe81fe596a5bb39ac26b1a805df83dbefb"
+    },
+    "src/dotconf.c": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/dotconf.c",
+      "sha256": "c50960ace5f12ad739a5327d2018ff505b20944c5549733442ce1295ee62fb7a"
+    },
+    "src/dotconf.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/dotconf.h",
+      "sha256": "9529a1c97347ce725c423b27eda2f1f6092bfa789c4d98f78f589fc3234f3eaa"
+    },
+    "src/dotconf_priv.h": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/dotconf_priv.h",
+      "sha256": "1be2652f0c8619a0af954ec5889ef3256dde60bc18ffd37f23b7f9ace277e0a4"
+    },
+    "src/ep128emu.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/ep128emu.hpp",
+      "sha256": "e075693122156c2d11a6941128e915732734c7ad34e3de1e38b9858bc45bffa4"
+    },
+    "src/ide.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/ide.cpp",
+      "sha256": "551625adb70f561b2b544c8912c774e909f6e0f881f91bb520470c6d6c82d959"
+    },
+    "src/ide.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/ide.hpp",
+      "sha256": "d66c990fdd78e4f7a24d05e56e83b9c9305e75d816d2b45074eb1ac75dcadec4"
+    },
+    "src/ioports.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/ioports.cpp",
+      "sha256": "4446aeab7144d927e43c6a35a04ad2493f0f7f9ca111dfc2bf49e80336a25bb7"
+    },
+    "src/ioports.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/ioports.hpp",
+      "sha256": "ecad953089c063907e711167ea1e56ec20b1548ba03788378146d34c713e379a"
+    },
+    "src/script.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/script.cpp",
+      "sha256": "9088f96514e1edd28bca5c0ab26abde4a7ac894f48396cbfdbd8264d7e0081de"
+    },
+    "src/script.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/script.hpp",
+      "sha256": "1562863c5978cffa4427370644d52e45d6ed6ca6a87a11355bc44706b006f438"
+    },
+    "src/snd_conv.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/snd_conv.cpp",
+      "sha256": "26ef747b50332eff696aa53e2ba1c331de9e17fb391f4bb9d7e06a993b30acd3"
+    },
+    "src/snd_conv.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/snd_conv.hpp",
+      "sha256": "5431396f4c974622f0bc3c952d3afe07445a2afd056c5304863ed53ad95dafb2"
+    },
+    "src/ula.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/ula.cpp",
+      "sha256": "9403b0b91411140ec17b4277d714f928302d9e8c23cbbfaf90a0ed44965e8b23"
+    },
+    "src/ula.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/ula.hpp",
+      "sha256": "0ce6f31d219166f12386439acde171c401511e091f01cf0f1e1885f1d064c935"
+    },
+    "src/zxioport.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/zxioport.cpp",
+      "sha256": "768f844fb3f1474cf4206294a25dedd59e1718a4306b3279d7bcd31f4b0ad057"
+    },
+    "src/zxioport.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/zxioport.hpp",
+      "sha256": "640e8238ba78ea3f773c6b43d3f38a5c47ca6cffc8b037ff112c903b3efddcb0"
+    },
+    "src/zxmemory.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/zxmemory.cpp",
+      "sha256": "ba479d7509a885922b45eee5908fd8eb481dcb7e8fbebe05c0b21a5fe0ab85e9"
+    },
+    "src/zxmemory.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/zxmemory.hpp",
+      "sha256": "798a3c3d094a87daadb9930cd3167732ec511a71a124b01270a3c5479937fc4e"
+    },
+    "tapeutil/tapeedit.fl": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "tapeutil/tapeedit.fl",
+      "sha256": "36c8d46935d8b6afd3e82010cfff22ec263f599068f7a6b8a08d42228259b177"
+    },
+    "tapeutil/tapeio.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "tapeutil/tapeio.cpp",
+      "sha256": "f4d192753e192a926956060efc45dc29ac5c2354f54b9fdc392fac59d6d8a62a"
+    },
+    "tapeutil/tapeio.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "tapeutil/tapeio.hpp",
+      "sha256": "08fa2f246a56d68d5a3a05227a1f2fe971d984acc0d7e2b796f2c4c11731ddce"
+    },
+    "third_party/2dfxemu/ASSET_LICENSES.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/ASSET_LICENSES.md",
+      "sha256": "4109ab81e44ebab5ef10b137326af5f28b2ab8310432f2e8c1f45e6902cb756d"
+    },
+    "third_party/2dfxemu/docs/COMMAND_REFERENCE.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/docs/COMMAND_REFERENCE.md",
+      "sha256": "54b0f48edaef3776aa88d95b9b1ef1717f5b05ba96c2a667a684f2514c46db72"
+    },
+    "third_party/2dfxemu/docs/COMPATIBILITY.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/docs/COMPATIBILITY.md",
+      "sha256": "be91ee6a6aff70bcb8ffac2a2a8abd67dedbf7547e68169086df8805cccaf9b7"
+    },
+    "third_party/2dfxemu/docs/EGGS.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/docs/EGGS.md",
+      "sha256": "f279a570108ec13efe70fbfe1746cc52202cebff493dc79bb95dadb0669b176b"
+    },
+    "third_party/2dfxemu/docs/INTEGRATION.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/docs/INTEGRATION.md",
+      "sha256": "16d4e5e07eae25847b3d48b8e1c7370ad5828154763d3cecec34379439e9da14"
+    },
+    "third_party/2dfxemu/docs/SNAPSHOT_FORMAT.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/docs/SNAPSHOT_FORMAT.md",
+      "sha256": "197ec6476019955dd030bd6feca41c5ffe77191caad9beab6daadeee4ac7afba"
+    },
+    "third_party/2dfxemu/src/adapter/ep128emu_twodfx_adapter.hpp": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/adapter/ep128emu_twodfx_adapter.hpp",
+      "sha256": "61a2c284070cff0b4a74c145691c3292d5c71d9834cdd0cce1044a8dfa3b5e2c"
+    },
+    "third_party/2dfxemu/src/adapter/twodfx_adapter.hpp": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/adapter/twodfx_adapter.hpp",
+      "sha256": "423e4dfa741a88ed13f21909a5ae9ad7f2540430327bc06627767119df3b4b31"
+    },
+    "third_party/2dfxemu/src/assets/2dfx_builtin_logo.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/assets/2dfx_builtin_logo.h",
+      "sha256": "98fc659bff3ff159752f30956fea858968c6d1108d2165db038538cd976058cb"
+    },
+    "third_party/2dfxemu/src/assets/2dfx_builtin_logo_small.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/assets/2dfx_builtin_logo_small.h",
+      "sha256": "77ab0bd0fd51930b283e799d010f61798e9e0e81a43bb0a875ebe86fe0262755"
+    },
+    "third_party/2dfxemu/src/assets/2dfx_pointer_assets_24x12.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/assets/2dfx_pointer_assets_24x12.h",
+      "sha256": "34cabcd46373f19789afcb2891aa5a7e7b6db5bca3a1732df0c0fa465b45f2a2"
+    },
+    "third_party/2dfxemu/src/assets/logo_2dfx_asset.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/assets/logo_2dfx_asset.c",
+      "sha256": "cdffa05353f35a3f5d3258f28c5646f2cc61d917817f5a0186d6a4948af79c78"
+    },
+    "third_party/2dfxemu/src/assets/logo_2dfx_asset.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/assets/logo_2dfx_asset.h",
+      "sha256": "7c7c542013b515ec68f2ac5b84bde32af9f89d060d25f4c62b0c04971fee914a"
+    },
+    "third_party/2dfxemu/src/core/twodfx_2d_extra.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_2d_extra.inc",
+      "sha256": "f855bce320db177a985a0b6e825b5dc2090fa8e3c86898a14904950456da0c41"
+    },
+    "third_party/2dfxemu/src/core/twodfx_3d.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_3d.c",
+      "sha256": "e88a3bb3f171bc7a54a7a006ab03d05410e6cc1389894987076f37b9749bd692"
+    },
+    "third_party/2dfxemu/src/core/twodfx_3d.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_3d.h",
+      "sha256": "4075c0ae6e184ef44f4662843ed1b768bf665e852ed479b09e43de683efb08ab"
+    },
+    "third_party/2dfxemu/src/core/twodfx_demo_states.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_demo_states.inc",
+      "sha256": "39f00c141d725893c10f5c701c419b5776876fa4c6da81243902964a40e39cef"
+    },
+    "third_party/2dfxemu/src/core/twodfx_emu.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_emu.c",
+      "sha256": "db3b22947f41142026c5ab61317d703a896b8feaad874e9207107b002f1881f1"
+    },
+    "third_party/2dfxemu/src/core/twodfx_geometry.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_geometry.inc",
+      "sha256": "b0c830f7df0db687dfc203f72e806472c6219e15f69091b2ff36131cad64210c"
+    },
+    "third_party/2dfxemu/src/core/twodfx_pointer.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_pointer.inc",
+      "sha256": "b463ba1f4d5444ac07940a7e095a97d534241107a88fdc679c4d7f72d7ab046d"
+    },
+    "third_party/2dfxemu/src/core/twodfx_public_api_adapter.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_public_api_adapter.inc",
+      "sha256": "185cd429f5fe6007233b292daa4343229a7d2fb92c539e3fd1099595199dd55a"
+    },
+    "third_party/2dfxemu/src/core/twodfx_raster.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_raster.c",
+      "sha256": "c1e8c2924b861a2a8732d064f637e98c89778343d09f93e8d988b1a40f0a3d43"
+    },
+    "third_party/2dfxemu/src/core/twodfx_raster.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_raster.h",
+      "sha256": "04a9f541244d5501f5a6a2ab3d4a3f0ddf297b18b30cd98f218f0232afd8e918"
+    },
+    "third_party/2dfxemu/src/core/twodfx_source_eggs.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/core/twodfx_source_eggs.inc",
+      "sha256": "aeb2fa404f4be03067fc35b63ddaffff497747ae971d651865fb62e2e736f758"
+    },
+    "third_party/2dfxemu/src/demos/2dfx.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/2dfx.h",
+      "sha256": "a0e14db4db615d98fa1e7e00557090fa5d6e546e825d8f964585fa258cf87c4c"
+    },
+    "third_party/2dfxemu/src/demos/README.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/README.md",
+      "sha256": "0ca46d1dac80965f039e584a2c9c0ff420221978fb83e6c05ae8e2dcfeb315ff"
+    },
+    "third_party/2dfxemu/src/demos/demo_state_codec.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/demo_state_codec.h",
+      "sha256": "a1e633ca55586e0ea4e2cc64659b46af4b6c24ab2c285cd21a4fe513b197775f"
+    },
+    "third_party/2dfxemu/src/demos/egg_C0_logo.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C0_logo.c",
+      "sha256": "8656ed0ef4b694a564d715ae57dfff589a01272ec8ceaf07d005ac18c3f2a6e0"
+    },
+    "third_party/2dfxemu/src/demos/egg_C0_logo.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C0_logo.h",
+      "sha256": "0fa5c4e70395f9037418c84003efdde83c2b7d9555abdf125485bf65dccd73d2"
+    },
+    "third_party/2dfxemu/src/demos/egg_C0_logo_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C0_logo_assets.h",
+      "sha256": "0fd3991937c3d8059c9345c1335dd54346c1208bc0a61b2be16cd4ac69fd8ef6"
+    },
+    "third_party/2dfxemu/src/demos/egg_C1_benchmark.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C1_benchmark.c",
+      "sha256": "44e2edaab37ee9312c3f48583b2f52c20f97a7428efa503abc1745c723ff7956"
+    },
+    "third_party/2dfxemu/src/demos/egg_C1_benchmark.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C1_benchmark.h",
+      "sha256": "6c35e3db4dfd99c6b06335fb5dcc643d8b755eed2894a7b8234fab25007cba82"
+    },
+    "third_party/2dfxemu/src/demos/egg_C1_benchmark_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C1_benchmark_assets.h",
+      "sha256": "a30dc9e19b511b09d7a159ae60f94faef69c4e9b00095e44a1a43b54036861a8"
+    },
+    "third_party/2dfxemu/src/demos/egg_C2_primitives.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C2_primitives.c",
+      "sha256": "34dce86afe1b8c6264669a183780e3d429c7c4cefc70f4f277505b005a5b04a5"
+    },
+    "third_party/2dfxemu/src/demos/egg_C2_primitives.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C2_primitives.h",
+      "sha256": "b15382a93af10d4c648b3c638a08169b73af97295e35904b8185ece9b8d6b622"
+    },
+    "third_party/2dfxemu/src/demos/egg_C3_text.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C3_text.c",
+      "sha256": "742d4a2804a6b5d0194e0d94437dadf34984a5c83b4c53be75f24278c4c975a8"
+    },
+    "third_party/2dfxemu/src/demos/egg_C3_text.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C3_text.h",
+      "sha256": "139bb9b1d1bad0e66e2da43089477f70285bc37dcd702d9d22c7748ae934fb2b"
+    },
+    "third_party/2dfxemu/src/demos/egg_C3_text_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C3_text_assets.h",
+      "sha256": "28f373d835df4c1934bdaed807b7c0e489db5da17667bf8b0baedb1582c15420"
+    },
+    "third_party/2dfxemu/src/demos/egg_C3_text_fonts.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C3_text_fonts.h",
+      "sha256": "5442381af687d71a15c18fdd5235cb97542b1ff59461a53caa3d4c6dcfdd83dd"
+    },
+    "third_party/2dfxemu/src/demos/egg_C4_blit.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C4_blit.c",
+      "sha256": "ffa835618f4f78fbc0bf284ea360a91b4582ee272fe73ab34d4ac67a9815588e"
+    },
+    "third_party/2dfxemu/src/demos/egg_C4_blit.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C4_blit.h",
+      "sha256": "85be16b11d37576fc7d8b77b6fff5d1738f9767d2aafe5b5e4e4f0ccd2800147"
+    },
+    "third_party/2dfxemu/src/demos/egg_C4_blit_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C4_blit_assets.h",
+      "sha256": "adcd61f802745b370ccd0d1f74f51ca8aac384ea6879f72277319f5ae930b837"
+    },
+    "third_party/2dfxemu/src/demos/egg_C5_pattern.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C5_pattern.c",
+      "sha256": "2fa21ab917a0614843b037d76a29fc387690341acbd59c5e5a4a15b489165ed4"
+    },
+    "third_party/2dfxemu/src/demos/egg_C5_pattern.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C5_pattern.h",
+      "sha256": "6a01d3cad55335667f14d3b63a293a935baa315a74068f823ac31c95c8c13992"
+    },
+    "third_party/2dfxemu/src/demos/egg_C6_tilemap.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C6_tilemap.c",
+      "sha256": "22b9493a49692c7c3f9e3b17762c3187f87dba89c5f85026494f0c48880afcf5"
+    },
+    "third_party/2dfxemu/src/demos/egg_C6_tilemap.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C6_tilemap.h",
+      "sha256": "2fc0afcad066c6bb848aabd2aa66aa3ff7f7a610680e12177c41398b9ab1ca3d"
+    },
+    "third_party/2dfxemu/src/demos/egg_C7_pong_basic.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C7_pong_basic.c",
+      "sha256": "976fe5bfca59bdfbcf2e26b402e5a27e5c006d1fa827cae4d7d9abd233f43750"
+    },
+    "third_party/2dfxemu/src/demos/egg_C7_pong_basic.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C7_pong_basic.h",
+      "sha256": "e9a5344513952bae5b1f345bb37f59abcaf0f35a75dfeaf962c9aa449be0662b"
+    },
+    "third_party/2dfxemu/src/demos/egg_C8_pong_wow.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C8_pong_wow.c",
+      "sha256": "26b23ab4df1b7342834c3531cb41ce6517f03727e2861544d2fc4d8996030d77"
+    },
+    "third_party/2dfxemu/src/demos/egg_C8_pong_wow.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C8_pong_wow.h",
+      "sha256": "b279b0b2070d2a78525b5a136ff11bdc497eab516df4ca2919c98493c10f0653"
+    },
+    "third_party/2dfxemu/src/demos/egg_C8_pong_wow_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C8_pong_wow_assets.h",
+      "sha256": "b03e3814a3f4e75b9815b05b7dc31ae3321d168a92a6e25c84801bf0e812ec5e"
+    },
+    "third_party/2dfxemu/src/demos/egg_C9_wriggler.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C9_wriggler.c",
+      "sha256": "5548fd587ea330db069b6378f6ea5e6a7901b7de27afedcc11a209da5f4d11ee"
+    },
+    "third_party/2dfxemu/src/demos/egg_C9_wriggler.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C9_wriggler.h",
+      "sha256": "81ac5cb710d02431baed0317809f0d01c3f283e3b2e073ebb7bd93f0cdb2b842"
+    },
+    "third_party/2dfxemu/src/demos/egg_C9_wriggler_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_C9_wriggler_assets.h",
+      "sha256": "0515b4730e84b8021b061be3882bef01d4131a39d2880bae5decbaa12beeacd3"
+    },
+    "third_party/2dfxemu/src/demos/egg_CA_boulder.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CA_boulder.c",
+      "sha256": "618bb2329f4f9764ef909efd63712e6157d59a5edf457c973c1680e20605cfbf"
+    },
+    "third_party/2dfxemu/src/demos/egg_CA_boulder.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CA_boulder.h",
+      "sha256": "48db342497bebf2188a98eb376141e5cfe8224aaafa07a5dde8d81b255b85332"
+    },
+    "third_party/2dfxemu/src/demos/egg_CA_boulder_tiles.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CA_boulder_tiles.h",
+      "sha256": "0aa18a9e0ca9691d7e7a5c13ba06ab4f222e0459dcc71a0b79e4c3af70ae7d51"
+    },
+    "third_party/2dfxemu/src/demos/egg_CB_arcpie_benchmark.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CB_arcpie_benchmark.c",
+      "sha256": "134e61daacb00d6722d396630fb6c9b4f11d7e37ce4a0743d515e8ec4404b38b"
+    },
+    "third_party/2dfxemu/src/demos/egg_CB_arcpie_benchmark.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CB_arcpie_benchmark.h",
+      "sha256": "8bf672e71c5ffe01a99940255a9ad61894b4c0b49b993a7a23ef59ffec9b8130"
+    },
+    "third_party/2dfxemu/src/demos/egg_CC_diag.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CC_diag.c",
+      "sha256": "522ac66d3a13bec50d7b8fcf2be5bd4c195475c65cb5433bb40f5baa208da353"
+    },
+    "third_party/2dfxemu/src/demos/egg_CC_diag.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CC_diag.h",
+      "sha256": "2514364d167e38990a7f0c663b78a947b047e672c83fed19f3cff80c1e637625"
+    },
+    "third_party/2dfxemu/src/demos/egg_CC_diag_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CC_diag_assets.h",
+      "sha256": "021224c0e933c1956079ac41817be8dd536bfff923754f2ee447647a0a985786"
+    },
+    "third_party/2dfxemu/src/demos/egg_CD_blit_full.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CD_blit_full.c",
+      "sha256": "5a7b651e1e3e940bcb78918f19a840ca7f262aa12c08d00f4fb07e427ccad50d"
+    },
+    "third_party/2dfxemu/src/demos/egg_CD_blit_full.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CD_blit_full.h",
+      "sha256": "3dc499ef605792a5457e4a35f4c9aab03893ccdd871c23d63da3bcfa8dd98fbc"
+    },
+    "third_party/2dfxemu/src/demos/egg_CE_layer.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CE_layer.c",
+      "sha256": "bfbb099af3aff45f5cc91db60be8ce6a805e8ab77eead2c5eb7e2d5bd64eb4e0"
+    },
+    "third_party/2dfxemu/src/demos/egg_CE_layer.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CE_layer.h",
+      "sha256": "e3b2f60fd656c19dc03fa81844be5ee58f81bbb910f460629e350790634380f2"
+    },
+    "third_party/2dfxemu/src/demos/egg_CF_tvc_bitpattern.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CF_tvc_bitpattern.c",
+      "sha256": "fbe86e7d28286a9ef7fcfe5a8b709f112e407180ab36b9e3017265c4e193f16e"
+    },
+    "third_party/2dfxemu/src/demos/egg_CF_tvc_bitpattern.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_CF_tvc_bitpattern.h",
+      "sha256": "a6fdef57941dac0ff68a6ec3120bf30bc38fe20c2d6b130e32a692b17a83c9df"
+    },
+    "third_party/2dfxemu/src/demos/egg_D0_tvc_crisp_tearing.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D0_tvc_crisp_tearing.c",
+      "sha256": "81a9033ebeedfad095712b2a0e169c0561790d3324506e26a3c620c504412012"
+    },
+    "third_party/2dfxemu/src/demos/egg_D0_tvc_crisp_tearing.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D0_tvc_crisp_tearing.h",
+      "sha256": "1726fb5b2774d1fb6062a2d53562fd5212925994c8ddec5a4c18d3f013e2d07b"
+    },
+    "third_party/2dfxemu/src/demos/egg_D1_ruler.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D1_ruler.c",
+      "sha256": "54e6265b120551afb0d8306169c148d5d246cea1736e743ca504baa766b9f4fd"
+    },
+    "third_party/2dfxemu/src/demos/egg_D1_ruler.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D1_ruler.h",
+      "sha256": "053cf5784ac93089bbd013978dc4618790b1d2e1fa2ca54a41393382ca95d4a5"
+    },
+    "third_party/2dfxemu/src/demos/egg_D2_xy_offset.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D2_xy_offset.c",
+      "sha256": "7352e289de95cac363aec63a05f6adda1ad376085c38806ab6772f7477f7227f"
+    },
+    "third_party/2dfxemu/src/demos/egg_D2_xy_offset.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D2_xy_offset.h",
+      "sha256": "bd29da8d4528077ed20a11b297c05159dcfe91df0dc2955ead3437bce850a79b"
+    },
+    "third_party/2dfxemu/src/demos/egg_D3_elite_showcase.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D3_elite_showcase.c",
+      "sha256": "ff099d9acf27eb4244b0bf04a5dbc545913b777249d5088bb1be4b262e1a79af"
+    },
+    "third_party/2dfxemu/src/demos/egg_D3_elite_showcase.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D3_elite_showcase.h",
+      "sha256": "67a57a2b64ea13a957fd660c60660ceefd2bc9380c04ed4cff44976ce3e16085"
+    },
+    "third_party/2dfxemu/src/demos/egg_D3_elite_showcase_data.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D3_elite_showcase_data.h",
+      "sha256": "28715f4bbdec3fca39ac77002d424a60eac25c4d43da955d406a8d28c7653517"
+    },
+    "third_party/2dfxemu/src/demos/egg_D4_graphics_test.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D4_graphics_test.c",
+      "sha256": "a1988963876dbdb9197949d038c37529aa4646ccb08be13812eabc18c5f49c3c"
+    },
+    "third_party/2dfxemu/src/demos/egg_D4_graphics_test.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D4_graphics_test.h",
+      "sha256": "5734e2d9c6f73f8744a12fbae95c80e2dd13662c8789d7a408351f82daae3d4f"
+    },
+    "third_party/2dfxemu/src/demos/egg_D5_public_mesh.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D5_public_mesh.c",
+      "sha256": "fc97a519ec99d857fb566911879a8156a6abef6baa57bcaa4f0f8f606f177fa4"
+    },
+    "third_party/2dfxemu/src/demos/egg_D5_public_mesh.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/egg_D5_public_mesh.h",
+      "sha256": "d5b1b2e201b3543287912fd793747ceacbf787005017c15b0c4566baa944dc2d"
+    },
+    "third_party/2dfxemu/src/demos/firmware_page.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/firmware_page.c",
+      "sha256": "94aeb699569aa6bebe80f3f109abab29b043f709c0d624d765748b8a2c82856f"
+    },
+    "third_party/2dfxemu/src/demos/firmware_page.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/firmware_page.h",
+      "sha256": "a1fd5302720956da350cbcccc7d7b93a6145051bcbca990b42d57e51da3ccce1"
+    },
+    "third_party/2dfxemu/src/demos/firmware_page_font.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/firmware_page_font.h",
+      "sha256": "17a19ba1e295cd550ec703783e862ad7eeb3c3ad5f4a15f13107d0a4ad9a57a6"
+    },
+    "third_party/2dfxemu/src/demos/firmware_page_qr.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/firmware_page_qr.h",
+      "sha256": "ae17c599804b78461bc3433cbcdf0bfd5c85d1d8135397c21102fd68604e19c6"
+    },
+    "third_party/2dfxemu/src/demos/mesh3d_angles.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/mesh3d_angles.h",
+      "sha256": "1503163ab68acf849c1a7707d0934702538a448bcd5dcfa6d5162c936e8ae872"
+    },
+    "third_party/2dfxemu/src/demos/portable_support.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/portable_support.h",
+      "sha256": "8e3486ff7c7ecb1033fd47d9636d6bf8a35748e802bd107c88d296bbcc192491"
+    },
+    "third_party/2dfxemu/src/demos/twodfx_api.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/twodfx_api.h",
+      "sha256": "f78f9825af2eec4c14c2e29cfeb18c5daacb242c1787a53600c61132be358384"
+    },
+    "third_party/2dfxemu/src/demos/twodfx_egg.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/demos/twodfx_egg.h",
+      "sha256": "3af06a2e69be6e3abeaacc272a7062c753c8c8b3679f43ea726c2081b23704b8"
+    },
+    "third_party/2dfxemu/src/include/twodfx_emu.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu/src/include/twodfx_emu.h",
+      "sha256": "b63a3efea4e1da4c67de28e4c02a9e461f46a1d02e872f2ffc985bafc9b73dfe"
+    },
+    "third_party/2dfxemu122/ASSET_LICENSES.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/ASSET_LICENSES.md",
+      "sha256": "4109ab81e44ebab5ef10b137326af5f28b2ab8310432f2e8c1f45e6902cb756d"
+    },
+    "third_party/2dfxemu122/EXPORTED_SYMBOLS.txt": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/EXPORTED_SYMBOLS.txt",
+      "sha256": "ec3771d3af526927ebe4afdbc433161812f52ea2a97e839b5e53236fe1a40ea1"
+    },
+    "third_party/2dfxemu122/docs/COMMAND_REFERENCE.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/docs/COMMAND_REFERENCE.md",
+      "sha256": "058fa156b5eced2f41fa217f1193226585ba833463e544b59103449fb37fda24"
+    },
+    "third_party/2dfxemu122/docs/COMPATIBILITY.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/docs/COMPATIBILITY.md",
+      "sha256": "d07c8f88a6d4aabee695a581a7ad1408c5635a3f65e59b2e6c77d6f769b89f97"
+    },
+    "third_party/2dfxemu122/docs/EGGS.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/docs/EGGS.md",
+      "sha256": "dbd638bcf8d5bcd0736565017a034c17a61147d6983b7ad9b47dfb5a556570b8"
+    },
+    "third_party/2dfxemu122/docs/INTEGRATION.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/docs/INTEGRATION.md",
+      "sha256": "7571e52f3e4d4616b6cebfa3fb9aeb03490d08be638cefccf31ce064028bd75d"
+    },
+    "third_party/2dfxemu122/docs/SNAPSHOT_FORMAT.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/docs/SNAPSHOT_FORMAT.md",
+      "sha256": "50855347ea38aea70de44331adb929c2b90e7d101c929f8d0d56d267bc5af5c8"
+    },
+    "third_party/2dfxemu122/src/adapter/ep128emu_twodfx_adapter.hpp": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/adapter/ep128emu_twodfx_adapter.hpp",
+      "sha256": "61a2c284070cff0b4a74c145691c3292d5c71d9834cdd0cce1044a8dfa3b5e2c"
+    },
+    "third_party/2dfxemu122/src/adapter/twodfx_adapter.hpp": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/adapter/twodfx_adapter.hpp",
+      "sha256": "826dc2b2e05f87726612075889a748e1daf0d37699015a5cd2a84b601218241a"
+    },
+    "third_party/2dfxemu122/src/assets/2dfx_builtin_logo.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/assets/2dfx_builtin_logo.h",
+      "sha256": "98fc659bff3ff159752f30956fea858968c6d1108d2165db038538cd976058cb"
+    },
+    "third_party/2dfxemu122/src/assets/2dfx_builtin_logo_small.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/assets/2dfx_builtin_logo_small.h",
+      "sha256": "77ab0bd0fd51930b283e799d010f61798e9e0e81a43bb0a875ebe86fe0262755"
+    },
+    "third_party/2dfxemu122/src/assets/2dfx_pointer_assets_24x12.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/assets/2dfx_pointer_assets_24x12.h",
+      "sha256": "34cabcd46373f19789afcb2891aa5a7e7b6db5bca3a1732df0c0fa465b45f2a2"
+    },
+    "third_party/2dfxemu122/src/assets/logo_2dfx_asset.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/assets/logo_2dfx_asset.c",
+      "sha256": "cdffa05353f35a3f5d3258f28c5646f2cc61d917817f5a0186d6a4948af79c78"
+    },
+    "third_party/2dfxemu122/src/assets/logo_2dfx_asset.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/assets/logo_2dfx_asset.h",
+      "sha256": "7c7c542013b515ec68f2ac5b84bde32af9f89d060d25f4c62b0c04971fee914a"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_2d_extra.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_2d_extra.inc",
+      "sha256": "28de50d265cc46a2b8c169894b4d3b36784a32acc657ddfe3e58638ec5b7ba38"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_3d.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_3d.c",
+      "sha256": "e88a3bb3f171bc7a54a7a006ab03d05410e6cc1389894987076f37b9749bd692"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_3d.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_3d.h",
+      "sha256": "4075c0ae6e184ef44f4662843ed1b768bf665e852ed479b09e43de683efb08ab"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_demo_states.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_demo_states.inc",
+      "sha256": "39f00c141d725893c10f5c701c419b5776876fa4c6da81243902964a40e39cef"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_emu.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_emu.c",
+      "sha256": "fbac6297587ab62c197affcb1f2f33ab4c2c04f5a41347a8898cbb39376d5863"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_geometry.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_geometry.inc",
+      "sha256": "50c73eca1170afbb6bfda9bbb07ba3aae98199e3c280f1f79c21b44884a1385b"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_pointer.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_pointer.inc",
+      "sha256": "b463ba1f4d5444ac07940a7e095a97d534241107a88fdc679c4d7f72d7ab046d"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_public_api_adapter.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_public_api_adapter.inc",
+      "sha256": "185cd429f5fe6007233b292daa4343229a7d2fb92c539e3fd1099595199dd55a"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_raster.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_raster.c",
+      "sha256": "c1e8c2924b861a2a8732d064f637e98c89778343d09f93e8d988b1a40f0a3d43"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_raster.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_raster.h",
+      "sha256": "04a9f541244d5501f5a6a2ab3d4a3f0ddf297b18b30cd98f218f0232afd8e918"
+    },
+    "third_party/2dfxemu122/src/core/twodfx_source_eggs.inc": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/core/twodfx_source_eggs.inc",
+      "sha256": "aeb2fa404f4be03067fc35b63ddaffff497747ae971d651865fb62e2e736f758"
+    },
+    "third_party/2dfxemu122/src/demos/2dfx.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/2dfx.h",
+      "sha256": "a0e14db4db615d98fa1e7e00557090fa5d6e546e825d8f964585fa258cf87c4c"
+    },
+    "third_party/2dfxemu122/src/demos/README.md": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/README.md",
+      "sha256": "5338de3de5b929412b50d09ba993245779fec93640b4be010476478f3b0a13d8"
+    },
+    "third_party/2dfxemu122/src/demos/demo_state_codec.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/demo_state_codec.h",
+      "sha256": "a1e633ca55586e0ea4e2cc64659b46af4b6c24ab2c285cd21a4fe513b197775f"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C0_logo.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C0_logo.c",
+      "sha256": "8656ed0ef4b694a564d715ae57dfff589a01272ec8ceaf07d005ac18c3f2a6e0"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C0_logo.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C0_logo.h",
+      "sha256": "0fa5c4e70395f9037418c84003efdde83c2b7d9555abdf125485bf65dccd73d2"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C0_logo_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C0_logo_assets.h",
+      "sha256": "0fd3991937c3d8059c9345c1335dd54346c1208bc0a61b2be16cd4ac69fd8ef6"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C1_benchmark.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C1_benchmark.c",
+      "sha256": "44e2edaab37ee9312c3f48583b2f52c20f97a7428efa503abc1745c723ff7956"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C1_benchmark.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C1_benchmark.h",
+      "sha256": "6c35e3db4dfd99c6b06335fb5dcc643d8b755eed2894a7b8234fab25007cba82"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C1_benchmark_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C1_benchmark_assets.h",
+      "sha256": "a30dc9e19b511b09d7a159ae60f94faef69c4e9b00095e44a1a43b54036861a8"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C2_primitives.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C2_primitives.c",
+      "sha256": "34dce86afe1b8c6264669a183780e3d429c7c4cefc70f4f277505b005a5b04a5"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C2_primitives.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C2_primitives.h",
+      "sha256": "b15382a93af10d4c648b3c638a08169b73af97295e35904b8185ece9b8d6b622"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C3_text.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C3_text.c",
+      "sha256": "742d4a2804a6b5d0194e0d94437dadf34984a5c83b4c53be75f24278c4c975a8"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C3_text.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C3_text.h",
+      "sha256": "139bb9b1d1bad0e66e2da43089477f70285bc37dcd702d9d22c7748ae934fb2b"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C3_text_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C3_text_assets.h",
+      "sha256": "28f373d835df4c1934bdaed807b7c0e489db5da17667bf8b0baedb1582c15420"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C3_text_fonts.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C3_text_fonts.h",
+      "sha256": "5442381af687d71a15c18fdd5235cb97542b1ff59461a53caa3d4c6dcfdd83dd"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C4_blit.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C4_blit.c",
+      "sha256": "ffa835618f4f78fbc0bf284ea360a91b4582ee272fe73ab34d4ac67a9815588e"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C4_blit.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C4_blit.h",
+      "sha256": "85be16b11d37576fc7d8b77b6fff5d1738f9767d2aafe5b5e4e4f0ccd2800147"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C4_blit_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C4_blit_assets.h",
+      "sha256": "adcd61f802745b370ccd0d1f74f51ca8aac384ea6879f72277319f5ae930b837"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C5_pattern.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C5_pattern.c",
+      "sha256": "2fa21ab917a0614843b037d76a29fc387690341acbd59c5e5a4a15b489165ed4"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C5_pattern.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C5_pattern.h",
+      "sha256": "6a01d3cad55335667f14d3b63a293a935baa315a74068f823ac31c95c8c13992"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C6_tilemap.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C6_tilemap.c",
+      "sha256": "22b9493a49692c7c3f9e3b17762c3187f87dba89c5f85026494f0c48880afcf5"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C6_tilemap.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C6_tilemap.h",
+      "sha256": "2fc0afcad066c6bb848aabd2aa66aa3ff7f7a610680e12177c41398b9ab1ca3d"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C7_pong_basic.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C7_pong_basic.c",
+      "sha256": "976fe5bfca59bdfbcf2e26b402e5a27e5c006d1fa827cae4d7d9abd233f43750"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C7_pong_basic.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C7_pong_basic.h",
+      "sha256": "e9a5344513952bae5b1f345bb37f59abcaf0f35a75dfeaf962c9aa449be0662b"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C8_pong_wow.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C8_pong_wow.c",
+      "sha256": "26b23ab4df1b7342834c3531cb41ce6517f03727e2861544d2fc4d8996030d77"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C8_pong_wow.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C8_pong_wow.h",
+      "sha256": "b279b0b2070d2a78525b5a136ff11bdc497eab516df4ca2919c98493c10f0653"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C8_pong_wow_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C8_pong_wow_assets.h",
+      "sha256": "b03e3814a3f4e75b9815b05b7dc31ae3321d168a92a6e25c84801bf0e812ec5e"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C9_wriggler.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C9_wriggler.c",
+      "sha256": "5548fd587ea330db069b6378f6ea5e6a7901b7de27afedcc11a209da5f4d11ee"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C9_wriggler.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C9_wriggler.h",
+      "sha256": "81ac5cb710d02431baed0317809f0d01c3f283e3b2e073ebb7bd93f0cdb2b842"
+    },
+    "third_party/2dfxemu122/src/demos/egg_C9_wriggler_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_C9_wriggler_assets.h",
+      "sha256": "0515b4730e84b8021b061be3882bef01d4131a39d2880bae5decbaa12beeacd3"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CA_boulder.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CA_boulder.c",
+      "sha256": "618bb2329f4f9764ef909efd63712e6157d59a5edf457c973c1680e20605cfbf"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CA_boulder.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CA_boulder.h",
+      "sha256": "48db342497bebf2188a98eb376141e5cfe8224aaafa07a5dde8d81b255b85332"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CA_boulder_tiles.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CA_boulder_tiles.h",
+      "sha256": "0aa18a9e0ca9691d7e7a5c13ba06ab4f222e0459dcc71a0b79e4c3af70ae7d51"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CB_arcpie_benchmark.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CB_arcpie_benchmark.c",
+      "sha256": "134e61daacb00d6722d396630fb6c9b4f11d7e37ce4a0743d515e8ec4404b38b"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CB_arcpie_benchmark.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CB_arcpie_benchmark.h",
+      "sha256": "8bf672e71c5ffe01a99940255a9ad61894b4c0b49b993a7a23ef59ffec9b8130"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CC_diag.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CC_diag.c",
+      "sha256": "522ac66d3a13bec50d7b8fcf2be5bd4c195475c65cb5433bb40f5baa208da353"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CC_diag.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CC_diag.h",
+      "sha256": "2514364d167e38990a7f0c663b78a947b047e672c83fed19f3cff80c1e637625"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CC_diag_assets.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CC_diag_assets.h",
+      "sha256": "021224c0e933c1956079ac41817be8dd536bfff923754f2ee447647a0a985786"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CD_blit_full.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CD_blit_full.c",
+      "sha256": "5a7b651e1e3e940bcb78918f19a840ca7f262aa12c08d00f4fb07e427ccad50d"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CD_blit_full.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CD_blit_full.h",
+      "sha256": "3dc499ef605792a5457e4a35f4c9aab03893ccdd871c23d63da3bcfa8dd98fbc"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CE_layer.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CE_layer.c",
+      "sha256": "bfbb099af3aff45f5cc91db60be8ce6a805e8ab77eead2c5eb7e2d5bd64eb4e0"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CE_layer.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CE_layer.h",
+      "sha256": "e3b2f60fd656c19dc03fa81844be5ee58f81bbb910f460629e350790634380f2"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CF_tvc_bitpattern.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CF_tvc_bitpattern.c",
+      "sha256": "fbe86e7d28286a9ef7fcfe5a8b709f112e407180ab36b9e3017265c4e193f16e"
+    },
+    "third_party/2dfxemu122/src/demos/egg_CF_tvc_bitpattern.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_CF_tvc_bitpattern.h",
+      "sha256": "a6fdef57941dac0ff68a6ec3120bf30bc38fe20c2d6b130e32a692b17a83c9df"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D0_tvc_crisp_tearing.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D0_tvc_crisp_tearing.c",
+      "sha256": "81a9033ebeedfad095712b2a0e169c0561790d3324506e26a3c620c504412012"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D0_tvc_crisp_tearing.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D0_tvc_crisp_tearing.h",
+      "sha256": "1726fb5b2774d1fb6062a2d53562fd5212925994c8ddec5a4c18d3f013e2d07b"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D1_ruler.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D1_ruler.c",
+      "sha256": "54e6265b120551afb0d8306169c148d5d246cea1736e743ca504baa766b9f4fd"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D1_ruler.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D1_ruler.h",
+      "sha256": "053cf5784ac93089bbd013978dc4618790b1d2e1fa2ca54a41393382ca95d4a5"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D2_xy_offset.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D2_xy_offset.c",
+      "sha256": "7352e289de95cac363aec63a05f6adda1ad376085c38806ab6772f7477f7227f"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D2_xy_offset.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D2_xy_offset.h",
+      "sha256": "bd29da8d4528077ed20a11b297c05159dcfe91df0dc2955ead3437bce850a79b"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D3_elite_showcase.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D3_elite_showcase.c",
+      "sha256": "ff099d9acf27eb4244b0bf04a5dbc545913b777249d5088bb1be4b262e1a79af"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D3_elite_showcase.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D3_elite_showcase.h",
+      "sha256": "67a57a2b64ea13a957fd660c60660ceefd2bc9380c04ed4cff44976ce3e16085"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D3_elite_showcase_data.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D3_elite_showcase_data.h",
+      "sha256": "28715f4bbdec3fca39ac77002d424a60eac25c4d43da955d406a8d28c7653517"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D4_graphics_test.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D4_graphics_test.c",
+      "sha256": "a1988963876dbdb9197949d038c37529aa4646ccb08be13812eabc18c5f49c3c"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D4_graphics_test.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D4_graphics_test.h",
+      "sha256": "5734e2d9c6f73f8744a12fbae95c80e2dd13662c8789d7a408351f82daae3d4f"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D5_public_mesh.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D5_public_mesh.c",
+      "sha256": "fc97a519ec99d857fb566911879a8156a6abef6baa57bcaa4f0f8f606f177fa4"
+    },
+    "third_party/2dfxemu122/src/demos/egg_D5_public_mesh.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/egg_D5_public_mesh.h",
+      "sha256": "d5b1b2e201b3543287912fd793747ceacbf787005017c15b0c4566baa944dc2d"
+    },
+    "third_party/2dfxemu122/src/demos/firmware_page.c": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/firmware_page.c",
+      "sha256": "084c8bd5302034dcf125eabb7520770ae416d7227d9d9672f2b96fd3e91e5955"
+    },
+    "third_party/2dfxemu122/src/demos/firmware_page.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/firmware_page.h",
+      "sha256": "a1fd5302720956da350cbcccc7d7b93a6145051bcbca990b42d57e51da3ccce1"
+    },
+    "third_party/2dfxemu122/src/demos/firmware_page_font.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/firmware_page_font.h",
+      "sha256": "17a19ba1e295cd550ec703783e862ad7eeb3c3ad5f4a15f13107d0a4ad9a57a6"
+    },
+    "third_party/2dfxemu122/src/demos/firmware_page_qr.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/firmware_page_qr.h",
+      "sha256": "ae17c599804b78461bc3433cbcdf0bfd5c85d1d8135397c21102fd68604e19c6"
+    },
+    "third_party/2dfxemu122/src/demos/mesh3d_angles.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/mesh3d_angles.h",
+      "sha256": "1503163ab68acf849c1a7707d0934702538a448bcd5dcfa6d5162c936e8ae872"
+    },
+    "third_party/2dfxemu122/src/demos/portable_support.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/portable_support.h",
+      "sha256": "8e3486ff7c7ecb1033fd47d9636d6bf8a35748e802bd107c88d296bbcc192491"
+    },
+    "third_party/2dfxemu122/src/demos/twodfx_api.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/twodfx_api.h",
+      "sha256": "14b953acec5b208c44d68d7d7b57a1390a6d7d947c6d98566d287c22eaadbc35"
+    },
+    "third_party/2dfxemu122/src/demos/twodfx_egg.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/demos/twodfx_egg.h",
+      "sha256": "3af06a2e69be6e3abeaacc272a7062c753c8c8b3679f43ea726c2081b23704b8"
+    },
+    "third_party/2dfxemu122/src/include/twodfx_emu.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/include/twodfx_emu.h",
+      "sha256": "a585a9067fbc06cfdbd0dbe2b010578f963b55a31ad8f08880c8c5103b7c25f0"
+    },
+    "third_party/2dfxemu122/src/include/twodfx_symbol_prefix.h": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "third_party/2dfxemu122/src/include/twodfx_symbol_prefix.h",
+      "sha256": "84641183d7839973a71bd8abf976dfbd1e49ab1dc13a11a37ac7946153d0272d"
+    },
+    "third_party/plus4emu-iec/src/bplist.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/bplist.cpp",
+      "sha256": "5a782b6d8710594dec430075811ef11fe6b9ab241bf72db06bac7d2a08a8ea8a"
+    },
+    "third_party/plus4emu-iec/src/bplist.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/bplist.hpp",
+      "sha256": "583f51767285bbb0c60fec0e0a30e037653e80d297b88177606ca996472fb821"
+    },
+    "third_party/plus4emu-iec/src/compress.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/compress.cpp",
+      "sha256": "7ee09e6fa8a05e3b417c10fbd6842940e2d9787150da7928c464e1dd2cab4713"
+    },
+    "third_party/plus4emu-iec/src/comprlib.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/comprlib.cpp",
+      "sha256": "c3883c7f58d6d1075b6a92aca5b023addcb7028feb8e1db202becff656333ffb"
+    },
+    "third_party/plus4emu-iec/src/comprlib.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/comprlib.hpp",
+      "sha256": "514ce0dc89b13f5f30c49736f2230406345dadecd8a63cb63b726a7b376cbb96"
+    },
+    "third_party/plus4emu-iec/src/cpu.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/cpu.cpp",
+      "sha256": "73aa5ccfeb00faa5cf3bac83cddedadc364fba3e4b49494b1c522bba4f621ea5"
+    },
+    "third_party/plus4emu-iec/src/cpu.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "base_sha256": "42187550fb51405421a42e86f61b757100a83c468fcc1a9c45a75feb22096ce1",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/third_party__plus4emu-iec__src__cpu.hpp.patch",
+      "path": "src/cpu.hpp",
+      "sha256": "37d3badb0544321345524c44c6ff4496bad0fcb1293f537a6478cd6f4d373f9a"
+    },
+    "third_party/plus4emu-iec/src/cpuoptbl.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/cpuoptbl.cpp",
+      "sha256": "be1cac2f0e204a25d2adb5f9f428dcf9c8163950226a582e566d4abc912a5d04"
+    },
+    "third_party/plus4emu-iec/src/d64image.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "base_sha256": "335f1c32180a91532ee76f391fde9bc622fd0a819ed530b38e6c62bf6940636f",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/third_party__plus4emu-iec__src__d64image.cpp.patch",
+      "path": "src/d64image.cpp",
+      "sha256": "da1b525c7cab134317c5632422ad1a22684902c839da997f8acd7fd387ff3d2c"
+    },
+    "third_party/plus4emu-iec/src/d64image.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "base_sha256": "fd87ec8a719e1a8681192fa6609ca874003b097d4cd91e30df899ce91151785b",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/third_party__plus4emu-iec__src__d64image.hpp.patch",
+      "path": "src/d64image.hpp",
+      "sha256": "04a73f4e4b90373441227dee452f5d2b0e1e91f674350b2661e99539cfa3b43b"
+    },
+    "third_party/plus4emu-iec/src/decompm2.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/decompm2.cpp",
+      "sha256": "46ae636a63946975f6e99b40978cbf739d8de4cb844a52ef1afef041ab679fcd"
+    },
+    "third_party/plus4emu-iec/src/decompm2.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/decompm2.hpp",
+      "sha256": "05366030a17c202f8d056bea9bdc99e94cb099b36361c94fc0f0c35202ac5bf6"
+    },
+    "third_party/plus4emu-iec/src/disasm1541.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "base_sha256": "bd7bc455baaea07b8ace6dc6180e7656553d35fe28b0483f6b90a39534f8cdc9",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/third_party__plus4emu-iec__src__disasm1541.cpp.patch",
+      "path": "src/disasm.cpp",
+      "sha256": "e01d8aec5558443ae71f582c8a72e42c6e7dd95b349e0782736771656ea15be6"
+    },
+    "third_party/plus4emu-iec/src/disasm1541.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "base_sha256": "bdae79fab6b4699204b0de452ba23786d7296237f09f8ae51037b93a6816752b",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/third_party__plus4emu-iec__src__disasm1541.hpp.patch",
+      "path": "src/disasm.hpp",
+      "sha256": "b34dc6302759c483cc868568a8fb3eaa44b25b9a6301c0b654ece5305f8f1722"
+    },
+    "third_party/plus4emu-iec/src/fileio.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/fileio.cpp",
+      "sha256": "8c310eaa7d8b42423270eedd40bd552aea6c664b1459b906c20cfcc602d56c22"
+    },
+    "third_party/plus4emu-iec/src/fileio.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/fileio.hpp",
+      "sha256": "70b5f7d43835c6c2b8f3e8ff60f98b9e1358b520f7b93a3cec8d45ef6b2c81eb"
+    },
+    "third_party/plus4emu-iec/src/p4floppy.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/p4floppy.hpp",
+      "sha256": "2fba885a56667b246645bed8681b0e3e38c09db164427478386b8eba434ec2fe"
+    },
+    "third_party/plus4emu-iec/src/plus4emu.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/plus4emu.hpp",
+      "sha256": "1cb666bb2f27ef72360ec1655f312bcbc4d29033728ab8d670600ec88b3e0c2b"
+    },
+    "third_party/plus4emu-iec/src/serial.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "base_sha256": "1dcdd650de92316ddf9fed3533f94540b42467d7609ada79fe659aad56be6a6b",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/third_party__plus4emu-iec__src__serial.hpp.patch",
+      "path": "src/serial.hpp",
+      "sha256": "cbea53a64f2933012e427d75a073e8ba107f5036e0e13906abfb4e2bf5623424"
+    },
+    "third_party/plus4emu-iec/src/system.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/system.cpp",
+      "sha256": "4bbcf4283b3f8430fc5b5582c0b4134b1052eea2a1e767162e5e81b495d02a2e"
+    },
+    "third_party/plus4emu-iec/src/system.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/system.hpp",
+      "sha256": "77a1034d0aee9e1074b92ba7e3e2c703d9309e55fc7023d4eb395bf4deaa860b"
+    },
+    "third_party/plus4emu-iec/src/vc1541.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "base_sha256": "bb7d2505526cd9243c0d39d31e167a9e3bab6507d2e1271d7912ead131d9f154",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/third_party__plus4emu-iec__src__vc1541.cpp.patch",
+      "path": "src/vc1541.cpp",
+      "sha256": "0d7fe34aa2dfc17e918bfedde75d58e86409bcf399e8d2625391c5d1847d9cb4"
+    },
+    "third_party/plus4emu-iec/src/vc1541.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "base_sha256": "d8bb5ba1f639018dd1095895ed6a286269d3351f691e1f6df539aee54286a227",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/third_party__plus4emu-iec__src__vc1541.hpp.patch",
+      "path": "src/vc1541.hpp",
+      "sha256": "940fe9dcb704d4a963cc73b265c59348e1de630a83a66df2bb30390f75f765aa"
+    },
+    "third_party/plus4emu-iec/src/via6522.cpp": {
+      "archive": "plus4emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "src/via6522.cpp",
+      "sha256": "91f63c64f3a28c8e7219d8abc7879137be45a7aa3c03f027ca242c627e59124f"
+    },
+    "third_party/plus4emu-iec/src/via6522.hpp": {
+      "archive": "plus4emu.tar.gz",
+      "base_sha256": "4afa13ec4f730ef73b7fd1850fa83206cdc6adb9f6ea787e116ddde770af0cfa",
+      "kind": "patch",
+      "mode": 384,
+      "patch": "tools/source-overlays/third_party__plus4emu-iec__src__via6522.hpp.patch",
+      "path": "src/via6522.hpp",
+      "sha256": "c85b414e21cfdf8ec9118839166f774c6f2a79f19454c63aa1e2d3c1a1f28a1a"
+    },
+    "third_party/sameboy/OmniScale.fsh": {
+      "archive": "OmniScale.fsh",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "OmniScale.fsh",
+      "sha256": "7b3b844ff856edd86a3d37c5966ffa38cb45e87d70c93283febc3852f01eca67"
+    },
+    "third_party/sjasmep/Makefile": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "Makefile",
+      "sha256": "250a3e2378efbbcefe34c5a30a2ef8e9bda346c3dd82e31b617d086823ee1ab6"
+    },
+    "third_party/sjasmep/README.md": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "README.md",
+      "sha256": "c30450e2c688ec4a79018d4204b8ce5589e4b5c52d2a1b256e79adb102c5b2e5"
+    },
+    "third_party/sjasmep/direct.cpp": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "direct.cpp",
+      "sha256": "bc9ccc59e78ec9f001ba1396da209ead7188682c55b93cb50ce5c776a8aa7cc1"
+    },
+    "third_party/sjasmep/direct.h": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "direct.h",
+      "sha256": "0c8b77b9c31a249dc7462a8dc6720f619f355f19b9bfec65567990a66879edba"
+    },
+    "third_party/sjasmep/loose.cpp": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "loose.cpp",
+      "sha256": "f3c4171c1b63b5988fe6e943a44ae643f52e23b1d44ae29f458d9043c5f493b4"
+    },
+    "third_party/sjasmep/loose.h": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "loose.h",
+      "sha256": "49155c46750e449ca6f89ee6ea8c771b3d054b111ec367228847acaac28ee0dd"
+    },
+    "third_party/sjasmep/parser.cpp": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "parser.cpp",
+      "sha256": "72dd4d08a335da269868139b4897ff652eb10838c50093e32b0be61ca361e887"
+    },
+    "third_party/sjasmep/parser.h": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "parser.h",
+      "sha256": "1b8bb5448ffc86a9d333f31f1a0697754a50069e451e1d61c2c9ca6057f4e6c6"
+    },
+    "third_party/sjasmep/piz80.cpp": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "piz80.cpp",
+      "sha256": "1ce689f3877075f9341867d6c4ef0514d05b8fdcb10ae9e5fe9d7d4b235e1a57"
+    },
+    "third_party/sjasmep/piz80.h": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "piz80.h",
+      "sha256": "4bde88cef0c33488672e65183c1441aef9359119cf0bca0e795b0de25032d1a4"
+    },
+    "third_party/sjasmep/reader.cpp": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "reader.cpp",
+      "sha256": "c14507b2eaf542dddec60113a26283c0df2b320bbecbf6f1b32a991567b0587a"
+    },
+    "third_party/sjasmep/reader.h": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "reader.h",
+      "sha256": "9edc97f965ff18d62d90222b340cd28bcca2652fabbcef515b216e19b2bf4ecf"
+    },
+    "third_party/sjasmep/sjasm.cpp": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "sjasm.cpp",
+      "sha256": "d82748eb0cb83c82857002e158a311c44d3a7c02a6053fc6f4f37ef9c65c8a5b"
+    },
+    "third_party/sjasmep/sjasm.h": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "sjasm.h",
+      "sha256": "02f0a4780f19fc01b3c0163404086c6dc957143bdf0cd600ddd41d95eb693753"
+    },
+    "third_party/sjasmep/sjasm.txt": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "sjasm.txt",
+      "sha256": "c9d4c65db888a98883bd28b0f963b4137bf293f8a401df1b6aee6a31eb3e0588"
+    },
+    "third_party/sjasmep/sjio.cpp": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "sjio.cpp",
+      "sha256": "587c6cba640d381150dc54db753a8ecc1409639b232b3036a07ec7a645e8af8a"
+    },
+    "third_party/sjasmep/sjio.h": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "sjio.h",
+      "sha256": "0f3d7f0d67ca93ca2b79b2a54465455b639b9bf934a778f6e3305cd488b68ed9"
+    },
+    "third_party/sjasmep/tables.cpp": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "tables.cpp",
+      "sha256": "bcbbff9aea6dca6d7e2493be982c7ffc858f2c3846d3caf437c5bc4bc0a9453e"
+    },
+    "third_party/sjasmep/tables.h": {
+      "archive": "sjasmep.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "tables.h",
+      "sha256": "92aeba0ca09ec15519a05b44561dcbbe42c74e44cea53bb1700d5647a1c9b646"
+    },
+    "util/epcompress/src/archive.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/src/archive.cpp",
+      "sha256": "fa7481ae5382a51a510db73edbeac125fc2357f2c59ddd841f8b9116505e3937"
+    },
+    "util/epcompress/src/compress.cpp": {
+      "archive": "ep128emu-beta2.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/src/compress.cpp",
+      "sha256": "b6ff0ab3b31095337866a5374e50f8384396b853dbad2abe925fd61aa510d545"
+    },
+    "util/epcompress/src/compress3.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/src/compress3.cpp",
+      "sha256": "b66330db029f60f06f558121363da58ae21ff122ec5c85e804cd80b6cd40a5a8"
+    },
+    "util/epcompress/src/compress3.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/src/compress3.hpp",
+      "sha256": "36eaa978b5649e929541be18e08ebe545e003b7531500c66a6e4a205e65de6cc"
+    },
+    "util/epcompress/src/decompress3.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/src/decompress3.cpp",
+      "sha256": "c7f50da8062bb6a2c6cba468da70038085393de311477ae7fa4923b82c845ed3"
+    },
+    "util/epcompress/src/decompress3.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/src/decompress3.hpp",
+      "sha256": "a45abfe554903c54b9c0a9063e92db9dcfee64c811322448b643924e7569ed4e"
+    },
+    "util/epcompress/src/sfxcode.cpp": {
+      "archive": "ep128emu-beta2.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/src/sfxcode.cpp",
+      "sha256": "3003e1eb208e6f46e95365154497198bd0b7473b85b8181628860084da1ae549"
+    },
+    "util/epcompress/uncompress/uncompress.ext": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/uncompress/uncompress.ext",
+      "sha256": "e5738e72147faead2c291988577d9a6d40236c7aec3bd54d5dbc018555fb3188"
+    },
+    "util/epcompress/uncompress/uncompress.rom": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/uncompress/uncompress.rom",
+      "sha256": "30ba4c0f113f85ff3bf156130d01811c80e64c07ef9f036842c3ade37f25bc67"
+    },
+    "util/epcompress/uncompress/uncompress.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/uncompress/uncompress.s",
+      "sha256": "9f205be6da0f62ee26270f78351b58d19e125b220724aaef034fab6631a5d08e"
+    },
+    "util/epcompress/z80_asm/decompress_ext_m3.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/z80_asm/decompress_ext_m3.s",
+      "sha256": "ba2b73949b350958581e9c5fab2cea309486390f3f74ade57ea48e1c0c379797"
+    },
+    "util/epcompress/z80_asm/decompress_m3.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/z80_asm/decompress_m3.s",
+      "sha256": "8b8b5056f3d1c60bf63de04528aebdca69f6ac8c1025bf57818fad21a8a365cc"
+    },
+    "util/epcompress/z80_asm/decompress_sfx_m3.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epcompress/z80_asm/decompress_sfx_m3.s",
+      "sha256": "5424a24c142d2757c56af290c0c7a2927f60de9810ae3f3b21a5a19466a1beef"
+    },
+    "util/epcompress/z80_asm/makesfx.py": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 493,
+      "path": "util/epcompress/z80_asm/makesfx.py",
+      "sha256": "4c21a5c074d39de5d811270a2ba403121d4c879406bb16bc1f0c563e6252339b"
+    },
+    "util/epimgconv/iview/cview.com": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/cview.com",
+      "sha256": "dabcdfd044eb05a85174590676daf532ffc494b6c063e3fcf056685bcf7a4d5b"
+    },
+    "util/epimgconv/iview/imgsave.lua": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/imgsave.lua",
+      "sha256": "75d62daaf16251ae75c6075e4e5e80522f3f08aefdb7ca83b5c6770ec58d40e5"
+    },
+    "util/epimgconv/iview/iview.ext": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/iview.ext",
+      "sha256": "bea595d93abb069705134bba86215a70434178506211ac81424ea63c415bb470"
+    },
+    "util/epimgconv/iview/iview.rom": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/iview.rom",
+      "sha256": "eead006a14cc93ad02be5abed9501c75b08ae862f5a4b14ca1200db19dbb2658"
+    },
+    "util/epimgconv/iview/old/cview.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/old/cview.s",
+      "sha256": "9c56d85780eafa24d5acff27a377685d3d9169eef1687636d36bf6d2366b8376"
+    },
+    "util/epimgconv/iview/old/iplay.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/old/iplay.s",
+      "sha256": "3020213d7ab2e272e1ab6e6dbd8cfc016e8d04d032d9b723819f77338c247711"
+    },
+    "util/epimgconv/iview/old/iview.com": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/old/iview.com",
+      "sha256": "d18f11e8f040e52c09b6eb8fc2b896445777111bf42623f074463059eb07f7a1"
+    },
+    "util/epimgconv/iview/old/iview.ext": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/old/iview.ext",
+      "sha256": "2dc4af6f8ea2c0bb7d3a6d7e50d8b2293fdb0d53b3725fcabfe344093dd5ce3c"
+    },
+    "util/epimgconv/iview/old/iview.hea": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/old/iview.hea",
+      "sha256": "640bb5abfc500cabd2d22538b2a9fa7b47fd213592b8c2cb7cee5394110bbbe0"
+    },
+    "util/epimgconv/iview/old/iview.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/old/iview.s",
+      "sha256": "508e2a73460930c7cac5291d1648cbe9380e66bd5903c76b10a16375743014ce"
+    },
+    "util/epimgconv/iview/old/main.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/old/main.s",
+      "sha256": "ea7d4c1f148951488745ec6c5a22528145395db248a88b16ff96473046f91d5a"
+    },
+    "util/epimgconv/iview/old/uncompres2.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/old/uncompres2.s",
+      "sha256": "c841c7472a763e2f82cae194930e3ab77b24feebd8dbaeb54d6d9540899b8635"
+    },
+    "util/epimgconv/iview/old/uncompress.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/old/uncompress.s",
+      "sha256": "6bf0582a7442d7f46e7af0cf01990b25ec9d03ddd818989db09a07e4bea7945e"
+    },
+    "util/epimgconv/iview/src/cview.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/src/cview.s",
+      "sha256": "36ff7f6ec8371b1af073881a0c00f9d95057db72c3e22b5348f32c614a7cdec1"
+    },
+    "util/epimgconv/iview/src/dl2.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/src/dl2.s",
+      "sha256": "34dac80fb3ff971a634ba1fa2649c542d409104c1970ebd18accaa840ef0575d"
+    },
+    "util/epimgconv/iview/src/iplay.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/src/iplay.s",
+      "sha256": "4989888db2eacc0d899393b192690f436ffed36fc2aa273a0366d6a473596459"
+    },
+    "util/epimgconv/iview/src/iview.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/src/iview.s",
+      "sha256": "6e0f15c2e2b170afceb5693344a479bc2ff98ec5859b92d34e6da661090e9d11"
+    },
+    "util/epimgconv/iview/src/iviewinc.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/src/iviewinc.s",
+      "sha256": "89caa78e7dfc2a22543e7a953c924a36eeacb4c9e116b844cf3a4fc151921a7c"
+    },
+    "util/epimgconv/iview/src/main.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/src/main.s",
+      "sha256": "b7890fb720ae50d24a0d644f2084c7508af717f3152df90dec433d136fa55f41"
+    },
+    "util/epimgconv/iview/src/mouse.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/src/mouse.s",
+      "sha256": "8457e965f52615f2ba960a7806b24c4e0422ab1767e8bbf3d3258ce54fda653f"
+    },
+    "util/epimgconv/iview/src/sndplay.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/src/sndplay.s",
+      "sha256": "e48d627092aabc31b7c3f2b48d45c5413c92e062812bed435fbf4ccbfc83e94f"
+    },
+    "util/epimgconv/iview/src/uncomprs.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/iview/src/uncomprs.s",
+      "sha256": "2d2e83f2fbf1aa3b0264d091993903a656ae9b81e32d4a91f5836bd9b577c486"
+    },
+    "util/epimgconv/src/attr16.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/attr16.hpp",
+      "sha256": "5a631b784899a6e88992e0aba8984b90ad4bd52493257cdddcb7691266cab222"
+    },
+    "util/epimgconv/src/decompress_raw_fenas.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/decompress_raw_fenas.s",
+      "sha256": "c5c282dd5dcdde69dce732351251b1105ffd383aefd93fb26fe24b57783ac7ba"
+    },
+    "util/epimgconv/src/epimgconv_icon_data.hpp": {
+      "archive": "ep128emu-public-core.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/epimgconv_icon_data.hpp",
+      "sha256": "69cc187f313a720677771a6cd688018e5d83b7cce0ba5f055225efc1788b2a86"
+    },
+    "util/epimgconv/src/imageconv.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/imageconv.cpp",
+      "sha256": "3ddad899d37f445841b73d2b30b5305f45f1e32ec00fc2b332d958fd061a7121"
+    },
+    "util/epimgconv/src/imageconv.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/imageconv.hpp",
+      "sha256": "4d20529788209a5c3335e5ebb6caff8b8aae928e02b666664d3b605a2e612bb4"
+    },
+    "util/epimgconv/src/imgload.s": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/imgload.s",
+      "sha256": "3c9a8529748ef7dff8d987b24d545be440685198a5de41434514919e2b04fc5f"
+    },
+    "util/epimgconv/src/iview2png.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/iview2png.cpp",
+      "sha256": "16cd95963607bb29097478d5e65acdb97598ea69567b2cef06bf19e0bec63292"
+    },
+    "util/epimgconv/src/pixel16_1.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/pixel16_1.hpp",
+      "sha256": "e6ea50ee123047d2297931b1e5126078318cbf92ac29c9134699cb4240137a21"
+    },
+    "util/epimgconv/src/pixel16_2.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/pixel16_2.hpp",
+      "sha256": "2e6d541c4c7c55d1ccd31f8a21eea8688f0ce8858e195eb96e8664c6d669af34"
+    },
+    "util/epimgconv/src/pixel2.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/pixel2.hpp",
+      "sha256": "0514d88aa36448e0f6b4e6942705a5b7a8c2d0f8e6e2650a7fa8f39bd4719d7a"
+    },
+    "util/epimgconv/src/pixel256.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/pixel256.hpp",
+      "sha256": "4ddfa5b3201b4b4dc5df4019c0e75b4ee349bc7069c718afde1ac8d014761484"
+    },
+    "util/epimgconv/src/pixel4.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/pixel4.hpp",
+      "sha256": "49635e9cfdbcd45d7bb5e10f7a7048827cce41bbd2883dcbf96eb811cc9fa5e4"
+    },
+    "util/epimgconv/src/tvc_16.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/tvc_16.hpp",
+      "sha256": "1f6a43409948e0a7ecd924e7ecbae415f1514e35ee8ddd9075786a250ae1f88a"
+    },
+    "util/epimgconv/src/tvc_2.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/tvc_2.hpp",
+      "sha256": "8c8fbad4670d01c4d448a102c0cb5e9369a064582098acd85747d011f44e29d6"
+    },
+    "util/epimgconv/src/tvc_4.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/epimgconv/src/tvc_4.hpp",
+      "sha256": "56fd6d083407c3dd446a5b8c3ffd789a41e25a4bcd5a59a1e2635d2209dd1aa4"
+    },
+    "util/fltk-1.3.3-gif_colormap.patch": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/fltk-1.3.3-gif_colormap.patch",
+      "sha256": "a7e2e28f356892349ad59027520becf275ddefeed9350a59c3e10c7e33c6743e"
+    },
+    "util/fltk-1.3.4-gif_colormap.patch": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "util/fltk-1.3.4-gif_colormap.patch",
+      "sha256": "3ca8693362d18ed33a616dbf693c0d06c4be2ef7fdccd21195421c10f60621d0"
+    },
+    "z80/z80.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "z80/z80.cpp",
+      "sha256": "3f4e304db552ec9a1596d6df1c8bc5cc3399cb60f6e8f7b169bd82d3b0a22207"
+    },
+    "z80/z80funcs.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "z80/z80funcs.hpp",
+      "sha256": "e33c2e53a10d3bf42fffdea9077368fb21c9a9a6e425975b3e916bfcb53baae9"
+    },
+    "z80/z80funcs2.cpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "z80/z80funcs2.cpp",
+      "sha256": "fb7c30ef8ba5724ccd61ea1455375fbe49e3897038277bb86aed587c5d2d9344"
+    },
+    "z80/z80macros.hpp": {
+      "archive": "ep128emu.tar.gz",
+      "kind": "upstream",
+      "mode": 384,
+      "path": "z80/z80macros.hpp",
+      "sha256": "8e276f5a4e79ba89aa529a44b89f6abea7bc1dd188439e8a4fccfd54bb7d0228"
+    }
+  }
+}

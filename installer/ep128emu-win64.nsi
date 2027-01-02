@@ -1,8 +1,8 @@
-; Current ep128emu 2.2.6 canonical installer payload, source-maintained.
+; Current ep128emu 2.2.7 canonical installer payload, source-maintained.
 ; Requires explicit stage and output definitions (see ep128emu.nsi).
 Unicode True
 Target amd64-unicode
-Name "EP128emu 2.2.6 x64"
+Name "EP128emu 2.2.7 x64"
 OutFile "${EP128EMU_OUTFILE}"
 InstallDir "$PROGRAMFILES64\ep128emu-custom-x64"
 RequestExecutionLevel admin
@@ -83,6 +83,7 @@ Section "EP128emu, ROMs and tools" SecMain
   SetOutPath "$INSTDIR"
   File /oname=COPYING "${EP128EMU_STAGE}\COPYING"
   File /oname=EP_rele.wav "${EP128EMU_STAGE}\EP_rele.wav"
+  File /oname=shot.wav "${EP128EMU_STAGE}\shot.wav"
   File /oname=SDL.dll "${EP128EMU_STAGE}\SDL.dll"
   File /oname=SDL2.dll "${EP128EMU_STAGE}\SDL2.dll"
   SetOutPath "$INSTDIR\SpeccyDOS"
@@ -132,6 +133,8 @@ Section "EP128emu, ROMs and tools" SecMain
   File /oname=LICENSE.FLTK "${EP128EMU_STAGE}\licenses\LICENSE.FLTK"
   File /oname=LICENSE.Lua "${EP128EMU_STAGE}\licenses\LICENSE.Lua"
   File /oname=LICENSE.PortAudio "${EP128EMU_STAGE}\licenses\LICENSE.PortAudio"
+  File /oname=LICENSE.PortMidi "${EP128EMU_STAGE}\licenses\LICENSE.PortMidi"
+  File /oname=LICENSE.tvc256 "${EP128EMU_STAGE}\licenses\LICENSE.tvc256"
   File /oname=LICENSE.SDL "${EP128EMU_STAGE}\licenses\LICENSE.SDL"
   File /oname=LICENSE.dotconf "${EP128EMU_STAGE}\licenses\LICENSE.dotconf"
   File /oname=LICENSE.libsndfile "${EP128EMU_STAGE}\licenses\LICENSE.libsndfile"
@@ -249,7 +252,7 @@ Section "EP128emu, ROMs and tools" SecMain
   CreateShortcut "$SMPROGRAMS\EP128emu x64\Image converter.lnk" "$INSTDIR\epimgconv_gui.exe"
   CreateShortcut "$SMPROGRAMS\EP128emu x64\Configuration utility.lnk" "$INSTDIR\makecfg.exe"
   CreateShortcut "$SMPROGRAMS\EP128emu x64\Uninstall.lnk" "$INSTDIR\uninstall.exe"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x64" "DisplayName" "EP128emu 2.2.6 x64"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x64" "DisplayName" "EP128emu 2.2.7 x64"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x64" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ep128emu-custom-x64" "InstallLocation" "$INSTDIR"
 SectionEnd
@@ -292,6 +295,7 @@ Section "Uninstall"
   Delete "$INSTDIR\BetaDisk\TRDOS-6.04.rom"
   Delete "$INSTDIR\COPYING"
   Delete "$INSTDIR\EP_rele.wav"
+  Delete "$INSTDIR\shot.wav"
   Delete "$INSTDIR\NEWS"
   Delete "$INSTDIR\README"
   Delete "$INSTDIR\README.txt"
@@ -332,6 +336,8 @@ Section "Uninstall"
   Delete "$INSTDIR\licenses\LICENSE.FLTK"
   Delete "$INSTDIR\licenses\LICENSE.Lua"
   Delete "$INSTDIR\licenses\LICENSE.PortAudio"
+  Delete "$INSTDIR\licenses\LICENSE.PortMidi"
+  Delete "$INSTDIR\licenses\LICENSE.tvc256"
   Delete "$INSTDIR\licenses\LICENSE.SDL"
   Delete "$INSTDIR\licenses\LICENSE.dotconf"
   Delete "$INSTDIR\licenses\LICENSE.libsndfile"

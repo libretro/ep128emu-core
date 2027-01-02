@@ -117,6 +117,7 @@ namespace TVC64 {
     // Host-only transient state used by rewind. This deliberately does not
     // change the portable snapshot file format.
     void getRewindState(std::vector<unsigned char>& state) const;
+    static bool validateRewindState(const std::vector<unsigned char>& state);
     bool restoreRewindState(const std::vector<unsigned char>& state);
     void reset();
   };

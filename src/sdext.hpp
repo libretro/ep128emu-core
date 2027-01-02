@@ -30,11 +30,13 @@
 
 #include "ep128emu.hpp"
 #include <vector>
+#include "sd_rtc.hpp"
 
 namespace Ep128 {
 
   class SDExt {
    protected:
+    SDCardRTC rtc;
     bool      sdext_enabled;    // only used in temporaryDisable()
     // bit 7 = write protected
     // bit 6 = card not inserted
@@ -85,6 +87,14 @@ namespace Ep128 {
     SDExt();
     virtual ~SDExt();
     void setEnabled(bool isEnabled);
+    void setRTCEnabled(bool enabled, bool battery = true) {rtc.setEnabled(enabled, battery);}
+    bool getRTCEnabled() const {return rtc.enabled();}
+    bool haveImage() const {return sdf != (std::FILE *) 0;}
+    bool getRTCActive() const {return rtc.enabled() && isSDExtSegment(0x07U);}
+    void syncRTC(bool deterministic) {if (getRTCActive()) rtc.sync(deterministic);}
+    EP128EMU_INLINE void tickRTC(unsigned frequency) {rtc.tick(frequency);}
+    void discardRTC() {rtc.discard();}
+    void flushRTCWhenDue() {rtc.flushWhenDue();}
     // for demo recording/playback, calling with isDisabled == false
     // restores the state previously set with setEnabled()
     void temporaryDisable(bool isDisabled);

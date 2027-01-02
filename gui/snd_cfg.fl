@@ -119,6 +119,16 @@ class Ep128EmuGUI_SoundConfigWindow {open
           tooltip {Default format used by File -> Record audio and by the file chooser button above. Manually typed .wav/.flac/.mp3 extensions are also honored by the recorder backend.} xywh {20 190 180 25} down_box BORDER_BOX align 8
           code0 {o->add("WAV PCM16|FLAC Lossless|MP3 VBR High");}
         } {}
+        Fl_Light_Button midiSystemMessagesValuator {
+          label {MIDI system messages}
+          callback {{
+\#ifdef ENABLE_MIDI_PORT
+  gui.config.sound.midiSystemMessages = (o->value() != 0);
+  gui.config.midiSettingsChanged = true;
+\#endif
+}}
+          tooltip {Allow all MIDI system input, including System Exclusive, Common and Real-Time messages. Off preserves the original filter.} xywh {207 190 170 25} color 50 selection_color 3 labelsize 12
+        }
         Fl_Value_Slider soundLatencyValuator {
           label Latency
           callback {{
@@ -276,6 +286,10 @@ class Ep128EmuGUI_SoundConfigWindow {open
   gui.config.sound.enabled = true;
   gui.config.sound.highQuality = true;
   gui.config.sound.device = 0;
+\#ifdef ENABLE_MIDI_PORT
+  gui.config.sound.midiSystemMessages = false;
+  gui.config.midiSettingsChanged = true;
+\#endif
   gui.config.sound.sampleRate = 48000.0;
   gui.config.sound.latency = 0.07;
   gui.config.sound.hwPeriods = 16;
@@ -378,6 +392,7 @@ class Ep128EmuGUI_SoundConfigWindow {open
 \#else
     if (midiDeviceValuator->visible()) {
       midiDeviceValuator->hide();
+      midiSystemMessagesValuator->hide();
       soundDeviceValuator->labelsize(14);
       soundDeviceValuator->label("Audio device");
       soundDeviceValuator->resize(soundDeviceValuator->x(),
@@ -422,6 +437,7 @@ class Ep128EmuGUI_SoundConfigWindow {open
       midiDeviceValuator->value(n);
     else
       midiDeviceValuator->value(-1);
+    midiSystemMessagesValuator->value(gui.config.sound.midiSystemMessages ? 1 : 0);
 \#endif
   }
   enableSoundValuator->value(gui.config.sound.enabled ? 1 : 0);

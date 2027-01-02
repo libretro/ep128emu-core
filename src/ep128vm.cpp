@@ -27,8 +27,9 @@
 #include "display.hpp"
 #include "vm.hpp"
 #include "ep128vm.hpp"
+#include "rtc_battery.hpp"
 #include "cbm_quickload.hpp"
-#include "c09_disk_media.hpp"
+#include "disk_media.hpp"
 #include "debuglib.hpp"
 #include "videorec.hpp"
 #include "ide.hpp"
@@ -851,10 +852,6 @@ namespace Ep128 {
     wd177x.setTimingClockFrequency(uint32_t(nickFrequency));
     floppyStepSound.setClock(uint32_t(daveFrequency));
     tapeQuietRelaySound.setClock(uint32_t(daveFrequency));
-    cpuCyclesPerNickCycle =
-        (int64_t(cpuFrequency) << 32) / int64_t(nickFrequency);
-    nickCyclesPerCPUCycleD2 =
-        uint32_t((uint64_t(1) << 63) / uint64_t(cpuCyclesPerNickCycle));
     daveCyclesPerNickCycle =
         (int64_t(daveFrequency) << 32) / int64_t(nickFrequency);
     if (haveTape()) {
@@ -881,21 +878,157 @@ namespace Ep128 {
         (videoMemoryLatency_IO > 100000 ?
          (videoMemoryLatency_IO < 2000000 ? videoMemoryLatency_IO : 2000000)
          : 100000);
+    updateCPUTimingParameters();
+    if (videoCapture)
+      videoCapture->setClockFrequency(nickFrequency);
+  }
+
+  void Ep128VM::updateCPUTimingParameters()
+  {
+    cpuCyclesPerNickCycle =
+        (int64_t(cpuFrequency) << 32) / int64_t(nickFrequency);
+    nickCyclesPerCPUCycleD2 =
+        (uint64_t(1) << 63) / uint64_t(cpuCyclesPerNickCycle);
+    setMemoryWaitTiming();
     videoMemoryWaitMult = uint32_t((cpuCyclesPerNickCycle + 0x00020000L) >> 18);
     videoMemoryWaitCycles =
-        uint32_t((int64_t(2) * int32_t(nickCyclesPerCPUCycleD2) + 8192L) >> 14)
+        uint32_t((int64_t(2) * int64_t(nickCyclesPerCPUCycleD2) + 8192L) >> 14)
         + uint32_t((int64_t(videoMemoryLatency) * int32_t(nickFrequency << 7)
                     + 244140625L) / 488281250L);        // = 10^12 / 2048
     videoMemoryWaitCycles_M1 =
-        uint32_t((int64_t(5) * int32_t(nickCyclesPerCPUCycleD2) + 8192L) >> 14)
+        uint32_t((int64_t(5) * int64_t(nickCyclesPerCPUCycleD2) + 8192L) >> 14)
         + uint32_t((int64_t(videoMemoryLatency_M1) * int32_t(nickFrequency << 7)
                     + 244140625L) / 488281250L);
     videoMemoryWaitCycles_IO =
-        uint32_t((int64_t(2) * int32_t(nickCyclesPerCPUCycleD2) + 8192L) >> 14)
+        uint32_t((int64_t(2) * int64_t(nickCyclesPerCPUCycleD2) + 8192L) >> 14)
         + uint32_t((int64_t(videoMemoryLatency_IO) * int32_t(nickFrequency << 7)
                     + 244140625L) / 488281250L);
-    if (videoCapture)
-      videoCapture->setClockFrequency(nickFrequency);
+  }
+
+  void Ep128VM::changeCPUClock(size_t frequency)
+  {
+    if (frequency == cpuFrequency) return;
+    // The accumulator is expressed in CPU cycles, not absolute time.
+    // Preserve its phase in NICK time without resetting any other device.
+    const int64_t old = int64_t(cpuFrequency);
+    const int64_t next = int64_t(frequency);
+    cpuCyclesRemaining = (cpuCyclesRemaining / old) * next +
+                         ((cpuCyclesRemaining % old) * next) / old;
+    cpuFrequency = frequency;
+    waitCycleCnt = (frequency > 5000000 ? 2 : 1);
+    updateCPUTimingParameters();
+  }
+
+  static size_t issue7Frequency(size_t frequency)
+  {
+    return std::max<size_t>(5, std::min<size_t>(254,
+                             (frequency + 50000) / 100000)) * 100000;
+  }
+
+  uint8_t Ep128VM::getIssue7ClockValue() const
+  {
+    return issue7ClockEnabled ? uint8_t(cpuFrequency / 100000) : 0;
+  }
+
+  uint8_t Ep128VM::issue7ClockRead(void *user, uint16_t)
+  {
+    return static_cast<Ep128VM*>(user)->getIssue7ClockValue();
+  }
+
+  void Ep128VM::issue7ClockWrite(void *user, uint16_t, uint8_t value)
+  {
+    Ep128VM& vm = *static_cast<Ep128VM*>(user);
+    if (!vm.issue7ClockEnabled || value < 5) return;
+    if (value != 255) {
+      vm.changeCPUClock(size_t(value) * 100000);
+      return;
+    }
+    // FFh is ignored on real Issue 7 hardware. The host extension requires
+    // separate user opt-in and must never affect deterministic replay.
+    if (vm.basicHostCommandsEnabled && !vm.singleStepMode &&
+        !vm.isRecordingDemo && !vm.isPlayingDemo && !vm.demoRecordPendingFile &&
+        !vm.seriesRecording && !vm.seriesPlayback &&
+        !vm.rewindRestoreMode && !vm.rewindRenderMode &&
+        !vm.snapshotLoadFlag && vm.cbmQuickLoadState != 1U) {
+      if (vm.basicHostFastSpeed || vm.issue7HostFastSpeed)
+        vm.cancelBasicHostSpeed();
+      else
+        vm.issue7HostFastSpeed = true;
+    }
+  }
+
+  void Ep128VM::configureIssue7ClockPort(bool enabled)
+  {
+    issue7ClockEnabled = enabled;
+    issue7HostFastSpeed = false;
+    ioPorts.setReadCallback(0x91, 0x91,
+                            enabled ? &issue7ClockRead : nullptr, this, 0x91);
+    ioPorts.setDebugReadCallback(0x91, 0x91,
+                            enabled ? &issue7ClockRead : nullptr, this, 0x91);
+    ioPorts.setWriteCallback(0x91, 0x91,
+                            enabled ? &issue7ClockWrite : nullptr, this, 0x91);
+  }
+
+  void Ep128VM::setIssue7ClockEnabled(bool enabled)
+  {
+    if (enabled == issue7ClockEnabled) return;
+    if (isRecordingDemo || isPlayingDemo || demoRecordPendingFile ||
+        seriesRecording || seriesPlayback || demoPartMode || demoPartEnded)
+      throw Ep128Emu::Exception("Finish recording or playing the demo before changing the Issue 7 clock port");
+    configureIssue7ClockPort(enabled);
+    changeCPUClock(enabled ? issue7Frequency(configuredCPUFrequency)
+                            : configuredCPUFrequency);
+    ++rewindHostIOEpoch;
+  }
+
+  bool Ep128VM::applyIssue7ClockProfile(bool enabled)
+  {
+    // Command-line snapshots/demos are loaded before the GUI profile.
+    // Do not change their machine state or interrupt their playback.
+    if (!snapshotLoadFlag && !isPlayingDemo && !seriesPlayback)
+      setIssue7ClockEnabled(enabled);
+    return issue7ClockEnabled;
+  }
+
+  uint8_t Ep128VM::turboExdosRead(void *user, uint16_t)
+  {
+    return static_cast<Ep128VM*>(user)->wd177x.getTurboClockSelector();
+  }
+
+  void Ep128VM::turboExdosWrite(void *user, uint16_t, uint8_t value)
+  {
+    static_cast<Ep128VM*>(user)->wd177x.setTurboClockSelector(value);
+  }
+
+  void Ep128VM::configureTurboExdosPort(bool enabled)
+  {
+    if (!wd177x.setTurboTimingEnabled(enabled))
+      throw Ep128Emu::Exception("Finish the floppy command before changing Turbo EXDOS timing");
+    ioPorts.setReadCallback(0x90, 0x90,
+                            enabled ? &turboExdosRead : nullptr, this, 0x90);
+    ioPorts.setDebugReadCallback(0x90, 0x90,
+                            enabled ? &turboExdosRead : nullptr, this, 0x90);
+    ioPorts.setWriteCallback(0x90, 0x90,
+                            enabled ? &turboExdosWrite : nullptr, this, 0x90);
+    syncFdcTimingCallback();
+  }
+
+  void Ep128VM::setTurboExdosEnabled(bool enabled)
+  {
+    if (enabled == getTurboExdosEnabled()) return;
+    if (isRecordingDemo || isPlayingDemo || demoRecordPendingFile ||
+        seriesRecording || seriesPlayback || demoPartMode || demoPartEnded)
+      throw Ep128Emu::Exception("Finish recording or playing the demo before changing Turbo EXDOS timing");
+    configureTurboExdosPort(enabled);
+    floppyStepSound.clear();
+    ++rewindHostIOEpoch;
+  }
+
+  bool Ep128VM::applyTurboExdosProfile(bool enabled)
+  {
+    if (!snapshotLoadFlag && !isPlayingDemo && !seriesPlayback)
+      setTurboExdosEnabled(enabled);
+    return getTurboExdosEnabled();
   }
 
   void Ep128VM::setMemoryWaitTiming()
@@ -1152,9 +1285,9 @@ namespace Ep128 {
     using namespace Ep128EmuCbmQuickLoad;
     if(unit<8 || unit>11 || !getCbmMFTDriveEnabled(unit))
       throw Ep128Emu::Exception("Enable the selected CBM drive first");
-    if(cbmQuickLoadState==Running || isPlayingDemo || isRecordingDemo ||
-       demoRecordPendingFile || rewindRestoreMode || rewindRenderMode ||
-       !memory.isSegmentROM(0))
+    if(defaultDeviceCommandKind || cbmQuickLoadState==Running ||
+       isPlayingDemo || isRecordingDemo || demoRecordPendingFile ||
+       rewindRestoreMode || rewindRenderMode || !memory.isSegmentROM(0))
       throw Ep128Emu::Exception("CBM-MFT: guest busy");
     CbmReadPhysical read(*this); CbmIsRAM ram(memory);
     const uint32_t p=knownKernel(read) ? unitOwner(read,ram) : 0U;
@@ -1205,12 +1338,165 @@ namespace Ep128 {
     }
   }
 
+  // Native EPFileIO extension commands. Values below are guest keyboard codes;
+  // the high bit selects left Shift, so Shift+0 enters the underscore.
+  uint8_t Ep128VM::defaultDeviceCommandKey() const
+  {
+    static const uint8_t fileKeys[] = {
+      0x35,0x0B,0x15,0x0C,0xAC,0x0B,0x15,0x04,0xAC,
+      0x0C,0x48,0x34,0x15,0x3E
+    };
+    static const uint8_t diskKeys[] = {
+      0x35,0x0B,0x15,0x0C,0xAC,0x0B,0x15,0x04,0xAC,
+      0x0B,0x48,0x0D,0x32,0x3E
+    };
+    return (defaultDeviceCommandKind == 2U ? fileKeys : diskKeys)
+        [defaultDeviceCommandIndex];
+  }
+
+  void Ep128VM::setDefaultDeviceCommandKey(bool down)
+  {
+    const uint8_t key = defaultDeviceCommandKey();
+    if (down && (key & 0x80U))
+      dave.setKeyboardState(0x07,1);
+    dave.setKeyboardState(key & 0x7FU,int(down));
+    if (!down && (key & 0x80U))
+      dave.setKeyboardState(0x07,0);
+    defaultDeviceCommandDown = down;
+  }
+
+  bool Ep128VM::defaultDeviceCommandEditorReady() const
+  {
+    // Additional read-only guard for recognized kernels. The explicit empty
+    // BASIC prompt remains a user contract; this does not detect line content.
+    if (!defaultDeviceCommandCheckEditor)
+      return true;
+    const CbmReadPhysical read(*this);
+    const uint16_t sp = getZ80Registers().SP.W;
+    const uint8_t depth = read(0x3FFF79U);
+    return memory.isSegmentRAM(0xFFU) &&
+           Ep128EmuCbmQuickLoad::word(read,0x3FFFF8U) == 0x0104U &&
+           memory.getPage(2) == 0xFFU &&
+           sp >= 0xB000U && sp <= 0xB1FDU &&
+           depth >= 0x81U && depth <= 0x83U &&
+           Ep128EmuCbmQuickLoad::word(read,0x3FF1FDU) == 0xC948U;
+  }
+
+  void Ep128VM::requestDefaultDeviceCommand(bool isFILE)
+  {
+    if (!fileIOEnabled)
+      throw Ep128Emu::Exception("Enable Enterprise FILE I/O first");
+    if (defaultDeviceCommandKind || cbmNativeSelectUnit ||
+        cbmQuickLoadState == Ep128EmuCbmQuickLoad::Running ||
+        isPlayingDemo || isRecordingDemo || getIsDemoRecordingPending() ||
+        rewindRestoreMode || rewindRenderMode || z80.hasOpenFiles() ||
+        spectrumEmulatorEnabled)
+      throw Ep128Emu::Exception("Native default-device command: guest busy");
+    // There is no host-side write to EXOS RAM, and no dependence on the
+    // EPFileIO ROM's slot. A known kernel permits an additional BASIC-context
+    // check; other firmware executes the same ordinary keyboard command.
+    const CbmReadPhysical read(*this);
+    const bool checkEditor = memory.isSegmentROM(0) &&
+                             Ep128EmuCbmQuickLoad::knownKernel(read);
+    if (checkEditor &&
+        (!memory.isSegmentRAM(0xFFU) ||
+         Ep128EmuCbmQuickLoad::word(read,0x3FFFF8U) != 0x0104U))
+      throw Ep128Emu::Exception("Return to an empty BASIC prompt first");
+    defaultDeviceCommandKind = uint8_t(isFILE ? 2 : 1);
+    defaultDeviceCommandIndex = 0U;
+    defaultDeviceCommandDown = false;
+    defaultDeviceCommandStarted = false;
+    defaultDeviceCommandCheckEditor = checkEditor;
+    defaultDeviceCommandElapsed = 0U;
+    defaultDeviceCommandWait = 0U;
+    ++rewindHostIOEpoch;
+  }
+
+  void Ep128VM::cancelDefaultDeviceCommand()
+  {
+    if (!defaultDeviceCommandKind)
+      return;
+    if (defaultDeviceCommandDown)
+      setDefaultDeviceCommandKey(false);
+    defaultDeviceCommandKind = 0U;
+    defaultDeviceCommandIndex = 0U;
+    defaultDeviceCommandStarted = false;
+    defaultDeviceCommandCheckEditor = false;
+    defaultDeviceCommandElapsed = 0U;
+    defaultDeviceCommandWait = 0U;
+  }
+
+  void Ep128VM::advanceDefaultDeviceCommand(size_t microseconds)
+  {
+    if (!fileIOEnabled || isPlayingDemo || isRecordingDemo ||
+        getIsDemoRecordingPending() || rewindRestoreMode || rewindRenderMode ||
+        z80.hasOpenFiles() || spectrumEmulatorEnabled) {
+      cancelDefaultDeviceCommand();
+      return;
+    }
+    const uint64_t delta = std::min<uint64_t>(uint64_t(microseconds),80000U);
+    if (!defaultDeviceCommandStarted) {
+      // A configurable shortcut can be requested while Shift is held.
+      // Permit normal releases, then require a quiet interval before typing.
+      if (!dave.isKeyboardIdle()) {
+        if (defaultDeviceCommandElapsed)
+          defaultDeviceCommandWait = 0U;
+        defaultDeviceCommandElapsed = 0U;
+        defaultDeviceCommandWait += delta;
+        // Guest time runs much faster at No Limit. Allow the user to
+        // release the physical chord normally even at very high speed.
+        if (defaultDeviceCommandWait >= 60000000U)
+          cancelDefaultDeviceCommand();
+        return;
+      }
+      if (!defaultDeviceCommandElapsed)
+        defaultDeviceCommandWait = 0U;
+      defaultDeviceCommandWait += delta;
+      if (defaultDeviceCommandWait >= 2000000U) {
+        cancelDefaultDeviceCommand();
+        return;
+      }
+      defaultDeviceCommandElapsed =
+          std::min<uint64_t>(80000U,defaultDeviceCommandElapsed + delta);
+      if (defaultDeviceCommandElapsed < 80000U ||
+          !defaultDeviceCommandEditorReady())
+        return;
+      defaultDeviceCommandStarted = true;
+      defaultDeviceCommandElapsed = 0U;
+      setDefaultDeviceCommandKey(true);
+      return;
+    }
+    defaultDeviceCommandElapsed += delta;
+    // Leave the native command time to dispatch after Enter. This is only
+    // completion of the keyboard sequence, not a claim that EXOS succeeded.
+    if (defaultDeviceCommandIndex >= 14U) {
+      if (defaultDeviceCommandElapsed >= 160000U)
+        cancelDefaultDeviceCommand();
+      return;
+    }
+    if (defaultDeviceCommandElapsed < 80000U)
+      return;
+    defaultDeviceCommandElapsed = 0U;
+    if (defaultDeviceCommandDown) {
+      setDefaultDeviceCommandKey(false);
+      ++defaultDeviceCommandIndex;
+    }
+    else {
+      if (!dave.isKeyboardIdle()) {
+        cancelDefaultDeviceCommand();
+        return;
+      }
+      setDefaultDeviceCommandKey(true);
+    }
+  }
+
   void Ep128VM::startCbmNativeSelect(unsigned unit)
   {
     if(unit<8 || unit>11 || !getCbmMFTDriveEnabled(unit) ||
        !getCbmNativeSelectAvailable())
       throw Ep128Emu::Exception("Compatible CBMKEEP ROM and enabled drive required");
-    if(cbmNativeSelectUnit || cbmQuickLoadState==Ep128EmuCbmQuickLoad::Running ||
+    if(defaultDeviceCommandKind || cbmNativeSelectUnit ||
+       cbmQuickLoadState==Ep128EmuCbmQuickLoad::Running ||
        isPlayingDemo || isRecordingDemo || demoRecordPendingFile ||
        rewindRestoreMode || rewindRenderMode || z80.hasOpenFiles() ||
        !dave.isKeyboardIdle())
@@ -1223,6 +1509,7 @@ namespace Ep128 {
 
   void Ep128VM::cancelHostKeyboardSequence()
   {
+    cancelDefaultDeviceCommand();
     if(!cbmNativeSelectUnit) return;
     if(cbmNativeSelectDown)
       dave.setKeyboardState(cbmNativeSelectKey(),0);
@@ -1265,8 +1552,9 @@ namespace Ep128 {
     if(refusal) refusal->clear();
     if(unit<8 || unit>11 || !getCbmMFTDriveEnabled(unit))
       throw Ep128Emu::Exception("Enable the selected CBM drive first");
-    if(cbmQuickLoadState==Running || isPlayingDemo || isRecordingDemo ||
-       demoRecordPendingFile || rewindRestoreMode || rewindRenderMode ||
+    if(defaultDeviceCommandKind || cbmQuickLoadState==Running ||
+       isPlayingDemo || isRecordingDemo || demoRecordPendingFile ||
+       rewindRestoreMode || rewindRenderMode ||
        !memory.isSegmentROM(0) || z80.hasOpenFiles())
       throw Ep128Emu::Exception("CBM-MFT: guest busy");
     CbmReadPhysical read(*this); CbmIsRAM ram(memory);
@@ -1328,6 +1616,89 @@ namespace Ep128 {
     ++rewindHostIOEpoch;
     return true;
   }
+  void Ep128VM::setBasicHostCommandsEnabled(bool enabled)
+  {
+    basicHostCommandsEnabled = enabled;
+    cancelBasicHostSpeed();
+    basicHostROMRevision = uint64_t(-1);
+    memory.setBasicCommandObserver(enabled ? &Ep128VM::basicHostOpcode : nullptr,
+                                   enabled ? this : nullptr);
+  }
+
+  void Ep128VM::basicHostOpcode(void *user, uint16_t addr)
+  {
+    static_cast<Ep128VM *>(user)->observeBasicHostOpcode(addr);
+  }
+
+  void Ep128VM::observeBasicHostOpcode(uint16_t addr)
+  {
+    if (addr == 0xC2ECU && !basicHostFastSpeed) return;
+    if (!basicHostCommandsEnabled || singleStepMode || isRecordingDemo ||
+        isPlayingDemo || demoRecordPendingFile || seriesRecording ||
+        seriesPlayback || rewindRestoreMode || rewindRenderMode ||
+        snapshotLoadFlag || cbmQuickLoadState == 1U)
+      return;
+    const auto& r = z80.getReg();
+    // Operand fetches share the opcode hook; only real instruction starts
+    // count. Validate the ROM's physical identity, not its segment number.
+    if (uint16_t(r.PC.W.l) != addr) return;
+    const uint8_t seg = memory.getPage(uint8_t(addr >> 14));
+    if (!memory.isSegmentROM(seg)) return;
+    const uint64_t revision = memory.getROMRevision();
+    if (revision != basicHostROMRevision || seg != basicHostROMSegment) {
+      basicHostROMRevision = revision;
+      basicHostROMSegment = seg;
+      basicHostROMProfile = 0;
+      const uint32_t base = uint32_t(seg) << 14;
+      std::vector<uint8_t> bytes(16384);
+      for (size_t i = 0; i < bytes.size(); ++i)
+        bytes[i] = memory.readRaw(base + uint32_t(i));
+      const std::string hash = Ep128EmuC15SHA256::hex(bytes);
+      if (hash == "142084e0ce310cf3cd1b02edf41072c8bfeb2de2846c099f64956b3f26e2b141")
+        basicHostROMProfile = 20;
+      else if (hash == "c46ffd233b473092c99af3ca8aa321c3bf0605208157738ae46af661eeda7ccf")
+        basicHostROMProfile = 21;
+    }
+    if (!basicHostROMProfile) return;
+    const bool newer = basicHostROMProfile == 21;
+    // Both ROMs re-enter their top-level command loop here, resetting
+    // the interpreter stack after END, STOP or a fatal error.
+    if (addr == 0xC2ECU) {
+      basicHostFastSpeed = false;
+      return;
+    }
+    if (addr != (newer ? 0xEFEFU : 0xEFE2U) ||
+        r.HL.W != (newer ? 0xCA9CU : 0xCAC5U) ||
+        (r.BC.B.l != 0x3DU && r.BC.B.l != 0x51U))
+      return;
+    const auto word = [this](uint16_t a) {
+      return uint16_t(unsigned(memory.readNoDebug(a)) |
+                      (unsigned(memory.readNoDebug(uint16_t(a + 1U))) << 8));
+    };
+    // Only the stored-program execution caller, never the input/tokenizer.
+    if (word(r.SP.W) != (newer ? 0xCDC8U : 0xCD99U)) return;
+    const uint16_t ptr = word(0x0214U);
+    char text[65];
+    unsigned n = 0;
+    bool terminated = false;
+    for (unsigned i = 0; i < 64U; ++i) {
+      const uint16_t a = uint16_t(ptr + i);
+      if (!memory.isSegmentRAM(memory.getPage(uint8_t(a >> 14)))) return;
+      uint8_t c = memory.readNoDebug(a);
+      if (c == 0) { terminated = true; break; }
+      if (!n && c == ' ') continue;
+      if (c >= 'a' && c <= 'z') c = uint8_t(c - ('a' - 'A'));
+      text[n++] = char(c);
+    }
+    if (!terminated) return;
+    while (n && text[n - 1] == ' ') --n;
+    text[n] = '\0';
+    if (std::strcmp(text, "EP128EMU MAXSPEED-ON") == 0)
+      basicHostFastSpeed = true;
+    else if (std::strcmp(text, "EP128EMU MAXSPEED-OFF") == 0)
+      cancelBasicHostSpeed();
+  }
+
   void Ep128VM::cbmQuickLoadOpcode(void *user, uint16_t addr)
   {
     static_cast<Ep128VM *>(user)->observeCbmQuickLoadOpcode(addr);
@@ -1394,7 +1765,8 @@ namespace Ep128 {
     using namespace Ep128EmuCbmQuickLoad;
     if (!cbmIEC)
       throw Ep128Emu::Exception("Enable CBM-MFT first");
-    if (cbmNativeSelectUnit || cbmQuickLoadState == Running || z80.hasOpenFiles() ||
+    if (defaultDeviceCommandKind || cbmNativeSelectUnit ||
+        cbmQuickLoadState == Running || z80.hasOpenFiles() ||
         isPlayingDemo || isRecordingDemo || demoRecordPendingFile ||
         rewindRestoreMode || rewindRenderMode)
       throw Ep128Emu::Exception("CBM-MFT quick load: guest or FILE channels busy");
@@ -1744,7 +2116,7 @@ namespace Ep128 {
   void Ep128VM::syncFdcTimingCallback()
   {
     const bool pending=wd177x.needsTimingClock();
-    if(wd177x.getFloppyDrive().isPhysicalDevice()||!wd177x.getStepTimingModel())
+    if(wd177x.getFloppyDrive().isPhysicalDevice()||(!wd177x.getStepTimingModel()&&!getTurboExdosEnabled()))
       floppyStepSound.clear();
     else if(!wd177x.isTimedDriveBusy())floppyStepSound.setMotorActive(false);
     if (pending==fdcTimingCallbackRegistered) return;
@@ -1799,7 +2171,15 @@ namespace Ep128 {
         vm.wd177x.setFloppyDrive(&(vm.floppyDrives[3]));
       if (value & 0x40)
         vm.wd177x.getFloppyDrive().setDiskChangeFlag(false);
-      vm.wd177x.getFloppyDrive().setSide((value & 0x10) >> 4);
+      const uint8_t side=uint8_t((value & 0x10) >> 4);
+      if(vm.getTurboExdosEnabled() &&
+         !vm.wd177x.getFloppyDrive().isPhysicalDevice() &&
+         vm.wd177x.getFloppyDrive().getCurrentSide()!=side) {
+        Ep128Emu::FloppyDrive* selected=&vm.wd177x.getFloppyDrive();
+        vm.wd177x.setFloppyDrive(nullptr);
+        vm.wd177x.setFloppyDrive(selected);
+      }
+      vm.wd177x.getFloppyDrive().setSide(side);
       vm.syncFdcTimingCallback();
     }
     else {
@@ -1957,6 +2337,7 @@ namespace Ep128 {
           vm.midiBufferReadPos = 0;
           vm.midiBufferWritePos = 0;
           vm.midiSavedStatus = 0x00;
+          vm.midiInputDecoder.reset();
         }
       }
       else if (!(vm.midiDevFlags & 0x02) &&
@@ -2128,6 +2509,8 @@ namespace Ep128 {
       break;
     case 0x01:
       vm.cmosMemory[vm.cmosMemoryRegisterSelect & 0x3F] = value;
+      if (!(vm.isRecordingDemo || vm.isPlayingDemo || vm.rewindRestoreMode || vm.rewindRenderMode))
+        vm.writeCMOSBattery(vm.cmosMemoryRegisterSelect & 0x3F, value);
       break;
     }
   }
@@ -2587,13 +2970,73 @@ namespace Ep128 {
     }
   }
 
-  void Ep128VM::resetCMOSMemory()
+  // The host battery is distinct from historical guest CMOS state.
+  static bool cmosBatteryRegister(unsigned n)
+  {
+    return n >= 0x0E || n == 1 || n == 3 || n == 5 || n == 0x0B;
+  }
+
+  void Ep128VM::loadCMOSBattery()
+  {
+    if (cmosBatteryPending) return;
+    try {
+      uint8_t b[72];
+      if (Ep128Emu::RTCBattery::read(Ep128Emu::RTCBattery::path("cmos-rtc.dat"), "CMO1", b, sizeof(b))) {
+        for (unsigned i=0;i<64;i++)
+          if (cmosBatteryRegister(i)) cmosBattery[i]=b[4+i];
+      }
+    } catch (...) {}  // Missing/corrupt/unavailable optional battery is nonfatal.
+  }
+
+  void Ep128VM::writeCMOSBattery(uint8_t addr,uint8_t value)
+  {
+    if (!cmosBatteryRegister(addr)) return;
+    cmosBattery[addr]=value;
+    cmosBatteryDirty[addr]=true;
+    if (!cmosBatteryPending) cmosBatteryFlushTimer.reset();
+    cmosBatteryPending=true;
+  }
+
+  void Ep128VM::saveCMOSBattery()
+  {
+    if (!cmosBatteryPending) return;
+    cmosBatteryFlushTimer.reset();
+    try {
+      const std::string p=Ep128Emu::RTCBattery::path("cmos-rtc.dat");
+      Ep128Emu::RTCBattery::Lock lock(p);
+      if (!lock) return;
+      uint8_t b[72];
+      if (!Ep128Emu::RTCBattery::read(p,"CMO1",b,sizeof(b))) {
+        std::memcpy(b,"CMO1",4);
+        std::memset(b+4,0,64);
+        for(unsigned i=0;i<64;i++)
+          if(cmosBatteryRegister(i)) b[4+i]=cmosBattery[i];
+      }
+      for(unsigned i=0;i<64;i++)
+        if(cmosBatteryDirty[i]) b[4+i]=cmosBattery[i];
+      if(!Ep128Emu::RTCBattery::replace(p,b,sizeof(b))) return;
+      for(unsigned i=0;i<64;i++)
+        if(cmosBatteryRegister(i)) cmosBattery[i]=b[4+i];
+      std::memset(cmosBatteryDirty,0,sizeof(cmosBatteryDirty));
+      cmosBatteryPending=false;
+    } catch (...) {}
+  }
+
+  void Ep128VM::resetCMOSMemory(bool restoreBattery)
   {
     cmosMemoryRegisterSelect = 0xFF;
-    for (int i = 0; i < 63; i++)
-      cmosMemory[i] = 0x00;
+    std::memset(cmosMemory,0,sizeof(cmosMemory));
     cmosMemory[63] = 0xFF;
     prvRTCTime = -1L;
+    if(restoreBattery) {
+      // Reset is a real hardware operation, not a way to clear battery RAM.
+      // Keep pending live bytes even if storage is temporarily unavailable.
+      if (!(isRecordingDemo || isPlayingDemo || rewindRestoreMode || rewindRenderMode))
+        saveCMOSBattery();
+      loadCMOSBattery();
+      for(unsigned i=0;i<64;i++)
+        if(cmosBatteryRegister(i)) cmosMemory[i]=cmosBattery[i];
+    }
   }
 
   void Ep128VM::resetFloppyDrives(bool isColdReset)
@@ -2735,6 +3178,7 @@ namespace Ep128 {
       breakPointPriorityThreshold(0),
       cmosMemoryRegisterSelect(0xFF),
       spectrumEmulatorEnabled(false),
+      cmosBatteryPending(false),
       prvRTCTime(-1L),
       firstCallback((Ep128VMCallback *) 0),
       videoCapture((Ep128Emu::VideoCapture *) 0),
@@ -2777,9 +3221,13 @@ namespace Ep128 {
       , midiBufferReadPos(0),
       midiBufferWritePos(0),
       midiDevFlags(0xFF),
-      midiSavedStatus(0x00)
+      midiSavedStatus(0x00),
+      midiAllowSystemMessages(false)
 #endif
   {
+#ifdef ENABLE_SDEXT
+    sdRTCClockRegistered = false;
+#endif
 #ifdef ENABLE_SDEXT
     memory.setSDExtPtr(&sdext);
 #endif
@@ -2869,12 +3317,17 @@ namespace Ep128 {
     ioPorts.setDebugReadCallback(0x0E, 0x0F,
                                  &sidPortDebugReadCallback, this, 0x08);
 #endif
+    // Initialize the separate virtual battery before the first cold reset.
+    std::memset(cmosBattery,0,sizeof(cmosBattery));
+    cmosBattery[63]=0xFF;
+    std::memset(cmosBatteryDirty,0,sizeof(cmosBatteryDirty));
     // reset
     this->reset(true);
   }
 
   Ep128VM::~Ep128VM()
   {
+    saveCMOSBattery();
     // Forced teardown cannot cancel process shutdown. Final drive
     // writeback failure is logged by the nonthrowing drive destructor.
     try { disableCbmMFT(); }
@@ -2895,11 +3348,23 @@ namespace Ep128 {
     delete ideInterface;
   }
 
+#ifdef ENABLE_SDEXT
+  void Ep128VM::sdRTCClockCallback(void *userData)
+  {
+    Ep128VM& vm=*reinterpret_cast<Ep128VM *>(userData);
+    vm.sdext.tickRTC(unsigned(vm.nickFrequency));
+  }
+#endif
+
   void Ep128VM::run(size_t microseconds)
   {
     if (cbmIEC && cbmIEC->diskWritebackFailed())
       throw Ep128Emu::Exception("CBM-MFT: D64 write/sync failed; restore access and retry");
     serviceDemoSeries();
+    if (isRecordingDemo || isPlayingDemo || demoRecordPendingFile ||
+        seriesRecording || seriesPlayback || rewindRestoreMode ||
+        rewindRenderMode || snapshotLoadFlag)
+      cancelBasicHostSpeed();
     if (demoPartEnded)
       return; // the caller must acknowledge the boundary before guest I/O
     // Start only between VM slices, outside the Z80 FILE: trap.
@@ -2918,6 +3383,18 @@ namespace Ep128 {
         throw;
       }
     }
+    const bool rtcDeterministic = isRecordingDemo || isPlayingDemo || rewindRestoreMode || rewindRenderMode;
+    if(!rtcDeterministic && cmosBatteryPending && cmosBatteryFlushTimer.getRealTime() >= 0.5)
+      saveCMOSBattery();
+#ifdef ENABLE_SDEXT
+    const bool rtcClock = sdext.getRTCActive() && rtcDeterministic;
+    sdext.syncRTC(rtcDeterministic);
+    sdext.flushRTCWhenDue();
+    if (rtcClock != sdRTCClockRegistered) {
+      setCallback(&sdRTCClockCallback, this, rtcClock);
+      sdRTCClockRegistered=rtcClock;
+    }
+#endif
     Ep128Emu::VirtualMachine::run(microseconds);
     if (snapshotLoadFlag) {
       snapshotLoadFlag = false;
@@ -2996,11 +3473,14 @@ namespace Ep128 {
       advanceCbmQuickLoad(microseconds);
     if (cbmNativeSelectUnit)
       advanceCbmNativeSelect(microseconds);
+    if (defaultDeviceCommandKind)
+      advanceDefaultDeviceCommand(microseconds);
     serviceDemoSeries();
   }
 
   void Ep128VM::reset(bool isColdReset)
   {
+    cancelBasicHostSpeed();
     for (int n = 0; n < 4; ++n)
       if (!syncFloppyDisk(n))
         throw Ep128Emu::Exception("FDD: write/sync failed; reset cancelled; retry");
@@ -3022,6 +3502,8 @@ namespace Ep128 {
       z80.closeAllFiles();
       ++rewindHostIOEpoch;
     }
+    if (isColdReset && issue7ClockEnabled)
+      changeCPUClock(issue7Frequency(configuredCPUFrequency));
     z80.reset();
     ioPorts.reset();
 #ifdef ENABLE_A02_2DFX
@@ -3099,6 +3581,7 @@ namespace Ep128 {
     midiBufferReadPos = 0;
     midiBufferWritePos = 0;
     midiSavedStatus = 0x00;
+    midiInputDecoder.reset();
     midiBufferMutex.unlock();
 #endif
   }
@@ -3133,11 +3616,14 @@ namespace Ep128 {
 
   void Ep128VM::setCPUFrequency(size_t freq_)
   {
-    // NOTE: Z80 frequency should always be greater than NICK frequency,
-    // so that the memory timing functions in ep128vm.hpp work correctly
-    size_t  freq = (freq_ > 2000000 ? (freq_ < 250000000 ? freq_ : 250000000)
-                                      : 2000000);
-    int     waitCycleCnt_ = (freq > 5000000 ? 2 : 1);
+    // Preserve the host configuration range. The programmable board has
+    // its own 0.5..25.4 MHz range independent of that setting.
+    size_t freq = std::max<size_t>(2000000, std::min<size_t>(250000000, freq_));
+    if (issue7ClockEnabled && configuredCPUFrequency == freq)
+      return; // unrelated config applies must not reset a guest clock change
+    configuredCPUFrequency = freq;
+    if (issue7ClockEnabled) freq = issue7Frequency(freq);
+    int waitCycleCnt_ = (freq > 5000000 ? 2 : 1);
     if (cpuFrequency != freq || waitCycleCnt != waitCycleCnt_) {
       cpuFrequency = freq;
       waitCycleCnt = waitCycleCnt_;
@@ -3192,9 +3678,19 @@ namespace Ep128 {
   void Ep128VM::setKeyboardState(int keyCode, bool isPressed)
   {
     // Physical input cancels a menu-driven sequence, not vice versa.
-    cancelHostKeyboardSequence();
-    if (isPressed)
-      cancelCbmMFTQuickLoad();
+    // A queued modifier press can arrive after the host shortcut request;
+    // while waiting for release, allow modifiers and all key-up events.
+    const int key = keyCode & 0x7F;
+    const bool modifier = key == 0x07 || key == 0x45 ||
+                          key == 0x0F || key == 0x3F;
+    const bool waitingForRelease =
+        defaultDeviceCommandKind && !defaultDeviceCommandStarted &&
+        (!isPressed || modifier);
+    if (!waitingForRelease) {
+      cancelHostKeyboardSequence();
+      if (isPressed)
+        cancelCbmMFTQuickLoad();
+    }
     if (!isPlayingDemo)
       dave.setKeyboardState(keyCode, int(isPressed));
     if (isRecordingDemo) {
@@ -3251,6 +3747,8 @@ namespace Ep128 {
 
   void Ep128VM::getVMStatus(VMStatus& vmStatus_)
   {
+    vmStatus_.issue7ClockValue = getIssue7ClockValue();
+    vmStatus_.turboExdosEnabled = getTurboExdosEnabled();
     vmStatus_.cbmDriveLEDState = 0U;
     if (cbmIEC)
       for (unsigned unit=8;unit<=11;++unit)
@@ -3329,10 +3827,30 @@ namespace Ep128 {
 #ifdef ENABLE_MIDI_PORT
   void Ep128VM::midiInReceiveEvent(int32_t evt)
   {
-    if ((evt & 0xF8) < 0x80 || (evt & 0xF8) == 0xF0)
-      return;                           // system messages are ignored
     midiBufferMutex.lock();
     uint8_t bytesBuffered = (midiBufferWritePos - midiBufferReadPos) & 0xFF;
+    if (midiAllowSystemMessages) {
+      // The input FIFO has 255 usable bytes. Do not enqueue a partial
+      // short message or packet when there is insufficient free space.
+      uint8_t bytes[4];
+      size_t n = midiInputDecoder.decode(uint32_t(evt), bytes);
+      if (n <= (255U - bytesBuffered)) {
+        for (size_t i = 0; i < n; i++) {
+          midiBuffer[midiBufferWritePos] = bytes[i];
+          midiBufferWritePos = (midiBufferWritePos + 1) & 0xFF;
+        }
+      }
+      else {
+        midiInputDecoder.fifoOverflow();
+      }
+      midiBufferMutex.unlock();
+      return;
+    }
+    // Legacy filtering/packing below is unchanged.
+    if ((evt & 0xF8) < 0x80 || (evt & 0xF8) == 0xF0) {
+      midiBufferMutex.unlock();
+      return;
+    }
     switch (evt & 0xF0) {
     case 0x80:                          // note off
     case 0x90:                          // note on
@@ -3414,15 +3932,31 @@ namespace Ep128 {
     return evt;
   }
 
-  void Ep128VM::midiSetDeviceType(int t)
+  void Ep128VM::midiSetDeviceType(int t, bool allowSystemMessages)
   {
     uint8_t f = (t == 1 ? 0x7E : (t == 2 ? 0xBD : 0xFF));
+    allowSystemMessages = (t == 1 && allowSystemMessages);
     midiBufferMutex.lock();
-    if (f != midiDevFlags) {
+    if (f != midiDevFlags || midiAllowSystemMessages != allowSystemMessages) {
       midiBufferReadPos = 0;
       midiBufferWritePos = 0;
       midiDevFlags = f;
       midiSavedStatus = 0x00;
+      midiAllowSystemMessages = allowSystemMessages;
+      midiInputDecoder.reset();
+    }
+    midiBufferMutex.unlock();
+  }
+
+  void Ep128VM::midiInputStreamReset()
+  {
+    midiBufferMutex.lock();
+    if (midiAllowSystemMessages) {
+      // PortMidi discards its pending events after overflow. Reset the
+      // guest input stream as well; never resume with an orphaned packet.
+      midiBufferReadPos = 0;
+      midiBufferWritePos = 0;
+      midiInputDecoder.reset();
     }
     midiBufferMutex.unlock();
   }
@@ -3747,6 +4281,7 @@ namespace Ep128 {
 
   void Ep128VM::writeROM(uint32_t addr, uint8_t value)
   {
+    cancelBasicHostSpeed();
     if (isRecordingDemo | isPlayingDemo) {
       stopDemoPlayback();
       stopDemoRecording(false);

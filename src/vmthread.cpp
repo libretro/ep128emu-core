@@ -21,6 +21,7 @@
 #include "system.hpp"
 #include "vm.hpp"
 #include "vmthread.hpp"
+#include "ep128vm.hpp"
 #include "zx128vm.hpp"
 #include "cpc464vm.hpp"
 #include "tvc64vm.hpp"
@@ -108,9 +109,15 @@ namespace Ep128Emu {
       rewindBlockedReason(0U),
       rewindFrameRequests(0U),
       rewindJumpRequest(0),
+#ifdef EP128EMU_LIBRETRO_CORE
+      rewindCaptureEnabled(false),
+      rewindCaptureRequested(false),
+      rewindCaptureUserEnabled(false),
+#else
       rewindCaptureEnabled(true),
       rewindCaptureRequested(true),
       rewindCaptureUserEnabled(true),
+#endif
       rewindCaptureSpeedAllowed(true),
       mouseButtonState(0x00),
       rewindInputReconcilePending(false)
@@ -225,37 +232,44 @@ namespace Ep128Emu {
     return s.frameData.capacity() + s.producerFrameData.capacity();
   }
 
-  // Reversible video data uses a bounded, lossless XOR representation.
-  static unsigned char rewindXorVideoByte_(
-      const std::vector<unsigned char>& a,
-      const std::vector<unsigned char>& b, size_t i)
-  {
-    return (i < a.size() ? a[i] : 0U) ^ (i < b.size() ? b[i] : 0U);
-  }
-
-  // Lossless XOR spans, bounded to one host-video frame.
+  // Skip equal blocks in the common prefix, including unequal-sized frames.
+  // Same exact canonical span representation as the original.
   bool VMThread::rewindEncodeVideoXor_(std::vector<unsigned char>& out,
       const std::vector<unsigned char>& target,
       const std::vector<unsigned char>& adjacent)
   {
-    const size_t limit = 1024U * 1024U;
-    if (target.size() > limit || adjacent.size() > limit)
-      return false;
     const size_t n = std::max(target.size(), adjacent.size());
+    const size_t common = std::min(target.size(), adjacent.size());
+    if (n > 1024U * 1024U)
+      return false;
+    const unsigned char *a = target.data(), *b = adjacent.data();
+    const unsigned char *tail = target.size() >= adjacent.size() ? a : b;
+    const auto at = [&](size_t i) -> unsigned char {
+      return i < common ? (a[i] ^ b[i]) : tail[i];
+    };
     out.clear();
     out.push_back(1U);
     rewindPutUInt32(out, uint32_t(target.size()));
     rewindPutUInt32(out, uint32_t(adjacent.size()));
+    if (n == 0) { out[0] = 0U; return true; }
     size_t i = 0U;
     while (i < n) {
-      while (i < n && rewindXorVideoByte_(target, adjacent, i) == 0U)
+      // Compare only complete blocks within the common prefix.
+      while (i < n) {
+        if (i < common && common - i >= 32U && std::memcmp(a + i, b + i, 32U) == 0) {
+          i += 32U;
+          continue;
+        }
+        if (at(i) != 0U)
+          break;
         ++i;
+      }
       if (i == n)
         break;
       const size_t start = i;
       size_t last = i;
       while (++i < n) {
-        if (rewindXorVideoByte_(target, adjacent, i) != 0U)
+        if (at(i) != 0U)
           last = i;
         else if (i - last > 8U)
           break;
@@ -264,13 +278,18 @@ namespace Ep128Emu {
       rewindPutUInt32(out, uint32_t(start));
       rewindPutUInt32(out, uint32_t(len));
       for (size_t k = 0U; k < len; ++k)
-        out.push_back(rewindXorVideoByte_(target, adjacent, start + k));
-    }
-    if (out.size() >= n + 9U) {
-      out.resize(n + 9U);
-      out[0] = 0U;
-      for (size_t k = 0U; k < n; ++k)
-        out[k + 9U] = rewindXorVideoByte_(target, adjacent, k);
+        out.push_back(at(start + k));
+      // Once sparse encoding reaches raw length, no further span can
+      // reduce it; write the identical canonical raw representation now.
+      if (out.size() >= n + 9U) {
+        out.resize(n + 9U);
+        out[0] = 0U;
+        for (size_t k = 0U; k < common; ++k)
+          out[k + 9U] = a[k] ^ b[k];
+        for (size_t k = common; k < n; ++k)
+          out[k + 9U] = tail[k];
+        return true;
+      }
     }
     return true;
   }
@@ -628,10 +647,10 @@ namespace Ep128Emu {
         rewindHistory.empty() && rewindForwardHistory.empty())
       return;
 
-    // Media probes made by the guard and runtime checkpoint refer to the
-    // same completed frame; no guest execution occurs inside the scope.
-    // Validate the medium again before publishing the checkpoint. Any
-    // change discards the timeline; restore paths always use fresh probes.
+    // No guest execution inside this scope. Bounded idle observations,
+    // with an immediate fresh check at real guest host-I/O and restore.
+    // Watchdog ticks still verify again before publication.
+    vm.setRewindMediaMonitoring(true);
     vm.beginRewindFrameMediaCheck();
     try {
       const uint64_t hostIOEpoch = vm.getRewindHostIOEpoch();
@@ -1176,17 +1195,30 @@ namespace Ep128Emu {
     // Apply the transition inside VMThread so history cannot race an in-flight
     // capture. Clearing at both edges guarantees that no rewind timeline spans
     // a period in which frames were intentionally not recorded.
-    if (rewindCaptureEnabled != rewindCaptureRequested) {
-      rewindCaptureEnabled = rewindCaptureRequested;
+    if (pauseFlag)
+      vm.cancelBasicHostSpeed();
+    const bool basicFast = vm.getIsBasicHostFastSpeedActive();
+    if (basicHostSpeedActive != basicFast) {
+      basicHostSpeedActive = basicFast;
+      vm.getVideoDisplay().limitFrameRate(basicFast || baseSpeedUnlimited);
+    }
+    const bool effectiveRewindCapture = rewindCaptureRequested && !basicFast;
+    if (rewindCaptureEnabled != effectiveRewindCapture) {
+      rewindCaptureEnabled = effectiveRewindCapture;
       rewindClearHistory_();
     }
 
 #ifdef WIN32
     const bool newAudioPause = pauseFlag;
 #endif
-    const bool temporaryFastLoad = vm.getIsTemporaryFastLoadActive();
+    const bool temporaryFastLoad = basicFast || vm.getIsTemporaryFastLoadActive();
+#ifdef EP128EMU_LIBRETRO_CORE
+    const bool runAllowed = allowedRuntime >= 2000U;
+    bool ranGuestSlice = false;
+#else
     if (!temporaryFastLoad)
       nxtTime += double(timesliceLength);
+#endif
     mutex_.unlock();
 #ifdef WIN32
     if (newAudioPause != audioPauseApplied) {
@@ -1211,36 +1243,43 @@ namespace Ep128Emu {
     // mounted IMG many times per step to verify its host file identity, even
     // with rewind recording disabled. On Windows that induced thousands of
     // CreateFile calls/sec and repeated antivirus checks.
-    // Media identity is checked at each *published frame* below, and again
-    // immediately before every Previous/Next restore. Guest writes and host
-    // FILE: activity therefore cannot enter a captured/restored history.
+    // Live and paused paths use a bounded media observation; actual host
+    // disk operations and every Previous/Next restore still require fresh
+    // samples. Guest writes and host FILE: activity remain strict barriers.
     rewindDemoGuardActive = vm.getIsRecordingDemo()
                             || vm.getIsPlayingDemo();
     vm.getVideoDisplay().setRewindFrameCaptureEnabled(
         rewindCaptureEnabled && !rewindDemoGuardActive &&
         vm.getIsRewindDirectFrameRequired());
+    vm.setRewindMediaMonitoring(!rewindDemoGuardActive &&
+        (rewindCaptureEnabled || !rewindCurrentState.empty() ||
+         !rewindHistory.empty() || !rewindForwardHistory.empty()));
     // Paused sessions do not publish frames, but a host/guest disk write can
     // still occur while VMThread is locked by the GUI. Recheck the media
     // while paused (the paused loop sleeps for 10 ms) so stale history is
     // evicted even when no further display frame is generated. This path
     // never runs in the normal 2 ms live emulation loop.
-    if (pauseFlag && (!rewindCurrentState.empty() ||
+    if (pauseFlag && (rewindCaptureEnabled || !rewindCurrentState.empty() ||
                       !rewindHistory.empty() || !rewindForwardHistory.empty())) {
-      const uint64_t hostIOEpoch = vm.getRewindHostIOEpoch();
-      const bool mediaSafe = vm.getIsRewindRestoreSupported();
-      rewindBlockedReason = (mediaSafe ? 0U : rewindStatusBlockedReason_(vm));
-      if (hostIOEpoch != rewindLastHostIOEpoch || !mediaSafe ||
-          rewindDemoGuardActive) {
-        rewindClearHistory_();
+      vm.beginRewindFrameMediaCheck();
+      try {
+        const uint64_t hostIOEpoch = vm.getRewindHostIOEpoch();
+        const bool mediaSafe = vm.getIsRewindRestoreSupported();
+        rewindBlockedReason = (mediaSafe ? 0U : rewindStatusBlockedReason_(vm));
+        if ((hostIOEpoch != rewindLastHostIOEpoch || !mediaSafe ||
+             rewindDemoGuardActive) &&
+            (!rewindCurrentState.empty() || !rewindHistory.empty() ||
+             !rewindForwardHistory.empty())) {
+          rewindClearHistory_();
+        }
+        rewindLastHostIOEpoch = hostIOEpoch;
       }
-      rewindLastHostIOEpoch = hostIOEpoch;
-    }
-    else if (pauseFlag && rewindCaptureEnabled) {
-      // The HUD masks the media reason while rewind is disabled (6) or
-      // suspended by speed (7). No history exists to invalidate here.
-      const bool mediaSafe = vm.getIsRewindRestoreSupported();
-      rewindBlockedReason = (mediaSafe ? 0U
-                            : rewindStatusBlockedReason_(vm));
+      catch (...) {
+        vm.endRewindFrameMediaCheck(false);
+        throw;
+      }
+      if (!vm.endRewindFrameMediaCheck(true))
+        rewindClearHistory_();
     }
     // run emulation, or wait if paused
     double  curTime = prvTime;
@@ -1301,6 +1340,11 @@ namespace Ep128Emu {
       if (pauseFlag || doInputReconcile)
         vm.cancelHostKeyboardSequence();
       if (doInputReconcile) {
+        // Resume from historical state: use a fresh, unscoped host check.
+        // Never keep a timeline across media changed while paused.
+        if (vm.getRewindHostIOEpoch() != rewindLastHostIOEpoch ||
+            !vm.getIsRewindRestoreSupported())
+          rewindClearHistory_();
         for (int i = 0; i < 128; i++)
           vm.setKeyboardState(i, currentKeyboardState[i]);
         vm.setMouseState(0, 0, currentMouseButtonState, 0x00);
@@ -1361,10 +1405,15 @@ namespace Ep128Emu {
           throw;
         }
         vm.setEnableAudioOutput(audioWasEnabled);
+        vm.cancelBasicHostSpeed();
         curTime = speedTimer.getRealTime();
         nxtTime = curTime;
       }
-      else if (!pauseFlag) {
+      else if (!pauseFlag
+#ifdef EP128EMU_LIBRETRO_CORE
+               && runAllowed
+#endif
+              ) {
         rewindClearForwardHistory_();
         if (temporaryFastLoad) {
           // Keep the normal 2 ms guest quantum and device timing.
@@ -1381,14 +1430,24 @@ namespace Ep128Emu {
         else {
           vm.run(2000);
           curTime = speedTimer.getRealTime();
+#ifndef EP128EMU_LIBRETRO_CORE
           if (curTime < nxtTime)
             Timer::wait(nxtTime - curTime);
           else if (curTime > (nxtTime + 0.25))
             nxtTime = curTime;
+#endif
         }
+#ifdef EP128EMU_LIBRETRO_CORE
+        ranGuestSlice = true;
+#endif
       }
       else {
+#ifdef EP128EMU_LIBRETRO_CORE
+        // Frontend, not wall-clock pacing, grants all normal live slices.
+        Timer::wait(0.001);
+#else
         Timer::wait(0.01);
+#endif
         curTime = speedTimer.getRealTime();
         nxtTime = curTime;
       }
@@ -1429,6 +1488,14 @@ namespace Ep128Emu {
 
     // update status information
     mutex_.lock();
+#ifdef EP128EMU_LIBRETRO_CORE
+    // A paused or failed worker must not leave the frontend waiting forever.
+    // Charge only a completed normal 2 ms slice, never a rewind preview.
+    if (pauseFlag)
+      allowedRuntime = 0;
+    else if (ranGuestSlice)
+      allowedRuntime = (allowedRuntime >= 2000U ? allowedRuntime - 2000U : 0U);
+#endif
     float   deltaTime = float(curTime - prvTime);
     prvTime = curTime;
     deltaTime = (deltaTime > 0.0f ? deltaTime : 0.0f);
@@ -1509,17 +1576,22 @@ namespace Ep128Emu {
     else
       speedPercentage = 1000000.0f;
     isPaused = vmThread_.pauseFlag;
-    rewindFramesAvailable = vmThread_.rewindFramesAvailable;
-    // The rewind engine is shared by all emulated machine types. The VM
-    // thread publishes position/length as one packed atomic pair.
+    basicHostSpeedActive = vmThread_.basicHostSpeedActive;
+    issue7ClockValue = vmThread_.vmStatus.issue7ClockValue;
+    // The rewind engine publishes the timeline position and length as
+    // one packed atomic pair. Derive the public previous-count from the
+    // same generation so GUI observers cannot see contradictory counters.
     const uint64_t timelineStatus = vmThread_.rewindTimelineStatus;
     rewindTimelinePosition = size_t(timelineStatus & 0xFFFFFFFFULL);
     rewindTimelineLength = size_t(timelineStatus >> 32);
+    rewindFramesAvailable = rewindTimelinePosition > 0
+                            ? rewindTimelinePosition - 1 : 0;
     rewindBufferUsageBytes = vmThread_.rewindBufferUsageBytes;
     rewindAllocatedUsageBytes = vmThread_.rewindAllocatedUsageBytes;
     rewindBufferLimitBytes = vmThread_.rewindHistoryLimitBytes;
     rewindUnavailableReason = (!vmThread_.rewindCaptureUserEnabled ? 6U
-                               : !vmThread_.rewindCaptureSpeedAllowed ? 7U
+                               : (!vmThread_.rewindCaptureSpeedAllowed ||
+                                  vmThread_.basicHostSpeedActive) ? 7U
                                : vmThread_.rewindBlockedReason.load());
     isRecordingDemo = vmThread_.vmStatus.isRecordingDemo;
     isDemoRecordingPending = vmThread_.demoRecordingPending;
@@ -1760,6 +1832,17 @@ namespace Ep128Emu {
     queueMessage(allocateMessage<Message_FileIOState, uint64_t>(generation));
   }
 
+  void VMThread::requestDefaultDeviceCommand(bool isFILE)
+  {
+    static_assert(sizeof(Message_DefaultDeviceCommand) <= sizeof(Message_Dummy),
+                  "VMThread message storage too small");
+    mutex_.lock();
+    const uint64_t generation = queuedFileIOGeneration;
+    mutex_.unlock();
+    queueMessage(allocateMessage<Message_DefaultDeviceCommand, bool, uint64_t>(
+        isFILE,generation));
+  }
+
   void VMThread::invalidateQueuedFileIOStateLocked()
   {
     // Do not remove list entries or destroy pending message allocations here:
@@ -1853,6 +1936,8 @@ namespace Ep128Emu {
                                     bool audioClockDriven)
   {
     mutex_.lock();
+    baseSpeedUnlimited = speedPercentage_ <= 0;
+    if (basicHostSpeedActive) vm.getVideoDisplay().limitFrameRate(true);
     if (speedPercentage_ > 0 && !audioClockDriven)
       timesliceLength = 0.2f / float(speedPercentage_);
     else
@@ -1867,6 +1952,31 @@ namespace Ep128Emu {
         rewindCaptureUserEnabled && rewindCaptureSpeedAllowed;
     mutex_.unlock();
   }
+
+#ifdef EP128EMU_LIBRETRO_CORE
+  void VMThread::allowRunFor(size_t microseconds)
+  {
+    mutex_.lock();
+    if (!pauseFlag && !exitFlag && !errorFlag) {
+      // Preserve sub-slice remainder and bound excess frontend grants.
+      const size_t maxGrant = size_t(-1) / 10U;
+      const size_t bounded = microseconds < maxGrant ? microseconds : maxGrant;
+      const size_t limit = bounded < 200U ? 2000U : bounded * 10U;
+      if (allowedRuntime <= limit && bounded <= size_t(-1) - allowedRuntime)
+        allowedRuntime += bounded;
+    }
+    mutex_.unlock();
+  }
+
+  bool VMThread::isReady()
+  {
+    mutex_.lock();
+    // Do not acknowledge a pause until any in-flight guest slice completes.
+    const bool ready = allowedRuntime < 2000U || exitFlag || errorFlag;
+    mutex_.unlock();
+    return ready;
+  }
+#endif
 
   void VMThread::setHostThreadPriority(int priority_)
   {
@@ -1950,6 +2060,52 @@ namespace Ep128Emu {
     vmThread.vm.setWorkingDirectory(vmThread.queuedFileIODirectory);
     vmThread.vm.setEnableFileIO(vmThread.queuedFileIOEnabled);
     vmThread.vm.setFileIODefaultDevice(vmThread.queuedFileIODefaultDevice);
+  }
+
+  VMThread::Message_DefaultDeviceCommand::~Message_DefaultDeviceCommand()
+  {
+  }
+
+  void VMThread::Message_DefaultDeviceCommand::process()
+  {
+    // User configuration or a synchronous reset/load may supersede this
+    // queued request. Do not type a stale command into the replacement VM.
+    if (generation != vmThread.queuedFileIOGeneration)
+      return;
+    Ep128::Ep128VM* ep = dynamic_cast<Ep128::Ep128VM*>(&vmThread.vm);
+    try {
+      if (vmThread.pauseFlag || !ep)
+        throw Exception("Resume Enterprise at an empty BASIC prompt first");
+      // A Resume request after browsing history must reconcile guest keys
+      // with physical input first. The history fence below would otherwise
+      // clear its pending flag before the normal worker reconciliation runs.
+      if (vmThread.rewindInputReconcilePending)
+        throw Exception("Wait for emulation to resume before entering the command");
+      ep->requestDefaultDeviceCommand(isFILE);
+    }
+    catch (Exception& e) {
+      // The queue is processed with mutex_ held. Report an ordinary command
+      // refusal using the usual callback, without pausing emulation.
+      vmThread.mutex_.unlock();
+      try {
+        vmThread.errorCallback(vmThread.userData,e.what());
+      }
+      catch (...) {
+        vmThread.mutex_.lock();
+        throw;
+      }
+      vmThread.mutex_.lock();
+      return;
+    }
+    // A native command is an unrecorded host action: discard past/future
+    // history before any synthesized key can reach the guest.
+    try {
+      vmThread.rewindClearHistory_();
+    }
+    catch (...) {
+      ep->cancelHostKeyboardSequence();
+      throw;
+    }
   }
 
   VMThread::Message_ClearRewind::~Message_ClearRewind()

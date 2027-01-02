@@ -33,7 +33,10 @@
 #include "ep_fdd.hpp"
 #include "wd177x.hpp"
 #ifdef ENABLE_A02_2DFX
-#  include "a02_2dfx_device.hpp"
+#  include "twodfx_device.hpp"
+#  ifdef ENABLE_RESID
+#    include "resid/sid.hpp"
+#  endif
 #endif
 #ifdef ENABLE_SDEXT
 #  include "sdext.hpp"
@@ -86,6 +89,7 @@ namespace TVC64 {
       virtual ~Memory_();
       void setEnableSDExt();
      protected:
+      void validateSnapshotLoad(unsigned int version) const override;
       virtual void breakPointCallback(bool isWrite,
                                       uint16_t addr, uint8_t value);
       virtual EP128EMU_REGPARM2 uint8_t extensionRead(uint16_t addr);
@@ -188,14 +192,41 @@ namespace TVC64 {
     size_t    crtcFrequency;            // defaults to 1562500 Hz
     uint8_t   keyboardState[16];
     uint8_t   tvcKeyboardState[16];
+#ifdef ENABLE_RESID
+    int tvcSIDModel=0;double tvcSIDL=1.0,tvcSIDR=1.0;
+#endif
 #ifdef ENABLE_SDEXT
     Ep128::SDExt  sdext;
 #endif
 #ifdef ENABLE_A02_2DFX
     Ep128Emu::A02TwoDFX a02Device;
     bool a02IRQLineHigh;
+    bool a02DemoStatePresent = false;
     void a02UpdateIRQ();
+    void a02ConnectPorts();
+    void saveA02SIDState(Ep128Emu::File::Buffer& b) const;
+    void restoreA02SIDState(Ep128Emu::File::Buffer& b);
+    bool a02ExternalStateUsed() const {
+#ifdef ENABLE_RESID
+      return a02Device.touched() || a02SIDTouched.load(std::memory_order_relaxed);
+#else
+      return a02Device.touched();
 #endif
+    }
+#ifdef ENABLE_RESID
+    // TVC 2DFX has its own write-only SID port pair.
+    std::atomic<bool> a02SIDTouched{false};
+    uint8_t a02SIDAddress = 0;
+    uint32_t a02SIDPhase = 0;
+    int32_t a02SIDOut = 0, a02SIDVolumeL = 1039, a02SIDVolumeR = 1039;
+    std::unique_ptr<Ep128::SID> a02SID;
+    void resetA02SID();
+    void clockA02SID();
+    uint32_t mixA02SID(uint32_t mono) const;
+    static void a02SIDWriteCallback(void *, uint16_t, uint8_t);
+#endif
+#endif
+    void saveState_(Ep128Emu::File& f, bool includeDevice);
     // ----------------
     EP128EMU_INLINE void updateCPUCycles(int cycles);
     EP128EMU_INLINE void updateCPUHalfCycles(int halfCycles);
@@ -239,10 +270,16 @@ namespace TVC64 {
     // change in the default-off five-platform build.
     uint64_t getA02VideoFrameCount() const { return a02Device.videoFrames(); }
     bool getA02Enabled() const { return a02Device.enabled(); }
+    bool getA02SnapshotStatePresent() const { return a02DemoStatePresent; }
     bool getA02GuestBusTouched() const { return a02Device.guestBusTouched(); }
     bool getA02EngineActive() const { return a02Device.engineActive(); }
     uint8_t getA02StatusSnapshot() const { return a02Device.statusSnapshot(); }
     void setA02Enabled(bool enabled);
+    static void validateA02SIDState(Ep128Emu::File::Buffer& b, bool cardEnabled);
+    void restoreA02Snapshot(Ep128Emu::A02TwoDFX* device, uint32_t low,
+                            int32_t high, uint32_t frequency, bool irqHigh,
+                            const std::vector<unsigned char>& video,
+                            Ep128Emu::File::Buffer& sid);
     bool getA02Model122() const { return a02Device.newer(); }
     void setA02Model122(bool newer);
     void setA02ShowSprites(bool show) { a02Device.setShowSprites(show); }
@@ -263,6 +300,11 @@ namespace TVC64 {
      * implies calling reset(true).
      */
     virtual void resetMemoryConfiguration(size_t memSize);
+#ifdef ENABLE_RESID
+    virtual void setSIDConfiguration(int n,int model,double left,double right);
+#endif
+    bool getTVC256Enabled() const { return memory.getTVC256()!=0; }
+    virtual void setMouseState(int8_t dx,int8_t dy,uint8_t buttons,uint8_t wheel);
     /*!
      * Load ROM segment 'n' from the specified file, skipping 'offs' bytes.
      */
@@ -273,7 +315,8 @@ namespace TVC64 {
      * and the file name of the 64 KB flash ROM image.
      */
     virtual void configureSDCard(bool isEnabled,
-                                 const std::string& romFileName);
+                                 const std::string& romFileName,
+                                 bool rtcEnabled = false);
 #endif
     /*!
      * Set the number of video 'slots' per second (defaults to 1000000 Hz).
@@ -413,6 +456,15 @@ namespace TVC64 {
      * Returns the segment at page 'n' (0 to 3).
      */
     virtual uint8_t getMemoryPage(int n) const;
+    virtual bool isCPUAddressRAM(uint16_t addr) const
+    {
+      const uint8_t segment = memory.getPage(uint8_t(addr >> 14));
+      // CART extension and IOMEM are not ordinary RAM.
+      if (segment == 0x07U ||
+          (segment == 0x02U && addr >= 0xC000U && addr < 0xE000U))
+        return false;
+      return memory.isSegmentRAM(segment);
+    }
     /*!
      * Read a byte from memory. If 'isCPUAddress' is false, bits 14 to 21 of
      * 'addr' define the segment number, while bits 0 to 13 are the offset
@@ -548,6 +600,11 @@ namespace TVC64 {
      */
     virtual bool getIsPlayingDemo() const;
     virtual bool getIsRewindRestoreSupported() const;
+    virtual bool getIsRewindDirectFrameRequired() const;
+    virtual void saveRewindState(Ep128Emu::File&);
+    virtual size_t getRewindDeviceMemoryUsage() const;
+    virtual bool canRestoreRewindRuntimeState(
+        const Ep128Emu::VirtualMachine::RewindRuntimeState& state) const;
     virtual uint64_t getRewindHostIOEpoch() const;
     virtual void setRewindRenderMode(bool enabled);
     virtual void setWorkingDirectory(const std::string& dirName_);

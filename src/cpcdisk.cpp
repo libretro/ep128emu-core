@@ -20,6 +20,7 @@
 #include "ep128emu.hpp"
 #include "fdc765.hpp"
 #include "cpcdisk.hpp"
+#include <vector>
 #include "wd177x.hpp"
 #include "system.hpp"
 #ifdef WIN32
@@ -51,7 +52,6 @@ namespace CPC464 {
     if ((nTracks * trackSize + 256) > fileSize)
       throw Ep128Emu::Exception("unexpected end of CPC disk image file");
     trackTable = new CPCDiskTrackInfo[nTracks];
-    size_t  nSectorsTotal = 0;
     for (int i = 0; i < int(nTracks); i++) {
       // read all track headers, and calculate the total number of sectors
       trackTable[i].sectorTable = (CPCDiskSectorInfo *) 0;
@@ -71,14 +71,13 @@ namespace CPC464 {
         throw Ep128Emu::Exception("invalid track header "
                                   "in CPC disk image file");
       }
-      nSectorsTotal += nSectors;
       trackTable[i].nSectors = uint8_t(nSectors);
       trackTable[i].gapLen = buf[22];
       trackTable[i].fillerByte = buf[23];
+      trackTable[i].allocatedBytes = uint32_t(trackSize);
       trackTable[i].sectorTableFileOffset = uint32_t(filePos + 24);
     }
-    sectorTableBuf = new CPCDiskSectorInfo[nSectorsTotal];
-    size_t  sectorTableBufPos = 0;
+    sectorTableBuf = new CPCDiskSectorInfo[size_t(nTracks) * 29U];
     for (int i = 0; i < int(nTracks); i++) {
       // read all sector headers
       size_t  filePos = size_t(i) * trackSize + 256;
@@ -88,6 +87,7 @@ namespace CPC464 {
       size_t  sectorSize = size_t(0x80) << buf[20];
       if (sectorSize > 0x1800)
         sectorSize = 0x1800;
+      size_t sectorTableBufPos = size_t(i) * 29U;
       trackTable[i].sectorTable = &(sectorTableBuf[sectorTableBufPos]);
       for (int j = 0; j < int(trackTable[i].nSectors); j++) {
         if ((buf[(j << 3) + 27] & 0x07) > buf[20]) {
@@ -132,7 +132,6 @@ namespace CPC464 {
       throw Ep128Emu::Exception("unexpected end of CPC disk image file");
     trackTable = new CPCDiskTrackInfo[size_t(nTracks)];
     size_t  filePos = 256;
-    size_t  nSectorsTotal = 0;
     for (int i = 0; i < nTracks; i++) {
       // read all track headers, and calculate the total number of sectors
       trackTable[i].sectorTable = (CPCDiskSectorInfo *) 0;
@@ -141,6 +140,7 @@ namespace CPC464 {
         trackTable[i].nSectors = 0;
         trackTable[i].gapLen = 0x4E;
         trackTable[i].fillerByte = 0xE5;
+        trackTable[i].allocatedBytes = 0U;
         trackTable[i].sectorTableFileOffset = 0U;
         continue;
       }
@@ -155,16 +155,15 @@ namespace CPC464 {
         throw Ep128Emu::Exception("invalid track header "
                                   "in CPC disk image file");
       }
-      nSectorsTotal += size_t(buf[21]);
       trackTable[i].nSectors = buf[21];
       trackTable[i].gapLen = buf[22];
       trackTable[i].fillerByte = buf[23];
+      trackTable[i].allocatedBytes = uint32_t(trackSizeMSBTable[i]) << 8;
       trackTable[i].sectorTableFileOffset = uint32_t(filePos + 24);
       filePos = filePos + (size_t(trackSizeMSBTable[i]) << 8);
     }
-    sectorTableBuf = new CPCDiskSectorInfo[nSectorsTotal];
+    sectorTableBuf = new CPCDiskSectorInfo[size_t(nTracks) * 29U];
     filePos = 256;
-    size_t  sectorTableBufPos = 0;
     for (int i = 0; i < nTracks; i++) {
       // read all sector headers
       if (trackSizeMSBTable[i] < 1)
@@ -173,6 +172,7 @@ namespace CPC464 {
       size_t  nextFilePos = filePos + (size_t(trackSizeMSBTable[i]) << 8);
       filePos = filePos + 256;
       buf[20] = buf[20] & 0x07;
+      size_t sectorTableBufPos = size_t(i) * 29U;
       trackTable[i].sectorTable = &(sectorTableBuf[sectorTableBufPos]);
       for (int j = 0; j < int(trackTable[i].nSectors); j++) {
         if ((buf[(j << 3) + 27] & 0x07) > buf[20]) {
@@ -343,6 +343,7 @@ namespace CPC464 {
       trackTable[i].nSectors = uint8_t(nSectorsPerTrack);
       trackTable[i].gapLen = gapLen;
       trackTable[i].fillerByte = 0xE5;
+      trackTable[i].allocatedBytes = 0U;
       trackTable[i].sectorTableFileOffset = 0U;
       for (int j = 0; j < nSectorsPerTrack; j++) {
         sectorTableBuf[sectorTableBufPos].fileOffset =
@@ -628,6 +629,78 @@ namespace CPC464 {
     return err;
   }
 
+  FDC765::CPCDiskError CPCDiskImage::formatTrack(
+      int physicalSide, const uint8_t *ids, unsigned int count,
+      uint8_t sizeCode, uint8_t gap, uint8_t filler)
+  {
+    if (!imageFile || !trackTable)
+      return FDC765::CPCDISK_ERROR_NO_DISK;
+    if (writeProtectFlag || physicalMedia)
+      return FDC765::CPCDISK_ERROR_WRITE_PROTECTED;
+    if (currentCylinder >= nCylinders || physicalSide < 0 ||
+        physicalSide >= nSides || !count || count > 29 || sizeCode > 5)
+      return FDC765::CPCDISK_ERROR_SECTOR_NOT_FOUND;
+    CPCDiskTrackInfo& t = trackTable[currentCylinder * nSides + physicalSide];
+    const unsigned sectorSize = 0x80U << sizeCode;
+    if (!t.sectorTableFileOffset || t.allocatedBytes < 256U ||
+        count * sectorSize > t.allocatedBytes - 256U ||
+        count * (sectorSize + 62U) > unsigned(FDC765::CPCDISK_TRACK_SIZE - 158))
+      return FDC765::CPCDISK_ERROR_SECTOR_NOT_FOUND;
+    for (unsigned i = 0; i < count; ++i)
+      if (ids[i * 4U + 3U] != sizeCode)
+        return FDC765::CPCDISK_ERROR_SECTOR_NOT_FOUND;
+    // Keep the existing on-disk track extent, including any padding.
+    // Stage both the old and new contents before the first write.
+    const long offset = long(t.sectorTableFileOffset - 24U);
+    std::vector<uint8_t> oldData(t.allocatedBytes);
+    std::clearerr(imageFile);
+    if (std::fseek(imageFile, offset, SEEK_SET) != 0 ||
+        std::fread(oldData.data(), 1, oldData.size(), imageFile) != oldData.size())
+      return FDC765::CPCDISK_ERROR_READ_FAILED;
+    std::vector<uint8_t> data(oldData);
+    std::fill(data.begin() + 24, data.begin() + 256, uint8_t(0));
+    std::fill(data.begin() + 256, data.end(), filler);
+    data[16] = currentCylinder;
+    data[17] = uint8_t(physicalSide);
+    data[20] = sizeCode;
+    data[21] = uint8_t(count);
+    data[22] = gap;
+    data[23] = filler;
+    for (unsigned i = 0; i < count; i++) {
+      const unsigned p = 24U + i * 8U;
+      std::memcpy(&data[p], &ids[i * 4U], 4U);
+      data[p + 6U] = uint8_t(sectorSize & 255U);
+      data[p + 7U] = uint8_t(sectorSize >> 8);
+    }
+    pendingHostWrites = true;
+    if (std::fseek(imageFile, offset, SEEK_SET) != 0 ||
+        std::fwrite(data.data(), 1, data.size(), imageFile) != data.size()) {
+      // Restore the exact previous track on a host write failure. If even
+      // rollback fails, disallow further writes to the damaged medium.
+      std::clearerr(imageFile);
+      if (std::fseek(imageFile, offset, SEEK_SET) != 0 ||
+          std::fwrite(oldData.data(), 1, oldData.size(), imageFile) !=
+              oldData.size())
+        writeProtectFlag = true;
+      return FDC765::CPCDISK_ERROR_WRITE_FAILED;
+    }
+    t.nSectors = uint8_t(count);
+    t.gapLen = gap;
+    t.fillerByte = filler;
+    for (unsigned i = 0; i < count; ++i) {
+      CPCDiskSectorInfo& sector = t.sectorTable[i];
+      sector.fileOffset = uint32_t(offset) + 256U + i * sectorSize;
+      sector.dataSize = sectorSize;
+      sector.trackNum = ids[4U*i];
+      sector.sideNum = ids[4U*i + 1U];
+      sector.sectorNum = ids[4U*i + 2U];
+      sector.sectorSizeCode = sizeCode;
+      sector.statusRegister1 = sector.statusRegister2 = 0;
+    }
+    calculateSectorPositions(t);
+    return FDC765::CPCDISK_NO_ERROR;
+  }
+
   void CPCDiskImage::stepIn(int nSteps)
   {
     int     tmp = int(currentCylinder) + nSteps;
@@ -660,6 +733,27 @@ namespace CPC464 {
       floppyDrives[n & 3].openDiskImage(fileName);
       updateDriveReadyStatus();
     }
+  }
+
+  void FDC765_CPC::restoreIdleSnapshot(bool motor, const uint8_t *tracks)
+  {
+    reset();
+    // The external snapshot has no motor speed, rotation or command phase.
+    motorOn = motor;
+    motorSpeed = motor ? 102 : 0;
+    motorStateChanging = false;
+    timeCounter2ms = 63;
+    for (int i = 0; i < 4; i++) {
+      const uint8_t track = (tracks[i] <= 84 ? tracks[i] : 84);
+      floppyDrives[i].stepOut(84);
+      floppyDrives[i].stepIn(track);
+      presentCylinderNumbers[i] = newCylinderNumbers[i] = track;
+      rotationAngles[i] = 0;
+    }
+    updateDriveReadyStatus();
+    // Restoring an existing level is not a new drive-ready event.
+    for (int i = 0; i < 4; i++)
+      interruptStatus[i] = 0;
   }
 
   bool FDC765_CPC::haveDisk(int driveNum) const
@@ -731,6 +825,14 @@ namespace CPC464 {
     return floppyDrives[cmdParams.unitNumber].writeSector(
                sectorBuf, cmdParams.physicalSide, physicalSector_,
                statusRegister1_, statusRegister2_);
+  }
+
+  FDC765::CPCDiskError FDC765_CPC::formatTrack(
+      const uint8_t *ids, unsigned int count, uint8_t sizeCode,
+      uint8_t gap, uint8_t filler)
+  {
+    return floppyDrives[cmdParams.unitNumber].formatTrack(
+        cmdParams.physicalSide, ids, count, sizeCode, gap, filler);
   }
 
   void FDC765_CPC::stepIn(int driveNum, int nSteps)

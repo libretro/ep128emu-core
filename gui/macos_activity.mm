@@ -1,8 +1,55 @@
 #import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
 #include <FL/Fl.H>
 #include <FL/Fl_Window.H>
 #include <FL/platform.H>
 #include "macos_activity.hpp"
+
+// Only inspect the Cocoa event currently dispatched to this window. Never
+// poll global keyboard state or synthesize an event.
+Ep128EmuMacKey::Event ep128emuMacOSGuestKeyEvent(int rawKey, bool isPress)
+{
+  Ep128EmuMacKey::Event result;
+  result.key = rawKey;
+  if (!((rawKey >= 32 && rawKey < 127) ||
+        rawKey == FL_Iso_Key || rawKey == FL_Escape))
+    return result;
+  @autoreleasepool {
+    NSEvent *event = [NSApp currentEvent];
+    if (!event || [event type] != (isPress ? NSEventTypeKeyDown :
+                                            NSEventTypeKeyUp))
+      return result;
+    const unsigned vk = [event keyCode];
+    const int base = Ep128EmuMacKey::physicalBase(vk);
+    if (!base)
+      return result;
+    TISInputSourceRef layout = TISCopyCurrentKeyboardLayoutInputSource();
+    if (!layout)
+      return result;
+    CFDataRef data = (CFDataRef) TISGetInputSourceProperty(
+        layout, kTISPropertyUnicodeKeyLayoutData);
+    CFStringRef layoutID = (CFStringRef) TISGetInputSourceProperty(
+        layout, kTISPropertyInputSourceID);
+    result.hungarian = layoutID && CFEqual(layoutID,
+                                             CFSTR("com.apple.keylayout.Hungarian"));
+    if (data) {
+      UniChar chars[8] = {};
+      UniCharCount length = 0;
+      UInt32 dead = 0;
+      OSStatus status = UCKeyTranslate(
+          (const UCKeyboardLayout *) CFDataGetBytePtr(data), vk,
+          kUCKeyActionDown, 0, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask,
+          &dead, 8, &length, chars);
+      if (status == noErr) {
+        result.physical = int(vk);
+        result.key = Ep128EmuMacKey::stableKey(
+            vk, length ? unsigned(chars[0]) : 0U);
+      }
+    }
+    CFRelease(layout);
+  }
+  return result;
+}
 
 static NSWindow *ep128emuStatusWindow = nil;
 static NSTitlebarAccessoryViewController *ep128emuStatusController = nil;

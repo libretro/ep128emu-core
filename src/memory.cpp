@@ -42,6 +42,8 @@ namespace Ep128 {
   {
     if (opcodeObserver)
       opcodeObserver(opcodeObserverData, addr);
+    if (basicCommandObserver && isBasicCommandAddress(addr))
+      basicCommandObserver(basicCommandObserverData, addr);
     if (!haveBreakPoints) return;
     const uint8_t *tbl = breakPointTable;
     if (tbl != (uint8_t *) 0 &&
@@ -205,7 +207,7 @@ namespace Ep128 {
           segmentBreakPointTable[segment][i] = 0;
       }
       haveBreakPoints = true;
-      haveOpcodeHooks = true;
+      haveGeneralOpcodeHooks = haveOpcodeHooks = true;
       uint8_t&  bp = segmentBreakPointTable[segment][addr & 0x3FFF];
       if (!bp)
         segmentBreakPointCntTable[segment]++;
@@ -240,7 +242,7 @@ namespace Ep128 {
           breakPointTable[i] = 0;
       }
       haveBreakPoints = true;
-      haveOpcodeHooks = true;
+      haveGeneralOpcodeHooks = haveOpcodeHooks = true;
       uint8_t&  bp = breakPointTable[addr];
       if (!bp)
         breakPointCnt++;
@@ -279,7 +281,8 @@ namespace Ep128 {
     for (unsigned int segment = 0; segment < 256; segment++)
       clearBreakPoints((uint8_t) segment);
     haveBreakPoints = false;
-    haveOpcodeHooks = opcodeObserver != nullptr;
+    haveGeneralOpcodeHooks = opcodeObserver != nullptr;
+    haveOpcodeHooks = haveGeneralOpcodeHooks || basicCommandObserver != nullptr;
   }
 
   void Memory::breakPointCallback(bool isWrite, uint16_t addr, uint8_t value)
@@ -309,6 +312,7 @@ namespace Ep128 {
       deleteSegment(segment);
       return;
     }
+    ++romRevision;
     // A replacement can change contents and layout outside normal writes.
     if (rewindMemory) rewindMemory->invalidate();
     // allocate memory for segment if necessary
@@ -334,6 +338,7 @@ namespace Ep128 {
   {
     if (segment >= 0xFC)
       throw Ep128Emu::Exception("cannot delete video memory segments");
+    ++romRevision;
     if (segmentTable[segment] && rewindMemory) rewindMemory->invalidate();
     if (segmentTable[segment])
       delete[] segmentTable[segment];

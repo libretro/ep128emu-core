@@ -62,6 +62,8 @@ namespace Ep128 {
 
   void Ep128VM::saveState_(Ep128Emu::File& f, bool includeDevice, bool includeMemory)
   {
+    if (defaultDeviceCommandKind)
+      throw Ep128Emu::Exception("Finish the native keyboard command before saving a snapshot");
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
 #ifndef ENABLE_A02_2DFX
@@ -81,6 +83,7 @@ namespace Ep128 {
     dave.saveState(f);
     z80.saveState(f);
 #ifdef ENABLE_SDEXT
+    sdext.syncRTC(isRecordingDemo || isPlayingDemo || rewindRestoreMode || rewindRenderMode);
     sdext.saveState(f);
 #endif
 #ifdef ENABLE_RESID
@@ -91,7 +94,8 @@ namespace Ep128 {
       Ep128Emu::File::Buffer  buf;
       buf.setPosition(0);
       {
-        uint32_t  v = 0x01000005;       // version number
+        uint32_t  v = getTurboExdosEnabled() ? 0x01000007 :
+                     (issue7ClockEnabled ? 0x01000006 : 0x01000005);
 #ifdef ENABLE_SDEXT
         v = v | 0x00010000;             // bit 16 is set if SDExt is included
 #endif
@@ -106,7 +110,13 @@ namespace Ep128 {
       buf.writeByte(memory.getPage(2));
       buf.writeByte(memory.getPage(3));
       buf.writeByte(memoryWaitMode & 3);
+      if (getTurboExdosEnabled()) {
+        buf.writeBoolean(issue7ClockEnabled);
+        buf.writeByte(getTurboExdosSelector());
+      }
       buf.writeUInt32(uint32_t(cpuFrequency));
+      if (issue7ClockEnabled)
+        buf.writeUInt32(uint32_t(configuredCPUFrequency));
       buf.writeUInt32(uint32_t(daveFrequency));
       buf.writeUInt32(uint32_t(nickFrequency));
       buf.writeUInt32(uint32_t(waitCycleCnt));
@@ -159,6 +169,8 @@ namespace Ep128 {
   {
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+    cancelBasicHostSpeed();
+    cancelHostKeyboardSequence();
 #ifdef ENABLE_A02_2DFX
     if (!twodfx_emu_snapshot_size())
       throw Ep128Emu::Exception("2DFX state serialization is unavailable");
@@ -181,6 +193,8 @@ namespace Ep128 {
   {
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+    cancelBasicHostSpeed();
+    cancelHostKeyboardSequence();
 #ifdef ENABLE_A02_2DFX
     // Revalidate 2DFX support at the actual demo-recording boundary.
 
@@ -204,8 +218,11 @@ namespace Ep128 {
     ideInterface->reset(0);
     z80.closeAllFiles();
 #ifdef ENABLE_SDEXT
-    // FIXME: implement a better way of disabling SDExt during demo recording
-    sdext.openImage((char *) 0);
+    // Keep an in-progress RTC SPI transaction and bank selector when no
+    // external SD medium needs disabling. Legacy and mounted-media behavior
+    // are unchanged.
+    if (!sdext.getRTCActive() || sdext.haveImage())
+      sdext.openImage((char *) 0);
 #endif
     // The recording starts after the explicit keyboard reset above.
     snapshotLoadFlag = false;
@@ -314,6 +331,9 @@ namespace Ep128 {
     if (a02Device.enabled())
       return true;
 #endif
+#ifdef ENABLE_SDEXT
+    if (sdext.getRTCActive()) return true;
+#endif
     for (int i = 0; i < 4; ++i)
       if (floppyDrives[i].haveDisk())
         return true;
@@ -322,6 +342,10 @@ namespace Ep128 {
 
   unsigned int Ep128VM::getRewindUnavailableReason() const
   {
+    if (defaultDeviceCommandKind) return 14U;
+#ifdef ENABLE_MIDI_PORT
+    if (getIsMIDIDeviceActive()) return 13U;
+#endif
     // IDE stays guest-visible when mounted. An SDExt image path alone is
     // NOT guest-visible if the SD expansion is disabled/unmapped.
     for (int i = 0; i < 4; ++i)
@@ -342,6 +366,10 @@ namespace Ep128 {
 
   bool Ep128VM::getIsRewindRestoreSupported() const
   {
+    if (defaultDeviceCommandKind) return false;
+#ifdef ENABLE_MIDI_PORT
+    if (getIsMIDIDeviceActive()) return false;
+#endif
     if (cbmIEC) return false;
     // Only regular Enterprise IMG files with quiescent WD177x and a
     // completed-frame host-video checkpoint are eligible. Never replay
@@ -374,6 +402,12 @@ namespace Ep128 {
     return n;
   }
 
+  void Ep128VM::setRewindMediaMonitoring(bool enabled)
+  {
+    for (int i = 0; i < 4; ++i)
+      floppyDrives[i].setRewindIdentityMonitoring(enabled);
+  }
+
   void Ep128VM::beginRewindFrameMediaCheck()
   {
     for (int i = 0; i < 4; ++i)
@@ -394,6 +428,7 @@ namespace Ep128 {
   {
     if (enabled && cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before rewind");
+    if (enabled) { cancelHostKeyboardSequence(); cancelBasicHostSpeed(); }
     rewindRenderMode = enabled;
     if (enabled) tapeQuietRelaySound.clear();
     for (int i = 0; i < 4; ++i)
@@ -408,6 +443,7 @@ namespace Ep128 {
 
   void Ep128VM::setEnableFileIO(bool enabled)
   {
+    if (!enabled) cancelDefaultDeviceCommand();
     if (seriesRecording && enabled != fileIOEnabled) stopDemo();
     Ep128Emu::VirtualMachine::setEnableFileIO(enabled);
     ++rewindHostIOEpoch;
@@ -437,7 +473,7 @@ namespace Ep128 {
       const std::vector<unsigned char>& v,
       Ep128VM::RewindDiskState& out)
   {
-    if (v.size() < 14U || (v[0] != 3U && v[0] != 4U) || v.size() > 4640U)
+    if (v.size() < 14U || (v[0] != 3U && v[0] != 4U && v[0] != 5U) || v.size() > 4640U)
       return false;
     size_t pos = 14U;
     uint64_t n = 0U;
@@ -469,7 +505,7 @@ namespace Ep128 {
         return false;
       d.ledStateCounter = uint32_t(n);
       d.rotationPhase=0;
-      if(v[0]==4U){
+      if(v[0]>=4U){
         if(!diskRewindGet(v,pos,d.rotationPhase,8) ||
            d.rotationPhase>=Ep128Emu::FloppyDrive::rotationPeriod())return false;
       }
@@ -497,6 +533,12 @@ namespace Ep128 {
       if (!diskRewindGet(v, pos, n, 1) || n > 1U)
         return false;
       *wdFlags[k] = bool(n);
+    }
+    w.turboTimingEnabled=(v[0]==5U);
+    w.turboClockSelector=0;
+    if(w.turboTimingEnabled){
+      if(!diskRewindGet(v,pos,n,1)||n>7U)return false;
+      w.turboClockSelector=uint8_t(n);
     }
     return pos == v.size();
   }
@@ -536,7 +578,7 @@ namespace Ep128 {
       RewindDiskState d;
       if (!getRewindDiskState(d))
         return false;  // no checkpoint from an in-flight controller
-      state.machineData[0] = wd177x.getStepTimingModel()?4U:3U;
+      state.machineData[0] = getTurboExdosEnabled()?5U:(wd177x.getStepTimingModel()?4U:3U);
       diskRewindPut(state.machineData, d.hostIOEpoch, 8);
       for (int i = 0; i < 4; ++i) {
         const Ep128Emu::FloppyDrive::RewindIdleState& f = d.drives[i];
@@ -554,7 +596,7 @@ namespace Ep128 {
         for (size_t k = 0; k < 5U; ++k)
           diskRewindPut(state.machineData, flags[k] ? 1U : 0U, 1);
         diskRewindPut(state.machineData, f.ledStateCounter, 4);
-        if(state.machineData[0]==4U)diskRewindPut(state.machineData,f.rotationPhase,8);
+        if(state.machineData[0]>=4U)diskRewindPut(state.machineData,f.rotationPhase,8);
         diskRewindPut(state.machineData, f.imageFileName.size(), 2);
         state.machineData.insert(state.machineData.end(),
                                  f.imageFileName.begin(), f.imageFileName.end());
@@ -569,6 +611,7 @@ namespace Ep128 {
                                w.busyFlagHackEnabled, w.busyFlagHack };
       for (size_t k = 0; k < 6U; ++k)
         diskRewindPut(state.machineData, wdFlags[k] ? 1U : 0U, 1);
+      if(w.turboTimingEnabled)diskRewindPut(state.machineData,w.turboClockSelector,1);
     }
     state.valid = true;
     return true;
@@ -607,7 +650,7 @@ namespace Ep128 {
     if (!canRestoreRewindRuntimeState(state))
       return false;
     const bool diskEnvelope = (state.machineData.size() >= 14U &&
-                               (state.machineData[0] == 3U || state.machineData[0] == 4U));
+                               (state.machineData[0] == 3U || state.machineData[0] == 4U || state.machineData[0] == 5U));
     if (diskEnvelope) {
       RewindDiskState d;
       if (!diskRewindDecode(state.machineData, d) ||
@@ -679,6 +722,7 @@ namespace Ep128 {
   {
     if (enabled && cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before rewind");
+    if (enabled) { cancelHostKeyboardSequence(); cancelBasicHostSpeed(); }
     rewindRestoreMode = enabled;
     if (enabled) tapeQuietRelaySound.clear();
     dave.setRewindRestoreMode(enabled);
@@ -688,18 +732,20 @@ namespace Ep128 {
 
   void Ep128VM::loadState(Ep128Emu::File::Buffer& buf)
   {
+    cancelBasicHostSpeed();
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();
     // bit 16 of the version is set if the snapshot includes SDExt state
-    if (!(version >= 0x01000000 && (version & 0xFFFCFFFFU) <= 0x01000005)) {
+    if (!(version >= 0x01000000 && (version & 0xFFFCFFFFU) <= 0x01000007)) {
       buf.setPosition(buf.getDataSize());
       throw Ep128Emu::Exception("incompatible ep128 snapshot version");
     }
     tapeQuietRelaySound.clear();
     if (!rewindRestoreMode) {
+      cancelHostKeyboardSequence();
       remoteControlState = 0x00;
       cancelPendingTapeRelayRelease();
       setTapeMotorState(false);
@@ -729,6 +775,7 @@ namespace Ep128 {
         // reset and disable SDExt if the snapshot is from an old version
         sdext.reset(2);
         sdext.setEnabled(false);
+        sdext.discardRTC();
         sdext.openROMFile((char *) 0);
       }
 #endif
@@ -760,7 +807,32 @@ namespace Ep128 {
       memory.setPage(3, p3);
       memoryWaitMode = buf.readByte() & 3;
       setMemoryWaitTiming();
+      bool savedIssue7 = version == 0x01000006;
+      const bool savedTurbo = version == 0x01000007;
+      uint8_t savedSelector=0;
+      if(savedTurbo) {
+        savedIssue7=buf.readBoolean();
+        savedSelector=buf.readByte();
+        if(savedSelector>7)
+          throw Ep128Emu::Exception("invalid Turbo EXDOS clock state");
+      }
+      if(savedTurbo != getTurboExdosEnabled())
+        configureTurboExdosPort(savedTurbo);
+      if(savedTurbo)wd177x.setTurboClockSelector(savedSelector);
       uint32_t  tmpCPUFrequency = buf.readUInt32();
+      if (savedIssue7) {
+        uint32_t nominal = buf.readUInt32();
+        if (tmpCPUFrequency < 500000 || tmpCPUFrequency > 25400000 ||
+            tmpCPUFrequency % 100000 || nominal < 2000000 || nominal > 250000000)
+          throw Ep128Emu::Exception("invalid Issue 7 CPU clock state");
+        configureIssue7ClockPort(true);
+        configuredCPUFrequency = nominal;
+        changeCPUClock(tmpCPUFrequency);
+      }
+      else if (issue7ClockEnabled) {
+        configureIssue7ClockPort(false);
+        changeCPUClock(configuredCPUFrequency);
+      }
       uint32_t  tmpDaveFrequency = buf.readUInt32();
       uint32_t  tmpNickFrequency = buf.readUInt32();
       if (version >= 0x01000003) {
@@ -805,7 +877,7 @@ namespace Ep128 {
         ioPorts.writeDebug(0x44, 0x00);
         for (int i = 0; i < 4; i++)
           spectrumEmulatorIOPorts[i] = 0xFF;
-        resetCMOSMemory();
+        resetCMOSMemory(false);
       }
       if (version >= 0x01000005) {
         mouseEmulationEnabled = buf.readBoolean();
@@ -862,6 +934,7 @@ namespace Ep128 {
   {
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+    cancelHostKeyboardSequence();
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();
@@ -907,6 +980,8 @@ namespace Ep128 {
   {
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+    cancelBasicHostSpeed();
+    cancelHostKeyboardSequence();
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();
@@ -939,8 +1014,11 @@ namespace Ep128 {
     resetFloppyDrives(false);
     ideInterface->reset(0);
 #ifdef ENABLE_SDEXT
-    // FIXME: implement a better way of disabling SDExt during demo playback
-    sdext.openImage((char *) 0);
+    // Keep an in-progress RTC SPI transaction and bank selector when no
+    // external SD medium needs disabling. Legacy and mounted-media behavior
+    // are unchanged.
+    if (!sdext.getRTCActive() || sdext.haveImage())
+      sdext.openImage((char *) 0);
 #endif
     // initialize time counter with first delta time
     demoTimeCnt = buf.readUIntVLen();
@@ -972,6 +1050,8 @@ namespace Ep128 {
   {
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+    cancelBasicHostSpeed();
+    cancelHostKeyboardSequence();
     stopDemo();
     if (haveTape() && getIsTapeMotorOn() && getTapeButtonState() != 0)
       throw Ep128Emu::Exception("Stop tape playback before recording a demo series");
@@ -1075,6 +1155,7 @@ namespace Ep128 {
   {
     if (cbmIEC)
       throw Ep128Emu::Exception("Disable CBM-MFT before snapshot or demo operations");
+    cancelBasicHostSpeed();
     const std::vector<Ep128Emu::DemoSeriesEntry> entries =
         Ep128Emu::DemoSeriesIndex::read(path);
     bool any = false;

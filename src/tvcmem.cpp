@@ -26,7 +26,9 @@ namespace TVC64 {
   {
     if (n >= 0xFC && isROM)
       throw Ep128Emu::Exception("video memory cannot be ROM");
-    if (n > 0x04 && n < 0xF8)
+    if (n > 0x04 && n < 0xF8 &&
+        !(isROM && (n == 5 || (n >= 0x10 && n <= 0x13) || (n >= 0x20 && n <= 0x23))) &&
+        !(!isROM && n >= 0x68 && n < 0xF8 && tvc256))
       throw Ep128Emu::Exception("invalid segment number");
     if (segmentTable[n] == (uint8_t *) 0)
       segmentTable[n] = new uint8_t[16384];
@@ -90,6 +92,7 @@ namespace TVC64 {
     : segmentTable((uint8_t **) 0),
       segmentROMTable((bool *) 0),
       currentPaging(0x3F00),
+      gameCardBank(7),
       totalRAMSegments(5),
       segment1IsExtension(false),
       breakPointTable((uint8_t *) 0),
@@ -322,8 +325,10 @@ namespace TVC64 {
   void Memory::loadROMSegment(uint8_t segment,
                               const uint8_t *data, size_t dataSize)
   {
-    if (segment > 0x04)
+    if (segment > 0x04 && !(segment == 5 || (segment >= 0x10 && segment <= 0x13) || (segment >= 0x20 && segment <= 0x23)))
       throw Ep128Emu::Exception("internal error: invalid ROM segment number");
+    if (segment >= 0x20 && data && dataSize && dataSize != 16384)
+      throw Ep128Emu::Exception("GameCard ROM segment must contain 16 KiB");
     if (!data)
       dataSize = 0;
     if (!dataSize) {
@@ -331,6 +336,17 @@ namespace TVC64 {
       deleteSegment(segment);
       return;
     }
+    std::vector<uint8_t> expandedROM;
+    if(segment==5 && dataSize==12288){ // official author binary: two contiguous 6 KiB banks
+      expandedROM.resize(16384,0xFF);std::memcpy(expandedROM.data(),data,6144);std::memcpy(expandedROM.data()+8192,data+6144,6144);data=expandedROM.data();dataSize=16384;
+    }
+    if (segment == 5 && dataSize != 16384)
+      throw Ep128Emu::Exception("TVC256 ROM must be 12 KiB packed or 16 KiB paged");
+    if (segment >= 0x10 && segment <= 0x13 && (!tvc256 || dataSize > 16384))
+      throw Ep128Emu::Exception("TVC256 RAM init requires the slot 2 ROM");
+    // A changed GameCard image always starts from the hardware reset bank.
+    if (segment >= 0x20)
+      gameCardBank = 7;
     // allocate memory for segment if necessary
     allocateSegment(segment, true);
     size_t  i = 0;
@@ -348,6 +364,9 @@ namespace TVC64 {
     }
     for ( ; i < 0x4000 || (i & 0x3FFF) != 0; i++)
       segmentTable[segment][i & 0x3FFF] = 0xFF;
+    if (segment == 5) configureTVC256(true);
+    if (segment >= 0x10 && segment <= 0x13 && tvc256)
+      std::memcpy(segmentTable[0xE8+segment-0x10],segmentTable[segment],16384);
     if ((segment == 0x02 || segment == 0x04) &&
         dataSize > 0 && dataSize <= 8192) {
       std::memcpy(&(segmentTable[segment][0x2000]),
@@ -357,11 +376,14 @@ namespace TVC64 {
 
   void Memory::deleteSegment(uint8_t segment)
   {
+    if (segment == 5 && tvc256) configureTVC256(false);
     if (segment >= 0xFC)
       throw Ep128Emu::Exception("cannot delete video memory segments");
     if (segmentTable[segment])
       delete[] segmentTable[segment];
     segmentTable[segment] = (uint8_t*) 0;
+    if (segment >= 0x20 && segment <= 0x23)
+      gameCardBank = 7;
     segmentROMTable[segment] = true;
     setPaging(currentPaging);
   }
@@ -370,6 +392,48 @@ namespace TVC64 {
   {
     for (unsigned int segment = 0x00U; segment < 0xFCU; segment++)
       deleteSegment(uint8_t(segment));
+  }
+
+  void Memory::configureTVC256(bool enabled)
+  {
+    if (enabled == bool(tvc256)) return;
+    if (enabled) {
+      tvc256.reset(new TVC256Card(*this));
+      try {
+        for (unsigned n=0x68;n<0xF8;n++) {
+          allocateSegment(uint8_t(n),false);
+          std::memset(segmentTable[n],0xFF,16384);
+        }
+      } catch (...) {
+        configureTVC256(false);throw;
+      }
+    } else {
+      tvc256.reset();
+      for (unsigned n=0x68;n<0xF8;n++) deleteSegment(uint8_t(n));
+      for (unsigned n=0x10;n<=0x13;n++) deleteSegment(uint8_t(n));
+    }
+    setPaging(currentPaging);
+  }
+  uint8_t Memory::readTVC256Fast(uint32_t addr) const
+  {
+    return addr >= (0xE8u<<14) && addr < (0xF8u<<14) ? readRaw(addr) : 0xFF;
+  }
+
+  bool Memory::hasGameCard() const
+  {
+    return isSegmentROM(0x20) && isSegmentROM(0x21) &&
+           isSegmentROM(0x22) && isSegmentROM(0x23);
+  }
+
+  void Memory::setGameCardBank(uint8_t bank)
+  {
+    gameCardBank = bank & 7;
+  }
+
+  uint8_t Memory::readGameCard(uint16_t addr) const
+  {
+    return readRaw((uint32_t(0x20 + (gameCardBank >> 1)) << 14) |
+                   (uint32_t(gameCardBank & 1) << 13) | (addr & 0x1FFF));
   }
 
   void Memory::setPaging(uint16_t n)
@@ -412,6 +476,17 @@ namespace TVC64 {
     case 0xC0:
       pageTable[3] = 0x02;              // EXT
       break;
+    }
+    if (tvc256) {
+      uint8_t p2=tvc256->reg(REG_MEMORY_P2), p3=tvc256->reg(REG_MEMORY_P3);
+      if (pageTable[2]==0xFA) {
+        if(p2<=15)pageTable[2]=0xE8+p2;
+        else if(p2==0x10)pageTable[2]=0x68+(tvc256->reg(REG_MEMORY_MAP_8M_P2_LOW)&127);
+      }
+      for(unsigned p:{0U,3U})if(pageTable[p]==0xFB){
+        if(p3<=15)pageTable[p]=0xE8+p3;
+        else if(p3==0x11)pageTable[p]=0x68+(tvc256->reg(REG_MEMORY_MAP_8M_P3_LOW)&127);
+      }
     }
     for (int i = 0; i < 8; i = i + 2) {
       long    offs = -(long(i) << 13);
@@ -524,8 +599,13 @@ namespace TVC64 {
 
   void Memory::saveState(Ep128Emu::File::Buffer& buf)
   {
-    buf.setPosition(0);
-    buf.writeUInt32(0x01000001);        // version number
+    buf.clear();
+    bool extendedROM = false;
+    for (unsigned i = 0x20; i <= 0x23; ++i)
+      extendedROM |= isSegmentROM(uint8_t(i));
+    buf.writeUInt32(tvc256 ? 0x01000003 : (extendedROM ? 0x01000002 : 0x01000001));
+    if (extendedROM || tvc256)
+      buf.writeByte(gameCardBank);
     buf.writeUInt16(currentPaging);
     buf.writeBoolean(segment1IsExtension);
     buf.writeByte(totalRAMSegments);
@@ -546,7 +626,16 @@ namespace TVC64 {
     buf.writeUInt32(uint32_t(extensionRAM.size()));
     for (size_t i = 0; i < extensionRAM.size(); i++)
       buf.writeByte(extensionRAM[i]);
-    for (int i = 0x00; i <= 0x04; i++) {
+    if(tvc256){
+      for(unsigned n=0x68;n<0xF8;n++) {
+        if(!isSegmentRAM(uint8_t(n)))throw Ep128Emu::Exception("missing TVC256 RAM owner");
+        buf.writeData(segmentTable[n],16384);
+      }
+      tvc256->save(buf);
+    }
+    for (int i = 0x00; i <= ((extendedROM || tvc256) ? 0x23 : 0x04); i++) {
+      if (i > 0x04 && i < 0x20 && !(tvc256 && (i==5 || (i>=0x10 && i<=0x13))))
+        continue;
       if (segmentTable[i] != (uint8_t *) 0 &&
           !(i == 0x01 && segment1IsExtension)) {
         buf.writeByte(uint8_t(i));
@@ -568,13 +657,17 @@ namespace TVC64 {
     buf.setPosition(0);
     // check version number
     unsigned int  version = buf.readUInt32();
-    if (!(version >= 0x01000000 && version <= 0x01000001)) {
+    if (!(version >= 0x01000000 && version <= 0x01000003)) {
       buf.setPosition(buf.getDataSize());
       throw Ep128Emu::Exception("incompatible TVC memory snapshot format");
     }
+    validateSnapshotLoad(version);
     // reset memory
     deleteAllSegments();
     try {
+      uint8_t savedBank = (version >= 0x01000002 ? buf.readByte() : 7);
+      if (savedBank > 7)
+        throw Ep128Emu::Exception("invalid GameCard bank in TVC snapshot");
       currentPaging = buf.readUInt16();
       segment1IsExtension = buf.readBoolean();
       // load RAM segments
@@ -604,11 +697,19 @@ namespace TVC64 {
         for (size_t i = 0; i < extensionRAM.size(); i++)
           extensionRAM[i] = buf.readByte();
       }
+      if(version>=0x01000003){
+        configureTVC256(true);
+        for(unsigned n=0x68;n<0xF8;n++)for(size_t j=0;j<16384;j++)segmentTable[n][j]=buf.readByte();
+        tvc256->load(buf);
+      }
       // load ROM segments
       while (buf.getPosition() < buf.getDataSize()) {
         uint8_t segment = buf.readByte();
-        if (segment > 0x04)
-          throw Ep128Emu::Exception("invalid ROM segment in TVC snapshot");
+        if ((segment > 0x04 && !(version >= 0x01000002 &&
+                                 segment >= 0x20 && segment <= 0x23) &&
+              !(version >= 0x01000003 && (segment==5 || (segment>=0x10 && segment<=0x13)))) ||
+            isSegmentROM(segment))
+          throw Ep128Emu::Exception("invalid or duplicate ROM segment in TVC snapshot");
         allocateSegment(segment, true);
         size_t firstByte =
             ((segment != 0x02 && segment != 0x04) ? 0 : 8192);
@@ -623,9 +724,14 @@ namespace TVC64 {
                       &(segmentTable[segment][8192]), 8192);
         }
       }
+      if(tvc256 && !isSegmentROM(5))throw Ep128Emu::Exception("missing TVC256 slot 2 ROM");
+      gameCardBank = hasGameCard() ? savedBank : 7;
       setPaging(currentPaging);
     }
     catch (...) {
+      deleteSegment(5);
+      for (uint8_t n = 0x20; n <= 0x23; ++n)
+        deleteSegment(n);
       segment1IsExtension = false;
       setRAMSize(48);
       setPaging(0x3F00);

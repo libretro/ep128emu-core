@@ -1,0 +1,429 @@
+--- a/third_party/plus4emu-iec/src/vc1541.cpp
++++ b/third_party/plus4emu-iec/src/vc1541.cpp
+@@ -24,6 +24,7 @@
+ #include "p4floppy.hpp"
+ #include "d64image.hpp"
+ #include "vc1541.hpp"
++#include <cstring>
+ 
+ static void defaultBreakPointCallback(void *userData,
+                                       int debugContext_, int type,
+@@ -136,6 +137,7 @@
+       void *userData, uint16_t addr)
+   {
+     VC1541& vc1541 = *(reinterpret_cast<VC1541 *>(userData));
++    if (vc1541.idleSeen) ++vc1541.idleOther;
+     uint8_t serialBusInput = uint8_t((vc1541.serialBus.getDATA() & 0x01)
+                                      | (vc1541.serialBus.getCLK() & 0x04)
+                                      | (vc1541.serialBus.getATN() & 0x80));
+@@ -148,6 +150,7 @@
+       void *userData, uint16_t addr)
+   {
+     VC1541& vc1541 = *(reinterpret_cast<VC1541 *>(userData));
++    if (vc1541.idleSeen) { if ((addr&15)==0) ++vc1541.idleRead; else ++vc1541.idleOther; }
+     vc1541.dataBusState = vc1541.via2.readRegister(addr & 0x000F);
+     return vc1541.dataBusState;
+   }
+@@ -196,6 +199,7 @@
+       void *userData, uint16_t addr, uint8_t value)
+   {
+     VC1541& vc1541 = *(reinterpret_cast<VC1541 *>(userData));
++    if (vc1541.idleSeen) ++vc1541.idleOther;
+     vc1541.dataBusState = value & 0xFF;
+     addr = addr & 0x000F;
+     vc1541.via1.writeRegister(addr, vc1541.dataBusState);
+@@ -206,6 +210,7 @@
+       void *userData, uint16_t addr, uint8_t value)
+   {
+     VC1541& vc1541 = *(reinterpret_cast<VC1541 *>(userData));
++    if (vc1541.idleSeen) { if ((addr&15)==0) ++vc1541.idleWrite; else ++vc1541.idleOther; }
+     vc1541.dataBusState = value & 0xFF;
+     addr = addr & 0x000F;
+     vc1541.via2.writeRegister(addr, vc1541.dataBusState);
+@@ -215,6 +220,7 @@
+ 
+   bool VC1541::updateMotors()
+   {
++    if (writebackFailed) return false;
+     int     prvTrackPosFrac = currentTrackFrac;
+     // 16 * (65536 / 128) cycles / 1000000 Hz = ~8.2 ms seek time
+     currentTrackFrac = currentTrackFrac + (steppingDirection * 128);
+@@ -242,8 +248,8 @@
+     }
+     if (currentTrackFrac <= -65536 || currentTrackFrac >= 65536) {
+       // done stepping one track
+-      // FIXME: should report errors ?
+-      (void) setCurrentTrack(currentTrack + (currentTrackFrac > 0 ? 1 : -1));
++      if (!setCurrentTrack(currentTrack + (currentTrackFrac > 0 ? 1 : -1)))
++        return false;
+     }
+     if (diskChangeCnt) {
+       diskChangeCnt--;
+@@ -279,9 +285,10 @@
+     int     oldTrackNum = currentTrack;
+     bool    retval = D64Image::setCurrentTrack(trackNum);
+     if (currentTrack != oldTrackNum) {
+-      // recalculate head position
+-      headPosition = (headPosition * trackSizeTable[trackNum])
+-                     / trackSizeTable[currentTrack];
++      // Preserve rotational phase across speed zones. The base class
++      // clamps trackNum; use the actual previous and current tracks.
++      headPosition = (headPosition * trackSizeTable[currentTrack])
++                     / trackSizeTable[oldTrackNum];
+     }
+     return retval;
+   }
+@@ -303,7 +310,7 @@
+     else {
+       // write mode
+       via2.setPortA(0xFF);
+-      if (headLoadedFlag && !writeProtectFlag) {
++      if (headLoadedFlag && !writeProtectFlag && !writebackFailed) {
+         trackDirtyFlag = true;
+         trackBuffer_GCR[headPosition] = via2.getPortA();
+       }
+@@ -353,7 +360,9 @@
+       spindleMotorSpeed(0),
+       diskChangeCnt(15625),
+       breakPointCallback(&defaultBreakPointCallback),
+-      breakPointCallbackUserData((void *) 0)
++      breakPointCallbackUserData((void *) 0),
++      idleAllowed(false), idleEscaped(false), idleArmed(false), idleSeen(false),
++      idlePending(0), idleCycles(0), idlePrevPC(0), idleRead(0), idleWrite(0), idleOther(0)
+   {
+     // clear RAM
+     for (int i = 0; i < 2048; i++)
+@@ -374,6 +383,7 @@
+   void VC1541::setROMImage(int n, const uint8_t *romData_)
+   {
+     if (n == 2) {
++      flushIdle(); idleAllowed=false;
+       if (romData_ != (uint8_t *) 0 &&
+           cpu.getMemoryReadCallback(0xC000) == &readMemory_Dummy) {
+         for (uint32_t i = 0x8000U; i <= 0xBFFFU; i++)
+@@ -394,6 +404,10 @@
+ 
+   void VC1541::setDiskImageFile(std::FILE *imageFile_, bool isReadOnly)
+   {
++    flushIdle();
++    // Refuse media replacement before changing the physical drive state.
++    if (!flushTrack())
++      throw Plus4Emu::Exception("D64 dirty track could not be written");
+     headLoadedFlag = false;
+     prvByteWasFF = false;
+     spindleMotorSpeed = 0;
+@@ -402,7 +416,12 @@
+     (void) setCurrentTrack(18);         // FIXME: should report errors ?
+     via2PortBInput &= uint8_t(0xEF);
+     via2.setPortB(via2PortBInput);
++    // Already at track 18. The image loader uses a temporary track-42
++    // sentinel to force a fresh read of track 18; this is not physical
++    // head movement. Preserve the true rotational position across it.
++    const int savedHeadPosition = headPosition;
+     D64Image::setImageFile(imageFile_, isReadOnly);
++    headPosition = savedHeadPosition;
+     // invert write protect sense input for 0.25 seconds so that the DOS can
+     // detect the disk change
+     via2PortBInput = uint8_t(writeProtectFlag ? (via2PortBInput | 0x10)
+@@ -467,7 +486,13 @@
+   PLUS4EMU_REGPARM1 void VC1541::processCallbackHighAccuracy(void *userData)
+   {
+     VC1541& vc1541 = *(reinterpret_cast<VC1541 *>(userData));
+-    vc1541.timeRemaining += (vc1541.serialBus.timesliceLength >> 1);
++    vc1541.processElapsed(vc1541.serialBus.timesliceLength >> 1);
++  }
++
++  void VC1541::processElapsed(int64_t delta)
++  {
++    VC1541& vc1541=*this;
++    vc1541.timeRemaining += delta;
+     if (PLUS4EMU_UNLIKELY(vc1541.timeRemaining < 0))
+       return;
+     do {
+@@ -492,8 +517,222 @@
+     } while (PLUS4EMU_UNLIKELY(vc1541.timeRemaining >= 0));
+   }
+ 
++  void VC1541::captureIdleState(IdleState& s) const
++  {
++    unsigned n=0;
++    std::memset(s.invariant,0,sizeof(s.invariant));
++    for (unsigned j=0;j<16;++j) s.invariant[n++]=via1.viaRegisters[j];
++    s.invariant[n++]=via1.portADataDirection;
++    s.invariant[n++]=via1.portARegister;
++    s.invariant[n++]=via1.portAInput;
++    s.invariant[n++]=via1.portALatch;
++    s.invariant[n++]=via1.portAOutput;
++    s.invariant[n++]=via1.portBDataDirection;
++    s.invariant[n++]=via1.portBRegister;
++    s.invariant[n++]=via1.portBInput;
++    s.invariant[n++]=via1.portBLatch;
++    s.invariant[n++]=via1.portBTimerOutputMask;
++    s.invariant[n++]=via1.portBTimerOutput;
++    s.invariant[n++]=via1.portBOutput;
++    s.invariant[n++]=via1.timer1Latch;
++    s.invariant[n++]=via1.timer1SingleShotMode;
++    s.invariant[n++]=via1.timer1SingleShotModeDone;
++    s.invariant[n++]=via1.timer2LatchL;
++    s.invariant[n++]=via1.timer2PulseCountingMode;
++    s.invariant[n++]=via1.timer2SingleShotModeDone;
++    s.invariant[n++]=via1.ca1Input;
++    s.invariant[n++]=via1.ca1Output;
++    s.invariant[n++]=via1.ca1IsOutput;
++    s.invariant[n++]=via1.ca1PositiveEdge;
++    s.invariant[n++]=via1.ca2Input;
++    s.invariant[n++]=via1.ca2Output;
++    s.invariant[n++]=via1.ca2IsOutput;
++    s.invariant[n++]=via1.cb1Input;
++    s.invariant[n++]=via1.cb1Output;
++    s.invariant[n++]=via1.cb1IsOutput;
++    s.invariant[n++]=via1.cb1PositiveEdge;
++    s.invariant[n++]=via1.cb2Input;
++    s.invariant[n++]=via1.cb2Output;
++    s.invariant[n++]=via1.cb2IsOutput;
++    s.invariant[n++]=via1.irqState;
++    s.invariant[n++]=via1.interruptFlag;
++    for (unsigned j=0;j<16;++j) s.invariant[n++]=via2.viaRegisters[j];
++    s.invariant[n++]=via2.portADataDirection;
++    s.invariant[n++]=via2.portARegister;
++    s.invariant[n++]=via2.portAInput;
++    s.invariant[n++]=via2.portALatch;
++    s.invariant[n++]=via2.portAOutput;
++    s.invariant[n++]=via2.portBDataDirection;
++    s.invariant[n++]=via2.portBRegister;
++    s.invariant[n++]=via2.portBInput;
++    s.invariant[n++]=via2.portBLatch;
++    s.invariant[n++]=via2.portBTimerOutputMask;
++    s.invariant[n++]=via2.portBTimerOutput;
++    s.invariant[n++]=via2.portBOutput;
++    s.invariant[n++]=via2.timer1Latch;
++    s.invariant[n++]=via2.timer1SingleShotMode;
++    s.invariant[n++]=via2.timer1SingleShotModeDone;
++    s.invariant[n++]=via2.timer2LatchL;
++    s.invariant[n++]=via2.timer2PulseCountingMode;
++    s.invariant[n++]=via2.timer2SingleShotModeDone;
++    s.invariant[n++]=via2.ca1Input;
++    s.invariant[n++]=via2.ca1Output;
++    s.invariant[n++]=via2.ca1IsOutput;
++    s.invariant[n++]=via2.ca1PositiveEdge;
++    s.invariant[n++]=via2.ca2Input;
++    s.invariant[n++]=via2.ca2Output;
++    s.invariant[n++]=via2.ca2IsOutput;
++    s.invariant[n++]=via2.cb1Input;
++    s.invariant[n++]=via2.cb1Output;
++    s.invariant[n++]=via2.cb1IsOutput;
++    s.invariant[n++]=via2.cb1PositiveEdge;
++    s.invariant[n++]=via2.cb2Input;
++    s.invariant[n++]=via2.cb2Output;
++    s.invariant[n++]=via2.cb2IsOutput;
++    s.invariant[n++]=via2.irqState;
++    s.invariant[n++]=via2.interruptFlag;
++    s.invariant[n++]=serialBusDelay;
++    s.invariant[n++]=deviceNumber;
++    s.invariant[n++]=dataBusState;
++    s.invariant[n++]=via1PortBInput;
++    s.invariant[n++]=via1PortBOutputChangeFlag;
++    s.invariant[n++]=headLoadedFlag;
++    s.invariant[n++]=prvByteWasFF;
++    s.invariant[n++]=via2PortBInput;
++    s.invariant[n++]=headPosition;
++    s.invariant[n++]=currentTrackFrac;
++    s.invariant[n++]=steppingDirection;
++    s.invariant[n++]=currentTrackStepperMotorPhase;
++    s.invariant[n++]=spindleMotorSpeed;
++    s.invariant[n++]=diskChangeCnt;
++    s.invariant[n++]=currentTrack;
++    s.invariant[n++]=nTracks;
++    s.invariant[n++]=trackDirtyFlag;
++    s.invariant[n++]=writebackFailed;
++    s.invariant[n++]=writeProtectFlag;
++    s.invariant[n++]=diskID;
++    s.invariant[n++]=idCharacter1;
++    s.invariant[n++]=idCharacter2;
++    s.invariant[n++]=haveBadSectorTable;
++    s.invariant[n++]=cpu.reg_PC;
++    s.invariant[n++]=cpu.reg_SR;
++    s.invariant[n++]=cpu.reg_AC;
++    s.invariant[n++]=cpu.reg_XR;
++    s.invariant[n++]=cpu.reg_YR;
++    s.invariant[n++]=cpu.reg_SP;
++    s.invariant[n++]=cpu.reg_TMP;
++    s.invariant[n++]=cpu.reg_L;
++    s.invariant[n++]=cpu.reg_H;
++    s.invariant[n++]=cpu.interruptDelayRegister;
++    s.invariant[n++]=cpu.interruptFlag;
++    s.invariant[n++]=cpu.resetFlag;
++    s.invariant[n++]=cpu.haltFlag;
++    s.invariant[n++]=cpu.newPCAddress;
++    s.invariant[n++]=int32_t(cpu.currentOpcode-cpu.opcodeTable);
++    std::memcpy(s.ram,memory_ram,sizeof(s.ram));
++    s.v1t1=via1.timer1Counter; s.v1t2=via1.timer2Counter;
++    s.v2t1=via2.timer1Counter; s.v2t2=via2.timer2Counter;
++    s.frac=shiftRegisterBitCntFrac; s.bit=shiftRegisterBitCnt; s.motor=motorUpdateCnt;
++  }
++  bool VC1541::idleGuard() const
++  {
++    const VIA6522& a=via1; const VIA6522& v=via2;
++    int speed=trackSpeedTable[currentTrack];
++    return idleAllowed && !idleEscaped && breakPointCallback==&defaultBreakPointCallback &&
++      !cpu.haveBreakPoints && !cpu.singleStepMode && !cpu.resetFlag && !cpu.haltFlag &&
++      serialBus.idleDrivePattern(deviceNumber) &&
++      !via1PortBOutputChangeFlag && !headLoadedFlag && !prvByteWasFF &&
++      !spindleMotorSpeed && !steppingDirection && !currentTrackFrac && !diskChangeCnt &&
++      !trackDirtyFlag && !writebackFailed && !(v.portBOutput&4) &&
++      (v.portBOutput&3)==currentTrackStepperMotorPhase && !v.ca2Output && v.ca2IsOutput &&
++      v.cb2Output && v.ca1Input && !v.portAInput && (via2PortBInput&128) &&
++      !a.irqState && !v.irqState && a.timer1SingleShotMode && a.timer1SingleShotModeDone &&
++      a.timer2SingleShotModeDone && v.timer2SingleShotModeDone && !a.timer2PulseCountingMode &&
++      !v.timer2PulseCountingMode && v.timer1Counter>=446 && !v.timer1SingleShotMode &&
++      shiftRegisterBitCntFrac>=0 && shiftRegisterBitCntFrac<speed;
++  }
++  void VC1541::advanceIdleState(IdleState& s,int speed)
++  {
++    s.v1t1=uint16_t(s.v1t1-446); s.v1t2=uint16_t(s.v1t2-446);
++    s.v2t1-=446; s.v2t2=uint16_t(s.v2t2-446);
++    int ticks=(4*446-s.frac+speed-1)/speed;
++    s.frac+=ticks*speed-4*446; s.bit=(s.bit+ticks)&7; s.motor=(s.motor-ticks*speed)&63;
++  }
++  void VC1541::applyIdleLoop()
++  {
++    via1.timer1Counter=uint16_t(via1.timer1Counter-446);
++    via1.timer2Counter=uint16_t(via1.timer2Counter-446);
++    via2.timer1Counter-=446; via2.timer2Counter=uint16_t(via2.timer2Counter-446);
++    int speed=trackSpeedTable[currentTrack];
++    int ticks=(4*446-shiftRegisterBitCntFrac+speed-1)/speed;
++    shiftRegisterBitCntFrac=int8_t(shiftRegisterBitCntFrac+ticks*speed-4*446);
++    shiftRegisterBitCnt=uint8_t((shiftRegisterBitCnt+ticks)&7);
++    motorUpdateCnt=int8_t((int(motorUpdateCnt)-ticks*speed)&63);
++  }
++  void VC1541::forgetIdle()
++  {
++    idleArmed=false; idleSeen=false; idleCycles=0; idlePrevPC=0;
++    idleRead=idleWrite=idleOther=0;
++  }
++  void VC1541::observeIdle()
++  {
++    unsigned pc=cpu.reg_PC;
++    if (pc==0xec00 && idlePrevPC!=pc && idleGuard()) {
++      IdleState now; captureIdleState(now);
++      if (idleSeen && idleCycles==446 && idleRead==1 && idleWrite==1 && !idleOther) {
++        advanceIdleState(idlePrevious,trackSpeedTable[currentTrack]);
++        idleArmed=std::memcmp(now.invariant,idlePrevious.invariant,sizeof(now.invariant))==0 &&
++          std::memcmp(now.ram,idlePrevious.ram,sizeof(now.ram))==0 &&
++          now.v1t1==idlePrevious.v1t1 && now.v1t2==idlePrevious.v1t2 &&
++          now.v2t1==idlePrevious.v2t1 && now.v2t2==idlePrevious.v2t2 &&
++          now.frac==idlePrevious.frac && now.bit==idlePrevious.bit && now.motor==idlePrevious.motor;
++      }
++      idlePrevious=now; idleSeen=true; idleCycles=idleRead=idleWrite=idleOther=0;
++    }
++    idlePrevPC=pc;
++  }
++  void VC1541::flushIdle()
++  {
++    unsigned n=idlePending; idlePending=0; forgetIdle();
++    const int64_t delta=serialBus.timesliceLength>>1;
++    for (unsigned j=0;j<n;++j) processElapsed(delta);
++  }
++  void VC1541::enableIdleOptimization(bool allowed)
++  {
++    flushIdle(); idleAllowed=allowed && !idleEscaped;
++  }
++  uint16_t VC1541::observedPC()
++  {
++    if (idlePending) flushIdle();
++    return cpu.reg_PC;
++  }
++  void VC1541::processIdleHalf()
++  {
++    const int64_t delta=serialBus.timesliceLength>>1;
++    if (!idleAllowed || idleEscaped || !serialBus.idleDrivePattern(deviceNumber)) {
++      if (idlePending) flushIdle();
++      processElapsed(delta); return;
++    }
++    const int64_t unit=int64_t(1)<<32;
++    if (!idleArmed) {
++      const int64_t before=timeRemaining;
++      processElapsed(delta);
++      idleCycles+=unsigned((before+delta-timeRemaining)/unit);
++      observeIdle(); return;
++    }
++    ++idlePending;
++    const int64_t t=timeRemaining+int64_t(idlePending)*delta;
++    if (t<int64_t(serialBusDelay)+445*unit) return;
++    if (!idleGuard()) { flushIdle(); return; }
++    const unsigned due=unsigned((t-serialBusDelay)/unit+1);
++    applyIdleLoop(); timeRemaining=t-446*unit; halfCycleFlag=false;
++    idlePending=0; processElapsed(0); forgetIdle();
++    if (due==446 && cpu.reg_PC==0xec00 && idleGuard()) idleArmed=true;
++  }
++
+   SerialDevice::ProcessCallbackPtr VC1541::getProcessCallback()
+   {
++    flushIdle(); idleAllowed=false;
+     return &processCallback;
+   }
+ 
+@@ -504,13 +743,15 @@
+ 
+   void VC1541::atnStateChangeCallback(bool newState)
+   {
++    flushIdle();
+     via1PortBOutputChangeFlag = true;
+     via1.setCA1(!newState);
+   }
+ 
+   void VC1541::reset()
+   {
+-    (void) flushTrack();        // FIXME: should report errors ?
++    flushIdle();
++    if (!writebackFailed) (void) flushTrack();
+     via1.reset();
+     via2.reset();
+     cpu.reset();
+@@ -522,11 +763,14 @@
+ 
+   M7501 * VC1541::getCPU()
+   {
++    flushIdle(); idleEscaped=true; idleAllowed=false;
+     return (&cpu);
+   }
+ 
+   const M7501 * VC1541::getCPU() const
+   {
++    VC1541* self=const_cast<VC1541*>(this);
++    self->flushIdle(); self->idleEscaped=true; self->idleAllowed=false;
+     return (&cpu);
+   }
+ 
+@@ -536,6 +780,7 @@
+                                          uint16_t addr, uint8_t value),
+                                      void *userData_)
+   {
++    flushIdle();
+     if (breakPointCallback_)
+       breakPointCallback = breakPointCallback_;
+     else
+@@ -545,6 +790,7 @@
+ 
+   uint8_t VC1541::readMemoryDebug(uint16_t addr) const
+   {
++    if (idlePending) const_cast<VC1541*>(this)->flushIdle();
+     if (addr < 0x8000) {
+       switch (addr & 0x1C00) {
+       case 0x0000:
+@@ -563,6 +809,7 @@
+ 
+   void VC1541::writeMemoryDebug(uint16_t addr, uint8_t value)
+   {
++    flushIdle();
+     if (addr < 0x8000) {
+       switch (addr & 0x1C00) {
+       case 0x0000:
+@@ -597,6 +844,7 @@
+ 
+   void VC1541::setSerialBusDelayOffset(int n)
+   {
++    flushIdle();
+     n = (n > -100 ? (n < 100 ? n : 100) : -100);
+     serialBusDelay = uint32_t(715827882 - (n * 4294967));
+   }

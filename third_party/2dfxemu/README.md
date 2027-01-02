@@ -5,10 +5,8 @@ A portable C99 behavioural model of 2dfx hardware for Enterprise and TVC emulato
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
-ctest --test-dir build --output-on-failure
 ```
 
-CMake 3.16 or later and a C99 compiler are required. Tests also build a C++11 connector example. When used with `add_subdirectory`, tests default to off; enable them with `-DTWODFX_BUILD_TESTS=ON`.
 
 ```cmake
 add_subdirectory(path/to/2dfx_portable_emulator)
@@ -20,10 +18,8 @@ The host-facing C ABI remains version 1. Guest command semantics are **2dfx 1.1.
 - `START_HERE.md`: integration entry point.
 - `docs/INTEGRATION.md`: ports, video, IRQ and lifecycle.
 - `docs/COMMAND_REFERENCE.md`: byte layouts and current semantics.
-- `docs/UPGRADING.md`: replacement and patch integration.
 - `docs/EGGS.md`: the 22 current demonstrations.
 - `docs/SNAPSHOT_FORMAT.md`: saved state.
-- `docs/TESTING.md`: reproducible tests.
 
 The module emits palette indices and coverage. The host applies the selected machine's palette and video behaviour. See `LICENSE`, `ASSET_LICENSES.md` and `CREDITS.md` for the code and asset terms.
 

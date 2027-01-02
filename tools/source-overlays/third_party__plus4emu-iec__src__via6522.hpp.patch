@@ -1,0 +1,10 @@
+--- a/third_party/plus4emu-iec/src/via6522.hpp
++++ b/third_party/plus4emu-iec/src/via6522.hpp
+@@ -25,6 +25,7 @@
+ namespace Plus4 {
+ 
+   class VIA6522 {
++    friend class VC1541;
+    private:
+     uint8_t   viaRegisters[16];
+     uint8_t   portADataDirection;

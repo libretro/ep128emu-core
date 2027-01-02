@@ -29,30 +29,4 @@ target_include_directories(twodfx_emu PRIVATE
   "${TWODFX_ROOT}/demos"
 )
 
-if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
-  set(TWODFX_BUILD_TESTS_DEFAULT ON)
-else()
-  set(TWODFX_BUILD_TESTS_DEFAULT OFF)
-endif()
-option(TWODFX_BUILD_TESTS "Build portable 2dfx tests" ${TWODFX_BUILD_TESTS_DEFAULT})
-if(TWODFX_BUILD_TESTS)
-  enable_language(CXX)
-  enable_testing()
-  add_executable(twodfx_eggs_smoke tests/test_eggs_smoke.c)
-  target_link_libraries(twodfx_eggs_smoke PRIVATE twodfx_emu)
-  add_test(NAME original_eggs_and_firmware_page COMMAND twodfx_eggs_smoke)
-  add_executable(twodfx_cpp_bridge_smoke tests/test_cpp_bridge.cpp)
-  set_target_properties(twodfx_cpp_bridge_smoke PROPERTIES
-    CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES)
-  target_include_directories(twodfx_cpp_bridge_smoke PRIVATE "${TWODFX_ROOT}/adapter")
-  target_link_libraries(twodfx_cpp_bridge_smoke PRIVATE twodfx_emu)
-  add_test(NAME cpp_adapter_compiles COMMAND twodfx_cpp_bridge_smoke)
-endif()
-
-if(TWODFX_BUILD_TESTS)
-  foreach(name protocol raster_vectors demo_state layers resource_queue rram corrections)
-    add_executable(twodfx_${name} tests/test_${name}.c)
-    target_link_libraries(twodfx_${name} PRIVATE twodfx_emu)
-    add_test(NAME ${name} COMMAND twodfx_${name})
-  endforeach()
-endif()
+# Standalone production library; emulator integration uses SCons.

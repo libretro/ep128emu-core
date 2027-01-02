@@ -45,6 +45,7 @@ namespace CPC464 {
       uint8_t   nSectors;               // number of sectors (0 to 29)
       uint8_t   gapLen;                 // gap 3 length
       uint8_t   fillerByte;             // filler byte (unused)
+      uint32_t  allocatedBytes;         // entire existing track extent
       uint32_t  sectorTableFileOffset;  // start position of sector table
     };                                  // in image file (0: no table/raw file)
     // ----------------
@@ -118,6 +119,9 @@ namespace CPC464 {
     virtual FDC765::CPCDiskError
         writeSector(const uint8_t *buf, int physicalSide, int physicalSector,
                     uint8_t& statusRegister1, uint8_t& statusRegister2);
+    FDC765::CPCDiskError formatTrack(int physicalSide, const uint8_t *ids,
+                                     unsigned int count, uint8_t sizeCode,
+                                     uint8_t gap, uint8_t filler);
     virtual void stepIn(int nSteps = 1);
     virtual void stepOut(int nSteps = 1);
     EP128EMU_INLINE int getRandomNumber(int n)
@@ -135,6 +139,7 @@ namespace CPC464 {
     FDC765_CPC();
     virtual ~FDC765_CPC();
     virtual void openDiskImage(int n, const char *fileName);
+    void restoreIdleSnapshot(bool motor, const uint8_t *tracks);
     bool syncDiskImage(int n) { return floppyDrives[n & 3].syncDiskImage(); }
     // External media state cannot be reconstructed by CPC snapshots.
     bool isDiskImageMounted(int n) const { return haveDisk(n); }
@@ -166,6 +171,9 @@ namespace CPC464 {
     virtual CPCDiskError writeSector(int physicalSector_,
                                      uint8_t& statusRegister1_,
                                      uint8_t& statusRegister2_);
+    virtual CPCDiskError formatTrack(const uint8_t *ids, unsigned int count,
+                                     uint8_t sizeCode, uint8_t gap,
+                                     uint8_t filler);
     virtual void stepIn(int driveNum, int nSteps = 1);
     virtual void stepOut(int driveNum, int nSteps = 1);
   };

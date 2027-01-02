@@ -78,6 +78,8 @@ namespace Ep128Emu {
     out.busyFlagHack = busyFlagHack;
     out.writeTrackSectorsRemaining = writeTrackSectorsRemaining;
     out.writeTrackState = writeTrackState;
+    out.turboTimingEnabled=turboTimingEnabled;
+    out.turboClockSelector=turboClockSelector;
     return true;
   }
 
@@ -88,7 +90,9 @@ namespace Ep128Emu {
             s.selectedDrive < count &&
             !hasPendingTiming() && (statusRegister & 1U) == 0U && !dataRequestFlag &&
             !floppyDrive->isDataTransfer() &&
-            (s.status & 1U) == 0U && !s.drq);
+            (s.status & 1U) == 0U && !s.drq &&
+            s.turboTimingEnabled==turboTimingEnabled && s.turboClockSelector<8U &&
+            (s.turboTimingEnabled || s.turboClockSelector==0));
   }
 
   bool WD177x::restoreRewindIdleState(
@@ -113,6 +117,7 @@ namespace Ep128Emu {
     busyFlagHack = s.busyFlagHack;
     writeTrackSectorsRemaining = s.writeTrackSectorsRemaining;
     writeTrackState = s.writeTrackState;
+    turboClockSelector=s.turboClockSelector;
     return true;
   }
 
@@ -170,8 +175,154 @@ namespace Ep128Emu {
 
   bool WD177x::timingEligible() const
   {
-    return timingModel && !isWD1773 && floppyDrive != &dummyFloppyDrive &&
+    return (timingModel || turboTimingEnabled) && !isWD1773 && floppyDrive != &dummyFloppyDrive &&
            floppyDrive->haveDisk() && !floppyDrive->isPhysicalDevice();
+  }
+
+  bool WD177x::strictTimingEligible() const
+  {
+    return turboTimingEnabled && timingEligible();
+  }
+
+  uint32_t WD177x::turboClockHz(unsigned selector)
+  {
+    static const uint32_t clocks[8] =
+        {8000000, 10000000, 13333333, 16000000,
+         8000000, 12000000, 9200000, 16000000};
+    return clocks[selector & 7U];
+  }
+
+  bool WD177x::setTurboTimingEnabled(bool enabled)
+  {
+    if (enabled == turboTimingEnabled) return true;
+    if ((statusRegister & 1U) || floppyDrive->isDataTransfer() || hasPendingTiming())
+      return false;
+    turboTimingEnabled = enabled;
+    turboClockSelector = 0;
+    return true;
+  }
+
+  void WD177x::setTurboClockSelector(uint8_t selector)
+  {
+    if (!turboTimingEnabled) return;
+    selector &= 7U;
+    const uint32_t oldHz=turboClockHz(turboClockSelector);
+    const uint32_t newHz=turboClockHz(selector);
+    // Mechanical rotation waits are independent of the controller clock.
+    if (strictTimingEligible() && oldHz != newHz && timingRemaining > 0 &&
+        timedPhase != NoTiming && timedPhase != SectorWait &&
+        timedPhase != DensityMismatch && timedPhase != WriteIndex) {
+      timingRemaining = (timingRemaining / newHz) * oldHz +
+                        (timingRemaining % newHz) * oldHz / newHz;
+    }
+    turboClockSelector=selector;
+  }
+
+  uint32_t WD177x::scaledDelayUs(uint32_t base) const
+  {
+    if (!strictTimingEligible()) return base;
+    return uint32_t((uint64_t(base)*8000000U + turboClockHz(turboClockSelector)/2U) /
+                    turboClockHz(turboClockSelector));
+  }
+
+  int64_t WD177x::strictByteInterval() const
+  {
+    // MFM: 256 WD input clocks per byte. Keep fractional microseconds
+    // in the existing NICK-slot accumulator (no per-byte rounding to slots).
+    return int64_t((UINT64_C(256000000)*timingClockHz +
+                    turboClockHz(turboClockSelector)/2U) /
+                    turboClockHz(turboClockSelector));
+  }
+
+  bool WD177x::strictDensityMatches() const
+  {
+    if (!strictTimingEligible()) return true;
+    const unsigned sectors=floppyDrive->getSectorsPerTrack();
+    const unsigned bytes=floppyDrive->getBytesPerSector();
+    const uint32_t hz=turboClockHz(turboClockSelector);
+    // Raw images contain no recorded density/flux metadata. For standard
+    // 300 rpm geometries use the conventional EXDOS media clock. For less
+    // common layouts use capacity only, not a fictional exact density.
+    if (bytes==512U) {
+      if(sectors<=11U) return hz==8000000U;
+      if(sectors==12U || sectors==13U) return hz==10000000U;
+      if(sectors==15U) return hz==13333333U;
+      if(sectors==18U) return hz==16000000U;
+    }
+    // A conservative minimum physical capacity for nonstandard geometry:
+    // sector payload plus typical ID/data framing, not exact track gaps.
+    return uint64_t(sectors)*(bytes+64U)+64U <= uint64_t(hz)/1280U;
+  }
+
+  void WD177x::beginStrictData()
+  {
+    const bool sectorWrite=(commandRegister & 0xE0)==0xA0;
+    const bool trackWrite=(commandRegister & 0xF0)==0xF0;
+    timedPhase=(sectorWrite || trackWrite) ? FirstWriteByte : ByteTransfer;
+    // The initial write request precedes the write gate. The WD sector
+    // command allows nine gap-byte times; WRITE TRACK allows three.
+    timingRemaining=strictByteInterval()*(sectorWrite?9:trackWrite?3:1);
+  }
+
+  void WD177x::clockFirstWrite()
+  {
+    if(dataRequestFlag){setError(0x04);return;}
+    if((commandRegister & 0xF0)==0xF0) {
+      // The first format byte is held until the next index mark.
+      const uint64_t phase=floppyDrive->getRotationPhase();
+      if(phase) {
+        timedPhase=WriteIndex;
+        const uint64_t delta=FloppyDrive::rotationPeriod()-phase;
+        timingRemaining += int64_t((delta+((UINT64_C(1)<<20)-1))>>20)*timingClockHz;
+        return;
+      }
+    } else {
+      timedPhase=WriteLead;
+      // Remaining MFM ID-to-data gap, sync and data address mark.
+      timingRemaining += 25*strictByteInterval();
+      return;
+    }
+    beginWriteStream();
+  }
+
+  void WD177x::beginWriteStream()
+  {
+    // Only now may the first staged data byte reach the media backend.
+    timedPhase=ByteTransfer;
+    dataRequestFlag=true;
+    statusRegister |= 0x02;
+    writeDataRegisterImpl(dataRegister);
+    if(timedPhase!=ByteTransfer)return;
+    timingRemaining += strictByteInterval();
+  }
+
+  void WD177x::acknowledgeStrictByte()
+  {
+    if (timedPhase==ByteTransfer) {
+      dataRequestFlag=false;
+      statusRegister &= uint8_t(~2);
+    }
+  }
+
+  void WD177x::clockStrictByte()
+  {
+    if(dataRequestFlag) {
+      // The next byte has arrived before the processor serviced DRQ.
+      statusRegister |= 0x04;
+      if((commandRegister & 0xE0)==0xA0 ||
+         (commandRegister & 0xF0)==0xF0) {
+        const bool first = (commandRegister & 0xF0)==0xF0 ?
+                          writeTrackState==0 : floppyDrive->getSectorBufferPosition()==0;
+        if(first) { setError(0x04); return; }
+        writeDataRegister(0); // missed data byte is written as zero
+      } else {
+        (void) readDataRegister(); // discard overwritten byte
+      }
+    }
+    if(timedPhase!=ByteTransfer) return; // last byte or error ended command
+    timingRemaining += strictByteInterval();
+    dataRequestFlag=true;
+    statusRegister |= 0x02;
   }
 
   bool WD177x::setStepTimingModel(unsigned model)
@@ -196,12 +347,12 @@ namespace Ep128Emu {
   {
     static const uint32_t wd1770[4] = {6000,12000,20000,30000};
     static const uint32_t wd1772[4] = {6000,12000,2000,3000};
-    return (timingModel == 2 ? wd1772 : wd1770)[commandRegister & 3U];
+    return scaledDelayUs((timingModel == 2 || (timingModel == 0 && turboTimingEnabled) ? wd1772 : wd1770)[commandRegister & 3U]);
   }
 
   uint32_t WD177x::settleDelayUs() const
   {
-    return timingModel == 2 ? 15000U : 30000U;
+    return scaledDelayUs(timingModel == 2 || (timingModel == 0 && turboTimingEnabled) ? 15000U : 30000U);
   }
 
   void WD177x::cancelTiming()
@@ -213,7 +364,8 @@ namespace Ep128Emu {
   {
     if (floppyDrive->getIsWriteProtected())
       statusRegister |= 0x40;
-    if ((commandRegister & 0x04) && !floppyDrive->checkCurrentTrack(trackRegister))
+    if ((commandRegister & 0x04) &&
+        (!floppyDrive->checkCurrentTrack(trackRegister) || !strictDensityMatches()))
       statusRegister |= 0x10;
     if (floppyDrive != &dummyFloppyDrive && floppyDrive->getIsTrack0())
       statusRegister |= 0x04;
@@ -258,7 +410,7 @@ namespace Ep128Emu {
     if (!stepsRemaining) { finishTimedSteps(); return; }
     steppingIn=timedDirection>0;
     timedPhase=FirstPulse;
-    timingRemaining=int64_t(24)*timingClockHz;
+    timingRemaining=int64_t(scaledDelayUs(24))*timingClockHz;
   }
 
   void WD177x::emitTimedPulse()
@@ -297,6 +449,10 @@ namespace Ep128Emu {
     }
     case SectorData: cancelTiming(); break; // CPU still owns any outstanding DRQ
     case SectorTail: completeSector(); break;
+    case ByteTransfer: clockStrictByte(); break;
+    case DensityMismatch: setError(0x10); break;
+    case FirstWriteByte: clockFirstWrite(); break;
+    case WriteLead: case WriteIndex: beginWriteStream(); break;
     default:break;
     }
   }
@@ -313,17 +469,60 @@ namespace Ep128Emu {
       // force interrupt
       return;
     }
+    const uint8_t lost = (strictTimingEligible() && stage>0) ?
+                         uint8_t(statusRegister & 4U) : uint8_t(0);
     if ((statusRegister & 0x01) == 0)   // store new command
       commandRegister = n;
     if (stage==0 && timingEligible() && (n & 0x80) &&
         (n & 0xF0) != 0xD0 && (n & 4)) {
-      dataRequestFlag=false;statusRegister=0x81;
+      dataRequestFlag=false;statusRegister=uint8_t(0x81 | lost);
       floppyDrive->motorOn();
       if(interruptRequestFlag){interruptRequestFlag=false;clearInterruptRequest();}
       floppyDrive->endDataTransfer();
       timedPhase=TransferDelay;
       timingRemaining=int64_t(settleDelayUs())*timingClockHz;
       return;
+    }
+    if(stage<2 && strictTimingEligible() && (n&0x80) &&
+       (n&0xF0)!=0xD0 && (n&0xF0)!=0xE0 &&
+       !((n&0xE0)==0xA0 && floppyDrive->getIsWriteProtected()) &&
+       !((n&0xF0)==0xF0 && floppyDrive->getIsWriteProtected()) &&
+       (!strictDensityMatches() || ((n&0xC0)==0x80 &&
+           (sectorRegister==0 || sectorRegister>floppyDrive->getSectorsPerTrack() ||
+            trackRegister!=floppyDrive->getCurrentTrack())))) {
+      // No matching ID can be decoded at the wrong media data rate.
+      // Keep BUSY for a bounded five-revolution search; never acquire or
+      // mutate the backing image before this check.
+      dataRequestFlag=false;
+      statusRegister=uint8_t(0x81 | lost);
+      floppyDrive->motorOn();
+      if(interruptRequestFlag){interruptRequestFlag=false;clearInterruptRequest();}
+      floppyDrive->endDataTransfer();
+      timedPhase=DensityMismatch;
+      timingRemaining=int64_t(1000000)*timingClockHz;
+      return;
+    }
+    if(stage<2 && strictTimingEligible() && (n&0xF0)==0xC0 &&
+       floppyDrive->getSectorsPerTrack()>0) {
+      // For READ ADDRESS, choose the next angular ID instead of always
+      // returning sector 1. This is the flat-image evenly spaced model.
+      const uint64_t period=FloppyDrive::rotationPeriod();
+      const uint64_t current=floppyDrive->getRotationPhase();
+      const unsigned sectors=floppyDrive->getSectorsPerTrack();
+      unsigned index=unsigned((current*sectors+period-1)/period);
+      if(index==sectors)index=0;
+      readAddressSector=uint8_t(index+1);
+      const uint64_t target=period*index/sectors;
+      const uint64_t delta=target>=current?target-current:period-current+target;
+      if(delta) {
+        dataRequestFlag=false;statusRegister=uint8_t(0x81 | lost);
+        floppyDrive->motorOn();
+        if(interruptRequestFlag){interruptRequestFlag=false;clearInterruptRequest();}
+        floppyDrive->endDataTransfer();
+        timedPhase=SectorWait;
+        timingRemaining=int64_t((delta+((UINT64_C(1)<<20)-1))>>20)*timingClockHz;
+        return;
+      }
     }
     // Approximate evenly spaced data starts on a 300rpm flat DD track.
     // Execute existing byte transfer only when the target sector arrives.
@@ -336,7 +535,7 @@ namespace Ep128Emu {
       const uint64_t current=floppyDrive->getRotationPhase();
       const uint64_t delta=target>=current?target-current:period-current+target;
       if(delta){
-        dataRequestFlag=false;statusRegister=0x81;floppyDrive->motorOn();
+        dataRequestFlag=false;statusRegister=uint8_t(0x81 | lost);floppyDrive->motorOn();
         if(interruptRequestFlag){interruptRequestFlag=false;clearInterruptRequest();}
         floppyDrive->endDataTransfer();
         timedPhase=SectorWait;
@@ -388,7 +587,7 @@ namespace Ep128Emu {
       // set motor on and busy flag
       // reset data request, lost data, record not found, and interrupt request
       dataRequestFlag = false;
-      statusRegister = 0x81;
+      statusRegister = uint8_t(0x81 | lost);
       if (floppyDrive != &dummyFloppyDrive && !isWD1773)
         floppyDrive->motorOn();
       if (interruptRequestFlag) {
@@ -442,7 +641,7 @@ namespace Ep128Emu {
       // set motor on and busy flag
       // reset data request, lost data, record not found, and interrupt request
       dataRequestFlag = false;
-      statusRegister = 0x81;
+      statusRegister = uint8_t(0x81 | lost);
       if (floppyDrive != &dummyFloppyDrive && !isWD1773)
         floppyDrive->motorOn();
       if (interruptRequestFlag) {
@@ -452,12 +651,13 @@ namespace Ep128Emu {
       floppyDrive->endDataTransfer();
       if ((n & 0x20) == 0) {            // READ ADDRESS
         if (!floppyDrive->startDataTransfer(floppyDrive->getCurrentTrack(),
-                                            1)) {
+                                            strictTimingEligible()?readAddressSector:1)) {
           statusRegister = statusRegister | 0x10;   // record not found
         }
         else {
           dataRequestFlag = true;
           statusRegister = statusRegister | 0x02;
+          if(strictTimingEligible())beginStrictData();
         }
       }
       else if ((n & 0x10) == 0) {       // READ TRACK (FIXME: unimplemented)
@@ -473,6 +673,7 @@ namespace Ep128Emu {
         else {
           dataRequestFlag = true;
           statusRegister = statusRegister | 0x02;
+          if(strictTimingEligible())beginStrictData();
           writeTrackSectorsRemaining = floppyDrive->getSectorsPerTrack();
           writeTrackState = 0;
         }
@@ -565,6 +766,7 @@ namespace Ep128Emu {
   void WD177x::beginSectorData()
   {
     if(!timingEligible())return;
+    if(strictTimingEligible()){beginStrictData();return;}
     timedPhase=SectorData;
     timingRemaining=int64_t(floppyDrive->getBytesPerSector())*32*timingClockHz;
   }
@@ -585,7 +787,7 @@ namespace Ep128Emu {
   {
     floppyDrive->endDataTransfer();
     dataRequestFlag=false;statusRegister &= uint8_t(~2);
-    if(timedPhase==SectorData && timingRemaining>0){
+    if((timedPhase==SectorData || timedPhase==ByteTransfer) && timingRemaining>0){
       timedPhase=SectorTail; // BUSY remains; DRQ off, IRQ after minimum time
       return;
     }
@@ -593,6 +795,27 @@ namespace Ep128Emu {
   }
 
   void WD177x::writeDataRegister(uint8_t n)
+  {
+    if(timedPhase==FirstWriteByte) {
+      if(dataRequestFlag) {
+        dataRegister=n;
+        dataRequestFlag=false;statusRegister &= uint8_t(~2);
+      }
+      return;
+    }
+    if(timedPhase==WriteLead||timedPhase==WriteIndex)return;
+    const bool paced=(timedPhase==ByteTransfer && dataRequestFlag);
+    const bool crc=paced && (commandRegister & 0xF0)==0xF0 &&
+                   ((writeTrackState & 31U)==12U || (writeTrackState & 31U)==18U) &&
+                   n==0xF7;
+    writeDataRegisterImpl(n);
+    if(paced) {
+      if(crc && timedPhase==ByteTransfer)timingRemaining += strictByteInterval();
+      acknowledgeStrictByte();
+    }
+  }
+
+  void WD177x::writeDataRegisterImpl(uint8_t n)
   {
     dataRegister = n;
     if (!dataRequestFlag)
@@ -765,6 +988,14 @@ namespace Ep128Emu {
 
   uint8_t WD177x::readDataRegister()
   {
+    const bool paced=(timedPhase==ByteTransfer && dataRequestFlag);
+    const uint8_t value=readDataRegisterImpl();
+    if(paced)acknowledgeStrictByte();
+    return value;
+  }
+
+  uint8_t WD177x::readDataRegisterImpl()
+  {
     if (!(dataRequestFlag && floppyDrive->isDataTransfer()))
       return dataRegister;
     if ((commandRegister & 0xE0) == 0x80) {
@@ -796,7 +1027,7 @@ namespace Ep128Emu {
         dataRegister = floppyDrive->getCurrentSide();
         break;
       case 2L:
-        dataRegister = 0x01;            // assume first sector of track
+        dataRegister = strictTimingEligible()?readAddressSector:0x01;
         break;
       case 3L:
         dataRegister = floppyDrive->getSectorLengthCode();
@@ -807,7 +1038,7 @@ namespace Ep128Emu {
           uint8_t   tmpBuf[4];
           tmpBuf[0] = floppyDrive->getCurrentTrack();
           tmpBuf[1] = floppyDrive->getCurrentSide();
-          tmpBuf[2] = 0x01;
+          tmpBuf[2] = strictTimingEligible()?readAddressSector:0x01;
           tmpBuf[3] = floppyDrive->getSectorLengthCode();
           uint16_t  tmp = calculateCRC(&(tmpBuf[0]), 4, 0xB230);
           if (floppyDrive->getSectorBufferPosition() == 4L)
@@ -819,8 +1050,10 @@ namespace Ep128Emu {
       }
       uint8_t tmp = 0;
       (void) floppyDrive->readByte(tmp);
-      if (floppyDrive->getSectorBufferPosition() >= 6L)
-        setError();
+      if (floppyDrive->getSectorBufferPosition() >= 6L) {
+        if(timedPhase==ByteTransfer)finishSector();
+        else setError();
+      }
     }
     return dataRegister;
   }
@@ -891,6 +1124,7 @@ namespace Ep128Emu {
     statusRegister = 0x00;
     sectorRegister = 1;
     if (isColdReset) {
+      turboClockSelector=0;
       trackRegister = 0xFF;
       dataRegister = 0xFF;
     }

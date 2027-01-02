@@ -1,0 +1,146 @@
+--- a/third_party/plus4emu-iec/src/d64image.cpp
++++ b/third_party/plus4emu-iec/src/d64image.cpp
+@@ -21,6 +21,11 @@
+ #include "d64image.hpp"
+ #include "system.hpp"
+ #include "fileio.hpp"
++#ifdef WIN32
++#  include <io.h>
++#else
++#  include <unistd.h>
++#endif
+ 
+ namespace Plus4 {
+ 
+@@ -392,52 +397,69 @@
+ 
+   bool D64Image::flushTrack(int trackNum)
+   {
+-    bool    retval = true;
++    if (!trackDirtyFlag)
++      return !writebackFailed;
++    writebackFailed = true;
+     if (trackNum < 0)
+       trackNum = currentTrack;
+-    if (trackDirtyFlag && !writeProtectFlag &&
+-        (trackNum >= 1 && trackNum <= nTracks)) {
+-      int     nSectors = sectorsPerTrackTable[trackNum];
+-      if (gcrDecodeTrack(trackNum, nSectors, trackSizeTable[trackNum]) > 0) {
+-        retval = false;
+-        if (std::fseek(imageFile, long(d64TrackOffsetTable[trackNum]),
+-                       SEEK_SET) >= 0) {
+-          if (std::fwrite(&(trackBuffer_D64[0]), sizeof(uint8_t),
+-                          (size_t(nSectors) * 256), imageFile)
+-              == (size_t(nSectors) * 256)) {
+-            if (std::fflush(imageFile) == 0)
+-              retval = true;
+-          }
+-        }
+-      }
+-      if (haveBadSectorTable) {
+-        retval = false;
+-        // update bad sector table
+-        if (std::fseek(imageFile, long((d64TrackOffsetTable[trackNum] >> 8)
+-                                       + d64TrackOffsetTable[nTracks + 1]),
+-                       SEEK_SET) >= 0) {
+-          if (std::fwrite(&(badSectorTable[0]),
+-                          sizeof(uint8_t), size_t(nSectors), imageFile)
+-              == size_t(nSectors)) {
+-            if (std::fflush(imageFile) == 0)
+-              retval = true;
+-          }
+-        }
+-      }
+-    }
++    if (!imageFile || writeProtectFlag ||
++        trackNum < 1 || trackNum > nTracks)
++      return false;
++    const int nSectors = sectorsPerTrackTable[trackNum];
++    const int decoded = gcrDecodeTrack(trackNum, nSectors,
++                                       trackSizeTable[trackNum]);
++    if (decoded <= 0)
++      return false;
++    // A plain D64 cannot represent a missing or damaged sector. Never
++    // replace its old bytes with a partially decoded track.
++    if (!haveBadSectorTable) {
++      if (decoded != nSectors)
++        return false;
++      for (int i = 0; i < nSectors; i++) {
++        if (badSectorTable[i] != 0x01)
++          return false;
++      }
++    }
++    const size_t dataSize = size_t(nSectors) * 256;
++    // A previous failed attempt may have set the stdio error indicator.
++    // Retry the same dirty track; do not clear its ownership on failure.
++    std::clearerr(imageFile);
++    if (std::fseek(imageFile, long(d64TrackOffsetTable[trackNum]),
++                   SEEK_SET) != 0 ||
++        std::fwrite(trackBuffer_D64, 1, dataSize, imageFile) != dataSize ||
++        std::fflush(imageFile) != 0 || std::ferror(imageFile))
++      return false;
++    if (haveBadSectorTable) {
++      if (std::fseek(imageFile, long((d64TrackOffsetTable[trackNum] >> 8)
++                                     + d64TrackOffsetTable[nTracks + 1]),
++                     SEEK_SET) != 0 ||
++          std::fwrite(badSectorTable, 1, size_t(nSectors), imageFile)
++              != size_t(nSectors) ||
++          std::fflush(imageFile) != 0 || std::ferror(imageFile))
++        return false;
++    }
++    // Successful stdio flush alone is not durable host persistence.
++#ifdef WIN32
++    if (_commit(_fileno(imageFile)) != 0)
++#else
++    if (::fsync(fileno(imageFile)) != 0)
++#endif
++      return false;
+     trackDirtyFlag = false;
+-    // return true on success
+-    return retval;
++    writebackFailed = false;
++    return true;
+   }
+ 
+   bool D64Image::setCurrentTrack(int trackNum)
+   {
+     bool    retval = true;
+     trackNum = (trackNum >= 1 ? (trackNum <= 42 ? trackNum : 42) : 1);
++    if (writebackFailed)
++      return false;
+     if (trackNum != currentTrack) {
+       // write old track to disk if it has been changed
+       if (!flushTrack(currentTrack))
+-        retval = false;
++        return false;
+       // read new track from disk
+       currentTrack = trackNum;
+       if (!readTrack(currentTrack))
+@@ -450,6 +472,7 @@
+ 
+   D64Image::D64Image()
+     : trackDirtyFlag(false),
++      writebackFailed(false),
+       currentTrack(42),
+       nTracks(0),
+       imageFile((std::FILE *) 0),
+@@ -471,7 +494,8 @@
+   D64Image::~D64Image()
+   {
+     if (imageFile) {
+-      (void) flushTrack();
++      if (!flushTrack())
++        std::fputs("CBM-MFT: forced teardown with unsaved D64 data\n", stderr);
+       std::fclose(imageFile);
+       imageFile = (std::FILE *) 0;
+       nTracks = 0;
+@@ -481,7 +505,8 @@
+   void D64Image::setImageFile(std::FILE *imageFile_, bool isReadOnly)
+   {
+     if (imageFile) {
+-      (void) flushTrack();              // FIXME: should report errors ?
++      if (!flushTrack())
++        throw Plus4Emu::Exception("D64 dirty track could not be written");
+       std::fclose(imageFile);
+       imageFile = (std::FILE *) 0;
+       nTracks = 0;

@@ -42,6 +42,7 @@ namespace Ep128Emu {
       int       threadStatus;
       float     speedPercentage;
       bool      isPaused;
+      bool      basicHostSpeedActive;
       bool      isDemoRecordingPending;
       size_t    rewindFramesAvailable;
       size_t    rewindTimelinePosition;
@@ -74,6 +75,11 @@ namespace Ep128Emu {
 #endif
     unsigned int    frameAdvanceRequests;
     float           timesliceLength;
+#ifdef EP128EMU_LIBRETRO_CORE
+    size_t          allowedRuntime = 0; // microseconds, protected by mutex_
+#endif
+    bool            baseSpeedUnlimited = false;
+    bool            basicHostSpeedActive = false;
     float           avgTimesliceLength;
     int             hostThreadPriority;
     double          prvTime;
@@ -249,6 +255,8 @@ namespace Ep128Emu {
      */
     void setFileIOState(const std::string& directory_, bool enabled_,
                         bool defaultDeviceIsFILE_);
+    // FIFO-ordered after all already queued key/focus reset events.
+    void requestDefaultDeviceCommand(bool isFILE);
     // Call only while VMThread::lock() is held: an explicit configuration
     // or reset supersedes all previously queued archive FILE: overrides.
     void invalidateQueuedFileIOStateLocked();
@@ -328,6 +336,11 @@ namespace Ep128Emu {
      * A zero or negative value means no limit.
      */
     void setSpeedPercentage(int speedPercentage_, bool audioClockDriven = false);
+#ifdef EP128EMU_LIBRETRO_CORE
+    // Frontend grants guest execution time and waits for completed slices.
+    void allowRunFor(size_t microseconds);
+    bool isReady();
+#endif
     void setHostThreadPriority(int priority_);
   // --------------------------------------------------------------------------
    private:
@@ -368,6 +381,19 @@ namespace Ep128Emu {
       {
       }
       virtual ~Message_FileIOState();
+      virtual void process();
+    };
+    class Message_DefaultDeviceCommand : public Message {
+     private:
+      uint64_t generation;
+      bool isFILE;
+     public:
+      Message_DefaultDeviceCommand(VMThread& vmThread_, bool isFILE_,
+                                   uint64_t generation_)
+        : Message(vmThread_), generation(generation_), isFILE(isFILE_)
+      {
+      }
+      virtual ~Message_DefaultDeviceCommand();
       virtual void process();
     };
     class Message_ClearRewind : public Message {

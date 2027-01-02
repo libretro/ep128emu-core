@@ -157,7 +157,15 @@ namespace ZX128 {
                          uint64_t(delayMs[value & 3U]) + 999U) / 1000U);
          }
          else {
-           typeIBusyCyclesRemaining = 0U;
+           const uint8_t status = controller.readStatusRegisterDebug();
+           // The original ROM waits for BUSY to assert after a command.
+           // An immediately rejected Type II/III command must still expose
+           // BUSY briefly; a forced interrupt must never assert it.
+           // 32 ULA clocks (~36 us) cover the ROM's initial polling loop,
+           // without changing the WD error, DRQ, IRQ or disk data.
+           typeIBusyCyclesRemaining =
+               ((value & 0xF0U) != 0xD0U && !(status & 1U) &&
+                (status & 0x5CU)) ? 32U : 0U;
          }
          break;
        case 1: controller.writeTrackRegister(value); break;

@@ -21,6 +21,8 @@
 #include "cpc464vm.hpp"
 #include "fdc765.hpp"
 #include "cpcdisk.hpp"
+#include <vector>
+#include <algorithm>
 
 namespace CPC464 {
 
@@ -257,9 +259,109 @@ namespace CPC464 {
 
   // --------------------------------------------------------------------------
 
+  // SNA v3 can store RAM as a legacy dump, as MEM0..MEM8 chunks, or
+  // both. Decode into a bounded temporary owner before resetting the VM.
+  static std::vector<uint8_t> decodeSNA3RAM(const Ep128Emu::File::Buffer& b)
+  {
+    const size_t blockSize = 65536U;
+    const unsigned maxBanks = 9;
+    const uint8_t *data = b.getData();
+    const size_t length = b.getDataSize();
+    if (length < 0xF0)
+      throw Ep128Emu::Exception("truncated CPC snapshot header");
+    const unsigned rawKB = unsigned(data[0x5B]) |
+                           (unsigned(data[0x5C]) << 8);
+    if ((rawKB & 63U) || rawKB > maxBanks * 64U)
+      throw Ep128Emu::Exception("invalid CPC snapshot RAM size");
+    const size_t rawBytes = size_t(rawKB) << 10;
+    if (rawBytes > length - 0xF0U)
+      throw Ep128Emu::Exception("truncated CPC snapshot memory");
+    std::vector<uint8_t> ram(maxBanks * blockSize, 0);
+    bool present[maxBanks] = {}, hasChunk[maxBanks] = {};
+    std::copy(data + 0xF0, data + 0xF0 + rawBytes, ram.begin());
+    for (unsigned i = 0; i < rawKB / 64U; ++i)
+      present[i] = true;
+    size_t pos = 0xF0 + rawBytes;
+    while (pos < length) {
+      if (length - pos < 8U)
+        throw Ep128Emu::Exception("truncated CPC snapshot chunk header");
+      const uint8_t *id = data + pos;
+      const uint32_t size = uint32_t(id[4]) | (uint32_t(id[5]) << 8) |
+                            (uint32_t(id[6]) << 16) | (uint32_t(id[7]) << 24);
+      pos += 8U;
+      if (size > length - pos)
+        throw Ep128Emu::Exception("truncated CPC snapshot chunk");
+      if (std::memcmp(id, "CPC+", 4) == 0)
+        throw Ep128Emu::Exception("CPC Plus snapshot is not supported");
+      if (std::memcmp(id, "MEM", 3) == 0 && id[3] >= '0' && id[3] <= '9') {
+        const unsigned bank = id[3] - '0';
+        if (bank >= maxBanks || hasChunk[bank] || size > blockSize)
+          throw Ep128Emu::Exception("invalid or duplicate CPC RAM chunk");
+        hasChunk[bank] = present[bank] = true;
+        uint8_t *out = ram.data() + bank * blockSize;
+        if (size == blockSize) {
+          std::copy(data + pos, data + pos + size, out);
+        }
+        else {
+          const size_t end = pos + size;
+          size_t p = pos, written = 0;
+          while (p < end) {
+            uint8_t value = data[p++];
+            size_t count = 1;
+            if (value == 0xE5) {
+              if (p == end)
+                throw Ep128Emu::Exception("truncated CPC RAM RLE marker");
+              count = data[p++];
+              if (!count)
+                count = 1;
+              else {
+                if (p == end)
+                  throw Ep128Emu::Exception("truncated CPC RAM RLE run");
+                value = data[p++];
+              }
+            }
+            if (count > blockSize - written)
+              throw Ep128Emu::Exception("CPC RAM RLE overflow");
+            std::fill(out + written, out + written + count, value);
+            written += count;
+          }
+          if (written != blockSize)
+            throw Ep128Emu::Exception("incomplete CPC RAM RLE block");
+        }
+      }
+      pos += size;             // skip unknown optional peripheral chunks
+    }
+    unsigned banks = maxBanks;
+    while (banks && !present[banks - 1])
+      --banks;
+    if (!(banks == 1 || banks == 2 || banks == 3 || banks == 5 || banks == 9))
+      throw Ep128Emu::Exception("unsupported CPC RAM expansion size");
+    for (unsigned i = 0; i < banks; ++i)
+      if (!present[i])
+        throw Ep128Emu::Exception("sparse CPC RAM expansion is not supported");
+    ram.resize(banks * blockSize);
+    return ram;
+  }
+
   void CPC464VM::loadSNAFile(Ep128Emu::File::Buffer& buf)
   {
     buf.setPosition(0);
+    if (buf.getDataSize() < 0xF0 || buf.getData()[0] < 1 ||
+        buf.getData()[0] > 3)
+      throw Ep128Emu::Exception("unsupported or truncated CPC snapshot");
+    std::vector<uint8_t> v3RAM;
+    const bool isV3 = buf.getData()[0] == 3;
+    if (isV3) {
+      const uint8_t *header = buf.getData();
+      const uint8_t machine = header[0x5D];
+      if (machine >= 4 || (header[0x15] & 3) > 2)
+        throw Ep128Emu::Exception("unsupported CPC snapshot configuration");
+      if (machine < 3 &&
+          memory.readRaw(0x00200006U) !=
+              (machine == 0 ? 0x80 : (machine == 1 ? 0x7B : 0x91)))
+        throw Ep128Emu::Exception("CPC snapshot requires matching system ROM");
+      v3RAM = decodeSNA3RAM(buf);
+    }
     stopDemo();
     this->reset(true);
     snapshotLoadFlag = true;
@@ -322,6 +424,8 @@ namespace CPC464 {
       updatePPIState();
       uint16_t  ramSize = buf.readByte();
       ramSize = ramSize | (uint16_t(buf.readByte()) << 8);
+      if (isV3)
+        ramSize = uint16_t(v3RAM.size() >> 10);
       if (ramSize > 576 || ((ramSize - 64) & (ramSize - 128)) != 0)
         throw Ep128Emu::Exception("invalid RAM size in CPC snapshot");
       if (version >= 2) {
@@ -341,6 +445,9 @@ namespace CPC464 {
           }
         }
       }
+      if (isV3 && !(memory.isSegmentRAM(uint8_t(ramSize >> 4) - 1) &&
+                    !memory.isSegmentRAM(uint8_t(ramSize >> 4))))
+        memory.setRAMSize(ramSize);
       if (!(memory.isSegmentRAM(uint8_t(ramSize >> 4) - 1) &&
             !memory.isSegmentRAM(uint8_t(ramSize >> 4)))) {
         if (ramSize == 64)
@@ -356,8 +463,27 @@ namespace CPC464 {
       }
       while (buf.getPosition() < 0xF0)
         (void) buf.readByte();
-      for (uint32_t i = 0U; i < (uint32_t(ramSize) << 10); i++)
-        memory.writeRaw(i, buf.readByte());
+      if (isV3) {
+        for (size_t i = 0; i < v3RAM.size(); ++i)
+          memory.writeRaw(uint32_t(i), v3RAM[i]);
+        // The SNA counter counts up (1, 2), our counter counts down.
+        const uint8_t vsyncDelay = buf.getData()[0xA2];
+        gateArrayVSyncDelay = (vsyncDelay == 1 || vsyncDelay == 2
+                               ? 3 - vsyncDelay : 0);
+        // FDD motor and physical track positions, without changing media.
+        floppyDrive->restoreIdleSnapshot(bool(buf.getData()[0x8C] & 1),
+                                         buf.getData() + 0x8D);
+        // Gate Array interrupt count and level have direct equivalents.
+        gateArrayIRQCounter = buf.getData()[0xA3] % 52;
+        if (buf.getData()[0xA4] & 1)
+          z80.triggerInterrupt();
+        else
+          z80.clearInterrupt();
+      }
+      else {
+        for (uint32_t i = 0U; i < (uint32_t(ramSize) << 10); i++)
+          memory.writeRaw(i, buf.readByte());
+      }
     }
     catch (...) {
       this->reset(true);

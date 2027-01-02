@@ -59,6 +59,13 @@ private:
   bool oldPauseFlag;
   bool runtimeHUDEnabled;
   bool tapeREMDisplayEnabled;
+  bool basicHostCommandsEnabled;
+  bool issue7ClockEnabled;
+  bool issue7ClockProfileEnabled;
+  bool turboExdosEnabled;
+  bool turboExdosProfileEnabled;
+  bool basicHostSpeedActive;
+  bool cancelBasicHostSpeedForManualAction();
   bool a02Enabled;
   bool a02ProfileEnabled;
   bool a02Profile122;
@@ -131,6 +138,10 @@ private:
   int printerOutputFormat;
   std::string printerOutputDirectory;
   std::FILE *printerOutputFile;
+  bool printerAutoName;
+  unsigned printerAutoPolls;
+  std::string printerAutoDirectory, printerAutoPending;
+  bool openAutoNamedPrinterFile();
   uint64_t printerOverflowReported;
   CbmPrinterSpool escpPrinterSpool;
   CbmPrinterPreviewWindow* escpPrinterPreview;
@@ -469,6 +480,7 @@ private:
   static void menuCallback_Machine_PrinterFormatText(Fl_Widget *o, void *v);
   static void menuCallback_Machine_PrinterFormatRaw(Fl_Widget *o, void *v);
   static void menuCallback_Machine_PrinterNewFile(Fl_Widget *o, void *v);
+  static void menuCallback_Machine_PrinterAutoListing(Fl_Widget *o, void *v);
   static void menuCallback_Machine_TapePlay(Fl_Widget *o, void *v);
   static void menuCallback_Machine_TapeForce(Fl_Widget *o, void *v);
   static void menuCallback_Machine_TapeSpin0(Fl_Widget *o, void *v);
@@ -544,8 +556,12 @@ private:
   static void menuCallback_Options_PPriority(Fl_Widget *o, void *v);
   static void menuCallback_Options_KbdConfig(Fl_Widget *o, void *v);
   static void menuCallback_Options_AppShortcuts(Fl_Widget *o, void *v);
+  void setDefaultFileIODevice(bool isFILE);
+  static void menuCallback_Options_DefaultFILE(Fl_Widget *, void *);
+  static void menuCallback_Options_DefaultDISK(Fl_Widget *, void *);
   static void menuCallback_Options_FileIODir(Fl_Widget *o, void *v);
   static void menuCallback_Debug_OpenDebugger(Fl_Widget *o, void *v);
+  static void menuCallback_Debug_EnterPoke(Fl_Widget *o, void *v);
   static void menuCallback_Help_About(Fl_Widget *o, void *v);
 public:
   Ep128EmuGUI(Ep128Emu::VideoDisplay& display_, Ep128Emu::AudioOutput& audioOutput_, Ep128Emu::VirtualMachine& vm_, Ep128Emu::VMThread& vmThread_, Ep128Emu::EmulatorConfiguration& config_) ;

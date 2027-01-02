@@ -1,0 +1,53 @@
+Third-party source and upstream references
+==========================================
+
+The emulator source and linked components are available from the release
+tag. The RAR and Win32 MP4 tools are separate executables. Their exact
+upstream sources and local build recipes are available as follows.
+
+Mac RAR helper (unar)
+- XADMaster: https://github.com/MacPaw/XADMaster/tree/7cb9ee0abbb163f261e4cb74501e15067032319c
+- UniversalDetector: https://github.com/MacPaw/universal-detector/tree/4eb832d999628edcd3d134e46bd35357c8c99a85
+- Local changes: remove the compile-time date from the help banner;
+  two macOS Makefiles. Both are supplied in tools/helper-sources/.
+
+Windows x86 MP4 export helper
+- FFmpeg: https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz
+  SHA-256: 464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c
+- x264: https://github.com/mirror/x264/tree/c24e06c2e184345ceb33eb20a15d1024d9fd3497
+- The matching source trees are unmodified. The actual build script
+  and pinned source manifests are supplied in tools/helper-sources/.
+
+To obtain the matching helper sources, run:
+  python3 tools/helper-sources/fetch-helpers.py helper-source
+The script retrieves the pinned upstream archives, verifies each required
+source file, applies the local RAR helper change and includes the build
+recipes. For macOS, run make -f Makefile.ep128emu-arm64 in the resulting
+xad/XADMaster directory. For the Win32 codec, run build-codec.sh from the
+output directory in a 32-bit MinGW environment. The actual helper source
+archives are not duplicated in the emulator release. See the included
+GPL/LGPL notices for individual terms.
+
+Pinned source dependencies and included components
+- 2DFX 1.1.4 and 1.2.2: portable sources supplied by Karoly Vaczko;
+  The exact portable core source is restored from https://github.com/HU-tango/ep128emu/tree/ea4c01686b5c8cea2ac926266739e034edb1d78b using the pinned source manifest. Both models retain their license and attribution notices.
+- EP128Emu original base: https://github.com/istvan-v/ep128emu/tree/606e801b5eedf223489c5b05134c669ada1e3d76
+  Where needed, the restored original decompressor sources use https://github.com/istvan-v/ep128emu/tree/080cccdf30730447b95388802f86783e521e564a
+  Original PortMidi, reSID, native file chooser and other unchanged files are restored from these exact sources.
+- plus4emu / IEC: https://github.com/istvan-v/plus4emu/tree/939e65233b227a47e5523eca149de8247176e28f
+  See third_party/plus4emu-iec/ORIGIN.json for source provenance.
+- SjASMep: https://github.com/istvan-v/sjasmep/tree/b3317a81a40506d19441d5724a97b357c8afbda9
+  The assembler source is restored from the pinned upstream revision for the standard utilities build.
+- SameBoy: https://github.com/LIJI32/SameBoy/tree/85eabb9db6f13ad51e9b9cc2fa3e2153128fc291 (OmniScale shader; see included license).
+- PortMidi: https://github.com/PortMidi/portmidi (see portmidi/license.txt).
+- FLTK: https://www.fltk.org/
+- SDL: https://www.libsdl.org/
+- PortAudio: https://www.portaudio.com/
+- libsndfile: https://libsndfile.github.io/libsndfile/
+- Lua: https://www.lua.org/
+- Original printer recording: https://commons.wikimedia.org/wiki/File:Star-LC-10-printer-01.ogg
+  See third_party/printer-audio/ORIGIN.md for attribution and regeneration.
+
+Generated icon outputs and runtime resources already available in the pinned public snapshot are restored in the same step; original editable icon artwork is retained.
+Before building, run python3 tools/restore-source.py to fetch the exact pinned sources and restore the local patches. The manifest checks each file.
+Each component retains its applicable license and copyright notices.

@@ -217,7 +217,10 @@ static void decompressFile(std::vector< unsigned char >& outBuf,
       outBuf.insert(outBuf.end(), tmpBuf.begin(), tmpBuf.end());
       return;
     }
-    catch (Ep128Emu::Exception) {
+    catch (const Ep128Emu::Exception&) {
+      // Only M0, M2 and M3 can carry legacy load addresses.
+      if (compressionType == 1 || compressionType > 3)
+        throw;
     }
     // if that fails, try old <64K format
     std::vector< std::vector< unsigned char > > tmpBuf2;
@@ -385,24 +388,37 @@ int main(int argc, char **argv)
       else if (tmp == "-n") {
         archiveFormat = false;
       }
-      else if (tmp == "-m") {
-        if (++i >= argc)
-          throw Ep128Emu::Exception("missing argument for -m");
-        compressionType = int(std::atoi(argv[i]));
-        if (!(compressionType >= -1 && compressionType <= 6))
-          throw Ep128Emu::Exception("invalid compression type");
-      }
-      else if (tmp.length() == 3 && tmp[0] == '-' && tmp[1] == 'm' &&
-               tmp[2] >= '0' && tmp[2] <= '6') {
-        compressionType = int(tmp[2] - '0');
-      }
-      else if (tmp == "-mz") {
-        compressionType = 5;
-      }
-      else if (tmp.length() > 4 && tmp[0] == '-' && tmp[1] == 'm' &&
-               tmp[2] == '6' && tmp[3] == ':') {
-        compressionType = 6;
-        m6Encoding = argv[i] + 4;
+      else if (tmp == "-m" || tmp == "-mz" ||
+               (tmp.length() == 3 && tmp[1] == 'm') ||
+               tmp.compare(0, 4, "-m6:") == 0) {
+        const char *encoding = (const char *) 0;
+        int type = -1;
+        if (tmp == "-m") {
+          if (++i >= argc)
+            throw Ep128Emu::Exception("missing argument for -m");
+          tmp = argv[i];
+          if (tmp == "-1")
+            type = -1;
+          else if (tmp.length() == 1 && tmp[0] >= '0' && tmp[0] <= '6')
+            type = int(tmp[0] - '0');
+          else
+            throw Ep128Emu::Exception("invalid compression type (expected 0 to 6)");
+        }
+        else if (tmp.length() > 3) {
+          if (tmp.length() == 4)
+            throw Ep128Emu::Exception("missing M6 encoding after -m6:");
+          type = 6;
+          // argv remains valid after tmp goes out of scope, also for --m6:.
+          encoding = argv[i] + (argv[i][1] == '-' ? 5 : 4);
+        }
+        else if (tmp == "-mz")
+          type = 5;
+        else if (tmp[2] >= '0' && tmp[2] <= '6')
+          type = int(tmp[2] - '0');
+        else
+          throw Ep128Emu::Exception("invalid compression type (expected 0 to 6)");
+        compressionType = type;
+        m6Encoding = encoding;
       }
       else if (tmp.length() == 2 && (tmp[1] >= '1' && tmp[1] <= '9')) {
         compressionLevel = int(tmp[1] - '0');
@@ -591,7 +607,8 @@ int main(int argc, char **argv)
     }
     if (compressionType != 0 && compressionType != 2 && compressionType != 3 &&
         !forceRawMode) {
-      throw Ep128Emu::Exception("output format requires -a or -raw");
+      throw Ep128Emu::Exception("M1, M4, M5 and M6 require -raw or -a "
+                                "(SFX programs support M0, M2 and M3)");
     }
     if (compressionType == 5 && maxOffset > 32768) {
       std::fprintf(stderr, "WARNING: using non-standard ZLib (-mz) format "
@@ -689,12 +706,19 @@ int main(int argc, char **argv)
       std::printf("        interpret all remaining arguments as file names\n");
       std::printf("    -h | -help | --help\n");
       std::printf("        print usage information\n");
-      std::printf("    -m0..m6 | -mz\n");
-      std::printf("        select compression type (default: 2, or "
-                  "automatically detected\n"
-                  "        when decompressing)\n");
-      std::printf("    -m6:ENCODING\n");
-      std::printf("        select compression type 6 with custom encoding\n");
+      std::printf("    -m0 ... -m6 | -mz\n"
+                  "        M0  LZ77 with Huffman coding and delta matches\n"
+                  "        M1  LZ77 with delta matches (p4compress variant)\n"
+                  "        M2  default Enterprise compression\n"
+                  "        M3  compact Z80 decompressor\n"
+                  "        M4  simplified M2 stream without load addresses\n"
+                  "        M5  zlib / Deflate (alias -mz)\n"
+                  "        M6  configurable LZ77 stream\n"
+                  "        Use -raw or -a for M1, M4, M5 and M6. Specify M1,\n"
+                  "        M4 and M6 explicitly for extraction and testing.\n");
+      std::printf("    -m6:ENCODING\n"
+                  "        Use the same encoding for compression, extraction\n"
+                  "        and testing. Default: FG0L,G,,12345678,0123456789ABCDEF\n");
       std::printf("    -1 ... -9\n");
       std::printf("        set compression level vs. speed (default: 5)\n");
       std::printf("    -X\n");

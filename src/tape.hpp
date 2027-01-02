@@ -23,7 +23,9 @@
 #include "ep128emu.hpp"
 
 #include <vector>
-#include <sndfile.h>
+#ifndef EXCLUDE_SOUND_LIBS
+#  include <sndfile.h>
+#endif
 
 namespace Ep128Emu {
 
@@ -352,6 +354,9 @@ namespace Ep128Emu {
     uint32_t  dataBlockBytesLeft;
     uint32_t  directRecordingSampleRate;
     uint32_t  directRecordingTimer;
+    uint32_t  cswSampleRate;
+    uint32_t  cswRemainder;
+    uint32_t  cswPulsesLeft;
     uint32_t  loopFilePos;
     size_t    loopStartTime;
     uint16_t  loopRepeatCnt;
@@ -374,6 +379,8 @@ namespace Ep128Emu {
     uint32_t convertPulseLength(uint32_t n, uint32_t clockFreq_ = 0U);
     void setPauseMode(uint32_t pauseLength_ = 0U);
     void readNextTZXBlock();
+    bool setStandardPilotCount();
+    bool cswNextPulse(bool advanceLevel);
     void directRecordingNextBit();
     void dataBlockNextBit();
     virtual void runOneSample_();
@@ -412,6 +419,7 @@ namespace Ep128Emu {
     virtual void deleteAllCuePoints();
   };
 
+#ifndef EXCLUDE_SOUND_LIBS
   class Tape_SoundFile : public Tape {
    public:
     class TapeFilter {
@@ -494,6 +502,8 @@ namespace Ep128Emu {
     void setParameters(int requestedChannel_, bool enableFIRFilter_,
                        float filterMinFreq_, float filterMaxFreq_);
   };
+
+#endif
 
   /*!
    * Open tape file 'fileName'. If the file does not exist yet, it may be

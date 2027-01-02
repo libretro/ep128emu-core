@@ -1,0 +1,12 @@
+--- a/portmidi/porttime/ptwinmm.c
++++ b/portmidi/porttime/ptwinmm.c
+@@ -31,7 +31,8 @@
+     time_callback = callback;
+     if (callback) {
+         timer_id = timeSetEvent(resolution, 1, winmm_time_callback,
+-            (DWORD_PTR) userData, TIME_PERIODIC | TIME_CALLBACK_FUNCTION);
++            (DWORD_PTR) userData, TIME_PERIODIC | TIME_CALLBACK_FUNCTION |
++                                 TIME_KILL_SYNCHRONOUS);
+         if (!timer_id) return ptHostError;
+     }
+     return ptNoError;

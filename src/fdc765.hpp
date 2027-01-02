@@ -188,6 +188,9 @@ namespace CPC464 {
     virtual CPCDiskError writeSector(int physicalSector_,
                                      uint8_t& statusRegister1_,
                                      uint8_t& statusRegister2_) = 0;
+    virtual CPCDiskError formatTrack(const uint8_t *ids, unsigned int count,
+                                     uint8_t sizeCode, uint8_t gap,
+                                     uint8_t filler) = 0;
     virtual void stepIn(int driveNum, int nSteps = 1) = 0;
     virtual void stepOut(int driveNum, int nSteps = 1) = 0;
   };

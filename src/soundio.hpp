@@ -23,8 +23,12 @@
 #include "ep128emu.hpp"
 #include "system.hpp"
 
-#include <sndfile.h>
-#include <portaudio.h>
+#ifndef EXCLUDE_SOUND_LIBS
+#  include <sndfile.h>
+#endif
+#ifndef EP128EMU_LIBRETRO_CORE
+#  include <portaudio.h>
+#endif
 #ifdef ENABLE_MIDI_PORT
 #  include <portmidi.h>
 #  include <porttime.h>
@@ -42,10 +46,12 @@ namespace Ep128Emu {
 
   class AudioOutput {
    private:
-    class MP3WriterThread;
     std::string outputFileName;
+#ifndef EXCLUDE_SOUND_LIBS
+    class MP3WriterThread;
     SNDFILE *soundFile;
     MP3WriterThread *mp3Writer;
+#endif
     void closeOutputFile_();
     void openOutputFile_();
    protected:
@@ -79,6 +85,10 @@ namespace Ep128Emu {
      * (in 16 bit signed PCM format) to the audio output device and file.
      */
     virtual void sendAudioData(const int16_t *buf, size_t nFrames);
+#ifdef EP128EMU_LIBRETRO_CORE
+    // Frontend owns the stereo output buffer; no native audio device.
+    virtual void forwardAudioData(int16_t *buf_out, size_t* nFrames, int expectedFrames) = 0;
+#endif
     // Called by the VM thread at emulation Pause/Resume boundaries. The
     // default implementation does not affect recorded PCM output.
     virtual void setEmulationPaused(bool paused);
@@ -95,6 +105,7 @@ namespace Ep128Emu {
     virtual void openDevice();
   };
 
+#ifndef EP128EMU_LIBRETRO_CORE
   class AudioOutput_PortAudio : public AudioOutput {
    private:
     struct Buffer {
@@ -171,6 +182,8 @@ namespace Ep128Emu {
     virtual void openDevice();
   };
 
+#endif
+
   // --------------------------------------------------------------------------
 
 #ifdef ENABLE_MIDI_PORT
@@ -179,9 +192,11 @@ namespace Ep128Emu {
   class MIDIPort {
    protected:
     VirtualMachine& vm;
+    Ep128Emu::Mutex portMidiStreamMutex;
     PortMidiStream  *portMidiInStream;
     PortMidiStream  *portMidiOutStream;
     int     portMidiDevNum;
+    bool    portMidiSystemMessages;
     // --------
     static void portTimeInCallback(PtTimestamp timestamp, void *userData);
     static void portTimeOutCallback(PtTimestamp timestamp, void *userData);
@@ -189,7 +204,7 @@ namespace Ep128Emu {
     MIDIPort(VirtualMachine& vm_);
     virtual ~MIDIPort();
     virtual std::vector< std::string > getDeviceList();
-    virtual void openDevice(int n);
+    virtual void openDevice(int n, bool allowSystemMessages = false);
   };
 #endif
 

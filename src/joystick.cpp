@@ -23,6 +23,7 @@
 #include "joystick.hpp"
 
 #include <cmath>
+#include <vector>
 #ifdef __APPLE__
 #  include <CoreFoundation/CoreFoundation.h>
 #  include <IOKit/hid/IOHIDManager.h>
@@ -81,8 +82,8 @@ namespace Ep128Emu {
       sdlInitialized(false),
       config()
   {
-    sdlDevices[0] = (void *) 0;
-    sdlDevices[1] = (void *) 0;
+    for (int i = 0; i < maxDevices; i++)
+      sdlDevices[i] = (void *) 0;
 #ifdef __APPLE__
     (void) sdlInitFlag;
 
@@ -112,7 +113,7 @@ namespace Ep128Emu {
         new const void *[size_t(deviceCount > 0 ? deviceCount : 1)];
     CFSetGetValues(devices, deviceList);
     int nDevices = 0;
-    for (CFIndex i = 0; i < deviceCount && nDevices < 2; i++) {
+    for (CFIndex i = 0; i < deviceCount && nDevices < maxDevices; i++) {
       IOHIDDeviceRef d = (IOHIDDeviceRef) deviceList[i];
       CFTypeRef pageObj =
           IOHIDDeviceGetProperty(d, CFSTR(kIOHIDPrimaryUsagePageKey));
@@ -148,6 +149,7 @@ namespace Ep128Emu {
       if (!elements)
         continue;
       CFIndex nElements = CFArrayGetCount(elements);
+      const int axisStart = axisCnt, buttonStart = buttonCnt, hatStart = hatCnt;
       for (CFIndex k = 0; k < nElements; k++) {
         IOHIDElementRef e =
             (IOHIDElementRef) CFArrayGetValueAtIndex(elements, k);
@@ -157,8 +159,11 @@ namespace Ep128Emu {
 
         if (page == 0x01 && usage == 0x39 &&
             (type == kIOHIDElementTypeInput_Misc ||
-             type == kIOHIDElementTypeInput_Axis) && hatCnt < 2) {
+             type == kIOHIDElementTypeInput_Axis) &&
+            (j < 2 ? hatCnt < 2 : hatCnt - hatStart < 1)) {
           povHats[hatCnt].devNum = j;
+          povHats[hatCnt].keyCode = keyCodeBase + (j < 2 ? 32 + 4 * hatCnt
+              : 40 + 20 * (j - 2) + 16 + 4 * (hatCnt - hatStart));
           povHats[hatCnt].hatNum = int(usage);
           povHats[hatCnt].nativeElement = (void *) e;
           CFRetain(e);
@@ -168,8 +173,10 @@ namespace Ep128Emu {
         }
 
         if (page == 0x09 && type == kIOHIDElementTypeInput_Button &&
-            buttonCnt < 16) {
+            (j < 2 ? buttonCnt < 16 : buttonCnt - buttonStart < 8)) {
           buttons[buttonCnt].devNum = j;
+          buttons[buttonCnt].keyCode = keyCodeBase + (j < 2 ? 16 + buttonCnt
+              : 40 + 20 * (j - 2) + 8 + buttonCnt - buttonStart);
           buttons[buttonCnt].buttonNum = int(usage);
           buttons[buttonCnt].nativeElement = (void *) e;
           CFRetain(e);
@@ -186,12 +193,15 @@ namespace Ep128Emu {
               usage == 0x36 || usage == 0x37));
         if (isAxisUsage &&
             (type == kIOHIDElementTypeInput_Misc ||
-             type == kIOHIDElementTypeInput_Axis) && axisCnt < 8) {
+             type == kIOHIDElementTypeInput_Axis) &&
+            (j < 2 ? axisCnt < 8 : axisCnt - axisStart < 4)) {
           CFIndex mn = IOHIDElementGetLogicalMin(e);
           CFIndex mx = IOHIDElementGetLogicalMax(e);
           if (mx <= mn)
             continue;
           axes[axisCnt].devNum = j;
+          axes[axisCnt].keyCode = keyCodeBase + (j < 2 ? 2 * axisCnt
+              : 40 + 20 * (j - 2) + 2 * (axisCnt - axisStart));
           axes[axisCnt].axisNum = int(usage);
           axes[axisCnt].nativeElement = (void *) e;
           CFRetain(e);
@@ -223,8 +233,8 @@ namespace Ep128Emu {
     }
     int   nDevices = SDL_NumJoysticks();
     int   j = 0;
-    int   prvDevNum = -1;
-    for (int i = 0; i < nDevices && j < 2; i++) {
+    std::vector<bool> selected(size_t(nDevices > 0 ? nDevices : 0), false);
+    for (int i = 0; i < nDevices && j < maxDevices; i++) {
       SDL_Joystick  *joy_ = SDL_JoystickOpen(i);
       if (!joy_)
         continue;
@@ -236,10 +246,10 @@ namespace Ep128Emu {
         continue;
       }
       sdlDevices[j++] = joy_;
-      prvDevNum = i;
+      selected[size_t(i)] = true;
     }
-    for (int i = 0; i < nDevices && j < 2; i++) {
-      if (i == prvDevNum)
+    for (int i = 0; i < nDevices && j < maxDevices; i++) {
+      if (selected[size_t(i)])
         continue;
       SDL_Joystick  *joy_ = SDL_JoystickOpen(i);
       if (!joy_)
@@ -252,15 +262,16 @@ namespace Ep128Emu {
         continue;
       }
       sdlDevices[j++] = joy_;
-      prvDevNum = i;
+      selected[size_t(i)] = true;
     }
-    for (int i = 0; i < nDevices && j < 2; i++) {
-      if (i == prvDevNum)
+    for (int i = 0; i < nDevices && j < maxDevices; i++) {
+      if (selected[size_t(i)])
         continue;
       SDL_Joystick  *joy_ = SDL_JoystickOpen(i);
       if (!joy_)
         continue;
       sdlDevices[j++] = joy_;
+      selected[size_t(i)] = true;
     }
     if (!j)
       return;
@@ -270,29 +281,35 @@ namespace Ep128Emu {
       int   axisCnt_ = SDL_JoystickNumAxes(joy_);
       int   buttonCnt_ = SDL_JoystickNumButtons(joy_);
       int   hatCnt_ = SDL_JoystickNumHats(joy_);
-      if (j == 0 && nDevices > 1) {
+      if ((j == 0 && nDevices > 1) || j >= 2) {
         axisCnt_ = (axisCnt_ < 4 ? axisCnt_ : 4);
         buttonCnt_ = (buttonCnt_ < 8 ? buttonCnt_ : 8);
         hatCnt_ = (hatCnt_ < 1 ? hatCnt_ : 1);
       }
-      for (int i = 0; i < axisCnt_ && axisCnt < 8; i++) {
+      for (int i = 0; i < axisCnt_ && (j >= 2 || axisCnt < 8); i++) {
         axes[axisCnt].devNum = j;
+        axes[axisCnt].keyCode = keyCodeBase + (j < 2 ? 2 * axisCnt
+            : 40 + 20 * (j - 2) + 0 + 2 * i);
         axes[axisCnt].axisNum = i;
         axes[axisCnt].nativeElement = (void *) 0;
         axes[axisCnt].prvInputState = 0;
         axes[axisCnt].prvOutputState = 0;
         axisCnt++;
       }
-      for (int i = 0; i < buttonCnt_ && buttonCnt < 16; i++) {
+      for (int i = 0; i < buttonCnt_ && (j >= 2 || buttonCnt < 16); i++) {
         buttons[buttonCnt].devNum = j;
+        buttons[buttonCnt].keyCode = keyCodeBase + (j < 2 ? 16 + buttonCnt
+            : 40 + 20 * (j - 2) + 8 + i);
         buttons[buttonCnt].buttonNum = i;
         buttons[buttonCnt].nativeElement = (void *) 0;
         buttons[buttonCnt].prvInputState = false;
         buttons[buttonCnt].prvOutputState = false;
         buttonCnt++;
       }
-      for (int i = 0; i < hatCnt_ && hatCnt < 2; i++) {
+      for (int i = 0; i < hatCnt_ && (j >= 2 || hatCnt < 2); i++) {
         povHats[hatCnt].devNum = j;
+        povHats[hatCnt].keyCode = keyCodeBase + (j < 2 ? 32 + 4 * hatCnt
+            : 40 + 20 * (j - 2) + 16 + 4 * i);
         povHats[hatCnt].hatNum = i;
         povHats[hatCnt].nativeElement = (void *) 0;
         povHats[hatCnt].prvState = 0;
@@ -305,7 +322,7 @@ namespace Ep128Emu {
 #endif
   }
 
-  void JoystickInput::closeMacOSDevices()
+  void JoystickInput::closeDevices()
   {
 #ifdef __APPLE__
     for (int i = 0; i < axisCnt; i++) {
@@ -323,7 +340,7 @@ namespace Ep128Emu {
         CFRelease((CFTypeRef) povHats[i].nativeElement);
       povHats[i].nativeElement = (void *) 0;
     }
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < maxDevices; i++) {
       if (sdlDevices[i]) {
         IOHIDDeviceRef d = (IOHIDDeviceRef) sdlDevices[i];
         IOHIDDeviceClose(d, kIOHIDOptionsTypeNone);
@@ -336,24 +353,25 @@ namespace Ep128Emu {
       CFRelease(manager);
       nativeManager = (void *) 0;
     }
+#elif defined(HAVE_SDL_H)
+    for (int i = 0; i < maxDevices; i++) {
+      if (sdlDevices[i])
+        SDL_JoystickClose(reinterpret_cast<SDL_Joystick *>(sdlDevices[i]));
+      sdlDevices[i] = (void *) 0;
+    }
+#endif
     axisCnt = 0;
     buttonCnt = 0;
     hatCnt = 0;
     haveJoystick = false;
     eventCnt = 0;
     eventIndex = 0;
-#endif
   }
 
   JoystickInput::~JoystickInput()
   {
-#ifdef __APPLE__
-    closeMacOSDevices();
-#elif defined(HAVE_SDL_H)
-    if (sdlDevices[0])
-      SDL_JoystickClose(reinterpret_cast<SDL_Joystick *>(sdlDevices[0]));
-    if (sdlDevices[1])
-      SDL_JoystickClose(reinterpret_cast<SDL_Joystick *>(sdlDevices[1]));
+    closeDevices();
+#if !defined(__APPLE__) && defined(HAVE_SDL_H)
     if (sdlInitialized)
       SDL_Quit();
 #endif
@@ -365,10 +383,10 @@ namespace Ep128Emu {
     IOHIDElementRef e = (IOHIDElementRef) axes[n].nativeElement;
     IOHIDDeviceRef d = (IOHIDDeviceRef) sdlDevices[axes[n].devNum];
     if (!e || !d)
-      return axes[n].prvInputState;
+      return 0;
     IOHIDValueRef v = (IOHIDValueRef) 0;
     if (IOHIDDeviceGetValue(d, e, &v) != kIOReturnSuccess || !v)
-      return axes[n].prvInputState;
+      return 0;
     long long raw = IOHIDValueGetIntegerValue(v);
     long long mn = (long long) IOHIDElementGetLogicalMin(e);
     long long mx = (long long) IOHIDElementGetLogicalMax(e);
@@ -396,10 +414,10 @@ namespace Ep128Emu {
     IOHIDElementRef e = (IOHIDElementRef) buttons[n].nativeElement;
     IOHIDDeviceRef d = (IOHIDDeviceRef) sdlDevices[buttons[n].devNum];
     if (!e || !d)
-      return buttons[n].prvInputState;
+      return false;
     IOHIDValueRef v = (IOHIDValueRef) 0;
     if (IOHIDDeviceGetValue(d, e, &v) != kIOReturnSuccess || !v)
-      return buttons[n].prvInputState;
+      return false;
     return (IOHIDValueGetIntegerValue(v) != 0);
 #elif defined(HAVE_SDL_H)
     return bool(SDL_JoystickGetButton(
@@ -417,10 +435,10 @@ namespace Ep128Emu {
     IOHIDElementRef e = (IOHIDElementRef) povHats[n].nativeElement;
     IOHIDDeviceRef d = (IOHIDDeviceRef) sdlDevices[povHats[n].devNum];
     if (!e || !d)
-      return povHats[n].prvState;
+      return 0;
     IOHIDValueRef v = (IOHIDValueRef) 0;
     if (IOHIDDeviceGetValue(d, e, &v) != kIOReturnSuccess || !v)
-      return povHats[n].prvState;
+      return 0;
     long long raw = IOHIDValueGetIntegerValue(v);
     long long mn = (long long) IOHIDElementGetLogicalMin(e);
     long long mx = (long long) IOHIDElementGetLogicalMax(e);
@@ -451,9 +469,11 @@ namespace Ep128Emu {
   int JoystickInput::getEvent(bool ignoreConfig, bool checkLock)
   {
 #if defined(__APPLE__) || defined(HAVE_SDL_H)
-    if (!haveJoystick)
-      return 0;
     mutex_.lock();
+    if (!haveJoystick) {
+      mutex_.unlock();
+      return 0;
+    }
     if ((!ignoreConfig && !config.enableJoystick) || (checkLock && lockFlag)) {
       mutex_.unlock();
       return 0;
@@ -512,10 +532,10 @@ namespace Ep128Emu {
           if (newState > axes[i].prvInputState) {
             if (newState >= (-thresholdInt)) {
               if (axes[i].prvOutputState < 0)
-                events[eventCnt++] = -(keyCodeBase + (i << 1));
+                events[eventCnt++] = -(axes[i].keyCode);
               if (newState >= thresholdInt) {
                 if (axes[i].prvOutputState <= 0)
-                  events[eventCnt++] = (keyCodeBase + (i << 1) + 1);
+                  events[eventCnt++] = (axes[i].keyCode + 1);
                 axes[i].prvOutputState = 1;
               }
               else
@@ -525,10 +545,10 @@ namespace Ep128Emu {
           else if (newState < axes[i].prvInputState) {
             if (newState < thresholdInt) {
               if (axes[i].prvOutputState > 0)
-                events[eventCnt++] = -(keyCodeBase + (i << 1) + 1);
+                events[eventCnt++] = -(axes[i].keyCode + 1);
               if (newState < (-thresholdInt)) {
                 if (axes[i].prvOutputState >= 0)
-                  events[eventCnt++] = (keyCodeBase + (i << 1));
+                  events[eventCnt++] = (axes[i].keyCode);
                 axes[i].prvOutputState = -1;
               }
               else
@@ -548,13 +568,13 @@ namespace Ep128Emu {
           }
           if (newOutputState != axes[i].prvOutputState) {
             if (axes[i].prvOutputState < 0)
-              events[eventCnt++] = -(keyCodeBase + (i << 1));
+              events[eventCnt++] = -(axes[i].keyCode);
             else if (axes[i].prvOutputState > 0)
-              events[eventCnt++] = -(keyCodeBase + (i << 1) + 1);
+              events[eventCnt++] = -(axes[i].keyCode + 1);
             if (newOutputState < 0)
-              events[eventCnt++] = (keyCodeBase + (i << 1));
+              events[eventCnt++] = (axes[i].keyCode);
             else if (newOutputState > 0)
-              events[eventCnt++] = (keyCodeBase + (i << 1) + 1);
+              events[eventCnt++] = (axes[i].keyCode + 1);
             axes[i].prvOutputState = newOutputState;
           }
         }
@@ -574,9 +594,9 @@ namespace Ep128Emu {
           buttons[i].prvInputState = newState;
         if (newState != buttons[i].prvOutputState) {
           if (newState)
-            events[eventCnt++] = (keyCodeBase + 16 + i);
+            events[eventCnt++] = (buttons[i].keyCode);
           else
-            events[eventCnt++] = -(keyCodeBase + 16 + i);
+            events[eventCnt++] = -(buttons[i].keyCode);
           buttons[i].prvOutputState = newState;
         }
       }
@@ -590,10 +610,10 @@ namespace Ep128Emu {
         if (newState > axes[i].prvInputState) {
           if (newState >= -8192) {
             if (axes[i].prvOutputState < 0)
-              events[eventCnt++] = -(keyCodeBase + (i << 1));
+              events[eventCnt++] = -(axes[i].keyCode);
             if (newState >= 24576) {
               if (axes[i].prvOutputState <= 0)
-                events[eventCnt++] = (keyCodeBase + (i << 1) + 1);
+                events[eventCnt++] = (axes[i].keyCode + 1);
               axes[i].prvOutputState = 1;
             }
             else if (newState < 8192)
@@ -603,10 +623,10 @@ namespace Ep128Emu {
         else if (newState < axes[i].prvInputState) {
           if (newState < 8192) {
             if (axes[i].prvOutputState > 0)
-              events[eventCnt++] = -(keyCodeBase + (i << 1) + 1);
+              events[eventCnt++] = -(axes[i].keyCode + 1);
             if (newState < -24576) {
               if (axes[i].prvOutputState >= 0)
-                events[eventCnt++] = (keyCodeBase + (i << 1));
+                events[eventCnt++] = (axes[i].keyCode);
               axes[i].prvOutputState = -1;
             }
             else if (newState >= -8192)
@@ -619,9 +639,9 @@ namespace Ep128Emu {
         bool    newState = readButtonValue(i);
         if (newState != buttons[i].prvInputState) {
           if (newState)
-            events[eventCnt++] = (keyCodeBase + 16 + i);
+            events[eventCnt++] = (buttons[i].keyCode);
           else
-            events[eventCnt++] = -(keyCodeBase + 16 + i);
+            events[eventCnt++] = -(buttons[i].keyCode);
           buttons[i].prvInputState = newState;
           buttons[i].prvOutputState = newState;
         }
@@ -633,27 +653,27 @@ namespace Ep128Emu {
       if (changeMask) {
         if (changeMask & int(joystickHatRight)) {
           if (newState & int(joystickHatRight))
-            events[eventCnt++] = (keyCodeBase + 32 + (i << 2));
+            events[eventCnt++] = (povHats[i].keyCode);
           else
-            events[eventCnt++] = -(keyCodeBase + 32 + (i << 2));
+            events[eventCnt++] = -(povHats[i].keyCode);
         }
         if (changeMask & int(joystickHatUp)) {
           if (newState & int(joystickHatUp))
-            events[eventCnt++] = (keyCodeBase + 32 + (i << 2) + 1);
+            events[eventCnt++] = (povHats[i].keyCode + 1);
           else
-            events[eventCnt++] = -(keyCodeBase + 32 + (i << 2) + 1);
+            events[eventCnt++] = -(povHats[i].keyCode + 1);
         }
         if (changeMask & int(joystickHatLeft)) {
           if (newState & int(joystickHatLeft))
-            events[eventCnt++] = (keyCodeBase + 32 + (i << 2) + 2);
+            events[eventCnt++] = (povHats[i].keyCode + 2);
           else
-            events[eventCnt++] = -(keyCodeBase + 32 + (i << 2) + 2);
+            events[eventCnt++] = -(povHats[i].keyCode + 2);
         }
         if (changeMask & int(joystickHatDown)) {
           if (newState & int(joystickHatDown))
-            events[eventCnt++] = (keyCodeBase + 32 + (i << 2) + 3);
+            events[eventCnt++] = (povHats[i].keyCode + 3);
           else
-            events[eventCnt++] = -(keyCodeBase + 32 + (i << 2) + 3);
+            events[eventCnt++] = -(povHats[i].keyCode + 3);
         }
         povHats[i].prvState = newState;
       }
@@ -686,14 +706,12 @@ namespace Ep128Emu {
 
   void JoystickInput::refreshDevices()
   {
-#ifdef __APPLE__
-    // Build a fresh device set first, while the current one can still be used
-    // by the emulation thread. Swap under the instance mutex afterwards.
-    JoystickInput tmp(true);
-
+#if defined(__APPLE__) || defined(HAVE_SDL_H)
+    // Close the old native handles before opening the same HID device again.
+    // The configuration dialog already clears active guest keys on focus loss.
     mutex_.lock();
-    closeMacOSDevices();
-
+    closeDevices();
+    JoystickInput tmp(false);
     axisCnt = tmp.axisCnt;
     buttonCnt = tmp.buttonCnt;
     hatCnt = tmp.hatCnt;
@@ -703,28 +721,29 @@ namespace Ep128Emu {
       buttons[i] = tmp.buttons[i];
     for (int i = 0; i < hatCnt; i++)
       povHats[i] = tmp.povHats[i];
-    sdlDevices[0] = tmp.sdlDevices[0];
-    sdlDevices[1] = tmp.sdlDevices[1];
+    for (int i = 0; i < maxDevices; i++) {
+      sdlDevices[i] = tmp.sdlDevices[i];
+      tmp.sdlDevices[i] = (void *) 0;
+    }
     nativeManager = tmp.nativeManager;
     haveJoystick = tmp.haveJoystick;
-
-    // Ownership has moved to this instance; prevent tmp's destructor from
-    // releasing the transferred HID objects.
-    tmp.axisCnt = 0;
-    tmp.buttonCnt = 0;
-    tmp.hatCnt = 0;
-    tmp.sdlDevices[0] = (void *) 0;
-    tmp.sdlDevices[1] = (void *) 0;
+    tmp.axisCnt = tmp.buttonCnt = tmp.hatCnt = 0;
     tmp.nativeManager = (void *) 0;
     tmp.haveJoystick = false;
-
-    eventCnt = 0;
-    eventIndex = 0;
     updateTimer.reset();
     mutex_.unlock();
-#else
-    // The legacy SDL backend is unchanged on non-macOS platforms.
 #endif
+  }
+
+  int JoystickInput::getDeviceCount()
+  {
+    mutex_.lock();
+    int n = 0;
+    for (int i = 0; i < maxDevices; i++)
+      if (sdlDevices[i])
+        ++n;
+    mutex_.unlock();
+    return n;
   }
 
   void JoystickInput::lock()

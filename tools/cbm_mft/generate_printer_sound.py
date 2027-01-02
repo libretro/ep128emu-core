@@ -1,8 +1,9 @@
-"""Derive source PCM from the checked-in public-domain recording, offline."""
+"""Derive source PCM from the public-domain recording, offline."""
 from pathlib import Path
 import argparse, array, hashlib, subprocess, sys
 root=Path(__file__).resolve().parents[2]
-src=root/'third_party/printer-audio/Star-LC-10-printer-01.ogg'
+parser=argparse.ArgumentParser();parser.add_argument('--recording',required=True,type=Path);parser.add_argument('--check',action='store_true');args=parser.parse_args()
+src=args.recording
 dst=root/'gui/cbm_printer_sound_samples.hpp'
 assert hashlib.sha256(src.read_bytes()).hexdigest()=='e67f4e2c0e5d24428f0960554097da1cb6793da99cafbf33ccb44369274cd73a'
 assert subprocess.check_output(['ffmpeg','-version'],text=True).splitlines()[0].startswith('ffmpeg version 8.1.2 '), 'Use the pinned reference decoder'
@@ -37,7 +38,6 @@ for a in samples:
     lines.append('  },')
 lines.extend(['};','}','#endif',''])
 text='\n'.join(lines)
-parser=argparse.ArgumentParser();parser.add_argument('--check',action='store_true');args=parser.parse_args()
 if args.check: assert dst.read_bytes()==text.encode(), 'Recorded source differs from reference'
 else: dst.write_bytes(text.encode())
 for i,a in enumerate(samples):

@@ -8,8 +8,8 @@
 #include <mach-o/dyld.h>
 #include <CommonCrypto/CommonDigest.h>
 #else
-#include "c15_linux_host.hpp"
-#include "c15_sha256.hpp"
+#include "linux_host.hpp"
+#include "sha256.hpp"
 #endif
 #include <cstdio>
 #include <cstring>

@@ -53,6 +53,7 @@ namespace Ep128 {
 
   void Ep128VM::loadROMSegment(uint8_t n, const char *fileName, size_t offs)
   {
+    cancelBasicHostSpeed();
     cancelHostKeyboardSequence();
     stopDemo();
     if (fileName == (char *) 0 || fileName[0] == '\0') {
@@ -331,16 +332,20 @@ namespace Ep128 {
   // --------------------------------------------------------------------------
 
 #ifdef ENABLE_SDEXT
-  void Ep128VM::configureSDCard(bool isEnabled, const std::string& romFileName)
+  void Ep128VM::configureSDCard(bool isEnabled, const std::string& romFileName,
+                                bool rtcEnabled)
   {
+    rtcEnabled = rtcEnabled && isEnabled;
     stopDemo();
     // A guest-visible SD mapping transition invalidates historical rewind
     // checkpoints, even when its image remains mounted in the host.
-    if (sdext.isSDExtSegment(0x07U) != isEnabled)
+    if (sdext.isSDExtSegment(0x07U) != isEnabled ||
+        sdext.getRTCEnabled() != rtcEnabled)
       ++rewindHostIOEpoch;
     sdext.reset(2);
     sdext.setEnabled(isEnabled);
     sdext.openROMFile(romFileName.c_str());
+    sdext.setRTCEnabled(rtcEnabled);
   }
 #endif
 

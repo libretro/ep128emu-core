@@ -10,7 +10,7 @@
 #include <windows.h>
 #include "system.hpp"
 #elif defined(__linux__)
-#include "c15_linux_host.hpp"
+#include "linux_host.hpp"
 #endif
 namespace Ep128EmuCbmBundle {
 enum Platform { Mac, Windows, Linux };

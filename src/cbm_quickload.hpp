@@ -8,7 +8,7 @@
 #include <array>
 #include <algorithm>
 // Existing dependency-free host SHA256 implementation; no FLTK or OS API.
-#include "../gui/c15_sha256.hpp"
+#include "../gui/sha256.hpp"
 
 namespace Ep128EmuCbmQuickLoad {
 

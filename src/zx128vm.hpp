@@ -342,6 +342,12 @@ namespace ZX128 {
      * Returns the segment at page 'n' (0 to 3).
      */
     virtual uint8_t getMemoryPage(int n) const;
+    virtual bool isCPUAddressRAM(uint16_t addr) const
+    {
+      // The low 16 KiB may be overlaid by a disk interface.
+      return addr >= 0x4000U &&
+             memory.isSegmentRAM(memory.getPage(uint8_t(addr >> 14)));
+    }
     /*!
      * Read a byte from memory. If 'isCPUAddress' is false, bits 14 to 21 of
      * 'addr' define the segment number, while bits 0 to 13 are the offset

@@ -35,9 +35,11 @@ namespace Ep128EmuTitle {
     result += "]";
     // Put the long/variable FPS or rewind metric LAST. Do not waste 60
     // caption characters padding this suffix: native titlebars may clip it.
-    result += "     [";
-    result += column(expansion, expansionWidth);
-    result += "]";
+    if (expansion && expansion[0]) {
+      result += "     [";
+      result += column(expansion, expansionWidth);
+      result += "]";
+    }
     if (runtimeMetric && runtimeMetric[0]) {
       result += "     |     ";
       result += runtimeMetric;

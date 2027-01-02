@@ -149,10 +149,22 @@ namespace CPC464 {
         break;
       }
       if ((cmdParams.commandCode & 0x13) == 0x01) {     // write commands:
-        // FIXME: FORMAT TRACK is not implemented
-        if (getIsWriteProtected(cmdParams.unitNumber) ||
-            (cmdParams.commandCode & 0x1F) == 0x0D) {
+        if (getIsWriteProtected(cmdParams.unitNumber)) {
           startResultPhase(CPCDISK_ERROR_WRITE_PROTECTED);
+          break;
+        }
+      }
+      if ((cmdParams.commandCode & 0x1F) == 0x0D) {
+        cmdParams.cylinderID = presentCylinderNumbers[cmdParams.unitNumber];
+        cmdParams.headID = cmdParams.physicalSide;
+        cmdParams.sectorID = 0;
+        // The CPC's DSK representation supports MFM sector tracks.
+        if (!(cmdParams.commandCode & 0x40) || !cmdParams.sectorCnt ||
+            cmdParams.sectorCnt > 29 || cmdParams.sectorSizeCode > 5 ||
+            unsigned(cmdParams.sectorCnt) *
+                ((0x80U << cmdParams.sectorSizeCode) + 62U)
+                  > unsigned(CPCDISK_TRACK_SIZE - 158)) {
+          startResultPhase(CPCDISK_ERROR_SECTOR_NOT_FOUND);
           break;
         }
       }
@@ -441,6 +453,60 @@ namespace CPC464 {
 
   EP128EMU_REGPARM1 void FDC765::runExecutionPhase()
   {
+    if ((cmdParams.commandCode & 0x1F) == 0x0D) {
+      // FORMAT TRACK receives four ID bytes per sector, not sector data.
+      // Delay from the rotational index to the first ID and between IDs,
+      // and write the image only after the complete valid transfer.
+      if (!driveReady[cmdParams.unitNumber] ||
+          interruptStatus[cmdParams.unitNumber] >= 0xC0) {
+        startResultPhase(CPCDISK_ERROR_NOT_READY);
+        return;
+      }
+      if (indexPulsesRemaining > 0) {
+        if (headLoadTimer > 0 ||
+            rotationAngles[cmdParams.unitNumber] != CPCDISK_TRACK_SIZE - 158)
+          return;
+        indexPulsesRemaining = 0;
+        totalDataBytes = unsigned(cmdParams.sectorCnt) * 4U;
+        dataBytesRemaining = totalDataBytes;
+        sectorDelay = 162;
+        return;
+      }
+      if (sectorDelay > 0) {
+        if (--sectorDelay == 0 && dataBytesRemaining)
+          dataIsNotReady = false;
+        if (sectorDelay > 0 || dataBytesRemaining)
+          return;
+      }
+      if (dataBytesRemaining) {
+        if (!dataIsNotReady) {
+          statusRegister1 |= 0x10;       // overrun, do not modify the image
+          startResultPhase(CPCDISK_ERROR_UNKNOWN);
+          return;
+        }
+        --dataBytesRemaining;
+        if ((dataBytesRemaining & 3U) == 0) {
+          // Remaining ID/CRC, data field and gap up to the next ID.
+          sectorDelay = int(0x80U << cmdParams.sectorSizeCode)
+                        + int(cmdParams.gapLen) + 58;
+        }
+        else
+          dataIsNotReady = false;
+        return;
+      }
+      const uint8_t *last = sectorBuf + totalDataBytes - 4U;
+      cmdParams.cylinderID = last[0];
+      cmdParams.headID = last[1];
+      cmdParams.sectorID = last[2];
+      CPCDiskError e = formatTrack(sectorBuf, cmdParams.sectorCnt,
+                                   cmdParams.sectorSizeCode, cmdParams.gapLen,
+                                   cmdParams.fillerByte);
+      cmdParams.sectorSizeCode = last[3];
+      if (e == CPCDISK_ERROR_WRITE_FAILED)
+        statusRegister1 |= 0x20;
+      startResultPhase(e);
+      return;
+    }
     if (indexPulsesRemaining > 0) {
       // searching for a sector
       if (!driveReady[cmdParams.unitNumber]) {

@@ -83,12 +83,30 @@ namespace Ep128Emu {
     uint64_t    mediaWriteEpoch;
     uint64_t    mediaMountEpoch;
     bool        rewindWriteGuard;
-    // The VM owner may reuse one identity sample within a completed
-    // frame checkpoint. A fresh sample is required when the scope closes.
+    // Host-only identity observations. Live/paused capture may reuse a
+    // bounded sample; direct historical restores always query fresh.
     mutable bool rewindIdentityScopeActive;
     mutable bool rewindIdentitySampleValid;
     mutable uint64_t rewindIdentitySample;
+    bool rewindIdentityMonitoring;
+    mutable bool rewindIdentityScopeFresh;
+    mutable bool rewindIdentityObserved;
+    mutable uint64_t rewindIdentityRaw;
+    mutable uint64_t rewindIdentityGeneration;
+    mutable uint64_t rewindIdentitySampleMs;
+    mutable uint64_t rewindIdentityQueryCount;
     uint64_t queryRewindImageIdentity() const;
+    uint64_t refreshRewindIdentity() const;
+    uint64_t cachedRewindIdentity() const;
+    bool rewindRegularImageCandidate() const;
+    void invalidateRewindIdentity();
+    // Bound the observation to a real host operation, not a cached sector.
+    struct RewindMediaIOCheck {
+      FloppyDrive& drive;
+      bool enabled;
+      explicit RewindMediaIOCheck(FloppyDrive& d);
+      ~RewindMediaIOCheck();
+    };
     // ----------------
     void closeDiskImage();
     uint8_t getLEDState_();
@@ -155,6 +173,9 @@ namespace Ep128Emu {
     uint64_t getRewindImageIdentity() const;
     void beginRewindIdentityScope();
     bool endRewindIdentityScope(bool verify);
+    void setRewindIdentityMonitoring(bool enabled);
+    inline uint64_t getRewindIdentityQueryCount() const
+    { return rewindIdentityQueryCount; }
     bool isRewindRegularImageEligible() const;
     inline void setRewindWriteGuard(bool enabled) { rewindWriteGuard = enabled; }
     inline bool requiresDurableWrite() const
